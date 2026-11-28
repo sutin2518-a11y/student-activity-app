@@ -1,19 +1,24 @@
-Athletics Menu Access v1 (Unified Navigation v1 hotfix)
-1. SQL: supabase/migrations/202611280065_sports_athletics_menu_access.sql
-   Adds only a read-only boolean RPC; checks actual athletics call/field/both duty
-   using the existing sports_ath_access(event,'read') helper from migration 047.
-   Run on test DB first. Expected athletics_menu_access = READY.
-2. Copy install-athletics-menu-access.cjs into student-activity-app root.
-   node install-athletics-menu-access.cjs
-   If CHECK READY, run node install-athletics-menu-access.cjs --apply
-   The installer changes only GroupSportsDashboard.tsx, saving a backup outside
-   the repository. Stops if required anchors are absent. No full-file overwrite.
-3. Stop old server, npm run build, npm run start.
-4. Verify RoV-only staff: no programme management / athletics link.
-   Athletics staff with active call/field/both assignment: link visible.
-   Competition admin: existing programme management unchanged.
-   School/anonymous: no athletics staff menu (public sports page remains).
-   Other roles remain unchanged. Read-only check fails closed if RPC unavailable.
-5. This is navigation only, not a change to database authorization for direct URLs.
-   Existing match forms and RoV reset/test controls are not modified.
-   SQL/production build and actual role sessions must be tested on your system.
+INLINE MATCH EDIT v1 — ภูลังกาเกมส์ ครั้งที่ 30
+
+เปลี่ยนตำแหน่งแบบฟอร์มแก้ไข/บันทึกผลให้ต่อท้ายแถวของคู่ที่เลือกโดยตรง
+แก้ 9 กีฬา: ฟุตบอล ฟุตซอล บาสเกตบอล วอลเลย์บอล เซปักตะกร้อ เปตอง เทเบิลเทนนิส มวยสากล และกรีฑา (ต่อท้ายแถวนักกีฬา ทั้งบันทึกผลและรายงานตัว)
+RoV: ตรวจแล้วว่าฟอร์มอยู่ใน MatchCard ทั้งรอบแบ่งกลุ่มและ Knockout จึงคงไว้
+ฟุตบอลในศูนย์กรรมการมีฟอร์มอยู่ในกล่องคู่แข่งขันแล้ว ไม่ต้องแก้
+
+วิธีติดตั้ง:
+1. คัดลอก install-inline-match-edit.cjs ไปยังโฟลเดอร์ student-activity-app (ที่มี package.json)
+2. เปิด CMD ในโฟลเดอร์ดังกล่าว หยุดเซิร์ฟเวอร์เดิมด้วย Ctrl+C
+3. node install-inline-match-edit.cjs
+   ต้องขึ้น CHECK READY - no files changed. หาก ERROR หยุดและส่งภาพให้ตรวจสอบ
+4. node install-inline-match-edit.cjs --apply
+   สำรองไฟล์เดิมที่มีการแก้ไขในโฟลเดอร์ชั่วคราวตาม path ที่แสดง
+5. npm run build
+6. npm run start
+7. ทดสอบเปิดฟอร์มคู่ต้น กลาง ท้าย สลับคู่ ปิดฟอร์ม และทดสอบการยกเลิกโดยไม่บันทึกข้อมูลจริง
+
+ตัวติดตั้งใช้ TypeScript ที่อยู่ในโปรเจกต์อยู่แล้ว ตรวจโครงสร้าง JSX ก่อนแก้ไขทั้งชุด
+ไม่เปลี่ยนฟังก์ชันบันทึกผล เงื่อนไขสิทธิ์ สูตรคะแนน SQL หรือฐานข้อมูล
+ไม่ต้องลงแพ็กเกจเพิ่มหาก dependencies เดิมติดตั้งครบ
+การทดสอบ: AST/ไวยากรณ์ TSX, ติดตั้งและติดตั้งซ้ำในสำเนาโปรเจกต์ที่มีแพตช์สิทธิ์โรงเรียน/เทเบิลเทนนิส/กล่องยืนยัน
+ยังไม่ได้ทดสอบ Production Build เต็มและการแสดงผลบนเบราว์เซอร์จริง
+ตารางเดิมที่กว้างกว่าหน้าจอยังคงเลื่อนแนวนอนบนมือถือได้
