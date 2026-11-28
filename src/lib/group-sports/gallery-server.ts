@@ -1,0 +1,21 @@
+import 'server-only';
+import {randomUUID,createHmac} from 'node:crypto';
+import sharp from 'sharp';
+import type {NextRequest} from 'next/server';
+import {createSportsAdminClient,readBearer,requireSportsOrganizer} from '@/lib/group-sports/school-auth-server';
+import {type GallerySport} from './gallery-shared';
+export const galleryDb=createSportsAdminClient;
+export async function galleryAccess(req:NextRequest,db:ReturnType<typeof galleryDb>){
+ const jwt=readBearer(req); if(!jwt)return null;
+ const {data,error}=await db.auth.getUser(jwt);const u=data.user;if(error||!u)return null;
+ const admin=await requireSportsOrganizer(req,db);if(admin)return {id:u.id,admin:true};
+ if(u.app_metadata?.sports_school_account||!u.email||!u.email_confirmed_at||!u.identities?.some(i=>i.provider==='google'))return null;
+ const r=await db.from('sports_gallery_photographers').select('email').eq('email',u.email.toLowerCase()).maybeSingle();if(r.error)throw r.error;
+ return r.data?{id:u.id,admin:false}:null;
+}
+function config(){const raw=process.env.SPORTS_GALLERY_SCRIPT_URL;const secret=process.env.SPORTS_GALLERY_SCRIPT_SECRET;if(!raw||!secret||!/^[a-f0-9]{64}$/i.test(secret))throw new Error('Gallery Apps Script not configured');const url=new URL(raw);if(url.origin!=='https://script.google.com'||!/^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url.pathname)||url.search||url.hash)throw new Error('Invalid Apps Script URL');return {url,secret};}
+async function script(action:string,args:Record<string,string>={}){const {url,secret}=config();const payload=JSON.stringify({action,...args,ts:Date.now(),nonce:randomUUID()});const signature=createHmac('sha256',secret).update(payload,'utf8').digest('hex');const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload,signature}),redirect:'follow',cache:'no-store',signal:AbortSignal.timeout(30000)});if(!r.ok)throw new Error(`Gallery Apps Script HTTP ${r.status}`);const j=await r.json();if(j.ok!==true)throw new Error('Gallery Apps Script operation failed');return j;}
+export async function normalizeImage(file:File){if(file.size<12||file.size>1500000||file.type!=='image/webp')throw new Error('Invalid image');const original=Buffer.from(await file.arrayBuffer());const input=sharp(original,{limitInputPixels:25000000,failOn:'error'});const meta=await input.metadata();if(meta.format!=='webp'||(meta.pages||1)>1)throw new Error('Invalid WebP');const out=await input.rotate().resize({width:1280,height:1280,fit:'inside',withoutEnlargement:true}).webp({quality:76}).toBuffer();if(out.length>500000)throw new Error('Image too large');return out;}
+export async function uploadDrive(sport:GallerySport,date:string,bytes:Buffer){const j=await script('upload',{sport,date,data:bytes.toString('base64')});if(typeof j.id!=='string'||!/^[A-Za-z0-9_-]{10,150}$/.test(j.id))throw new Error('Invalid Drive file ID');return j.id;}
+export async function trashDrive(id:string){await script('trash',{id});}
+export async function readDrive(id:string){const j=await script('read',{id});if(typeof j.data!=='string'||j.data.length>666668)throw new Error('Invalid image data');const bytes=Buffer.from(j.data,'base64');if(bytes.length<12||bytes.length>500000||bytes.toString('ascii',0,4)!=='RIFF'||bytes.toString('ascii',8,12)!=='WEBP')throw new Error('Invalid WebP');return new Response(new Uint8Array(bytes));}

@@ -3,7 +3,10 @@ import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import GalleryPreview from "@/components/group-sports/GalleryPreview";
 import "./sports-games-home.css";
+import "./score-report.css";
+import SchoolEmblem, { schoolEmblemPath } from "@/components/group-sports/SchoolEmblem";
 
 type School = { id: string; name: string };
 type Event = { id: string; sport_name: string; event_type: string; event_code?: string | null; status?: string; venue_name?: string | null };
@@ -95,6 +98,21 @@ function matchDay(m:Match) {return fixtureClock(m).dayKey;}
 function matchTime(m:Match) {return fixtureClock(m).timeKey;}
 function matchDate(m:Match) { return m.scheduled_day ? dateParts(`${m.scheduled_day}T12:00:00+07:00`).date : dateParts(m.scheduled_at).date; }
 function orderMatches(a:Match,b:Match) { return (matchDay(a)||"9999-12-31").localeCompare(matchDay(b)||"9999-12-31") || (matchTime(a)==="--:--"?"99:99":matchTime(a)).localeCompare(matchTime(b)==="--:--"?"99:99":matchTime(b)) || a.id.localeCompare(b.id); }
+// Score Report Cards v4: scheduled start uses Bangkok time; official results always win.
+function scheduledStart(m:Match):number {
+  const day=matchDay(m),time=matchTime(m);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!/^\d{2}:\d{2}$/.test(time))return NaN;
+  const fullTime=m.scheduled_time&&/^\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(m.scheduled_time)?m.scheduled_time:`${time}:00`;
+  return Date.parse(`${day}T${fullTime}+07:00`);
+}
+function earlyLive(m:Match,now:number):boolean {
+  if(m.is_session||m.special_source==="athletics"||(!isLiveMatch(m)&&m.status!=="awaiting_result"))return false;
+  const start=scheduledStart(m),changed=m.live_version?Date.parse(m.live_version):NaN;
+  return !Number.isFinite(start)||now<start||(Number.isFinite(changed)&&changed<start);
+}
+function safeReportMatch(m:Match,now:number):Match {
+  return earlyLive(m,now)?{...m,status:"scheduled",status_label:undefined,score_a:null,score_b:null}:m;
+}
 function matchLabel(m:Match) { return m.status_label || (isLiveMatch(m)?"กำลังแข่งขัน":m.status==="awaiting_result"?"รอผลทางการ":m.status==="completed"?"จบการแข่งขัน":"รอแข่งขัน"); }
 function LiveControls({match,reload}:{match:Match;reload:()=>Promise<Match[]|undefined>}) {
   const [a,setA]=useState(String(match.score_a??0));
@@ -105,10 +123,12 @@ function LiveControls({match,reload}:{match:Match;reload:()=>Promise<Match[]|und
   const [expected,setExpected]=useState(match.live_version??null);
   const changed=expected!==(match.live_version??null);
   const live=isLiveMatch(match);
-  const today=matchDay(match)===todayBangkok();
+  const start=scheduledStart(match);
+  const canStart=matchDay(match)===todayBangkok()&&Number.isFinite(start)&&Date.now()>=start;
   const scoreOK=/^\d{1,3}$/.test(a)&&/^\d{1,3}$/.test(b);
   async function act(action:"start"|"score"|"stop") {
     if(busy||changed||!match.can_manage||!match.fixture_version||!match.special_source)return;
+    if(action==="start"&&!canStart){setError("ยังไม่ถึงเวลาแข่งขัน");return;}
     if(action!=="score"&&!(await sportsConfirm(action==="start"?"ยืนยันเริ่มแสดง LIVE คู่นี้บนหน้าสาธารณะ?":"หยุด LIVE และรอผลทางการ? ต้องบันทึกผลจริงในหน้ากีฬาเดิม")))return;
     setBusy(true);setError("");
     try {
@@ -122,9 +142,43 @@ function LiveControls({match,reload}:{match:Match;reload:()=>Promise<Match[]|und
     <strong>ควบคุมการแข่งขัน · เฉพาะผู้มีสิทธิ์</strong>
     {changed?<div role="status">ข้อมูลสดเปลี่ยนแล้ว <button type="button" onClick={()=>{setA(String(match.score_a??0));setB(String(match.score_b??0));setExpected(match.live_version??null);setError("");}}>โหลดคะแนนล่าสุด</button></div>:null}
     {live && match.special_source!=="boxing" && <div className="phg-score-edit"><label>ทีม A<input inputMode="numeric" value={a} onChange={e=>setA(e.target.value)} disabled={busy||changed} /></label><span>:</span><label>ทีม B<input inputMode="numeric" value={b} onChange={e=>setB(e.target.value)} disabled={busy||changed}/></label><button type="button" disabled={busy||changed||!scoreOK} onClick={()=>void act("score")}>อัปเดตคะแนนสด</button></div>}
-    <div className="phg-live-actions">{live?<button type="button" disabled={busy||changed} onClick={()=>void act("stop")}>หยุด LIVE / รอผลทางการ</button>:<button type="button" disabled={busy||changed||!today} onClick={()=>void act("start")}>{match.status==="awaiting_result"?"กลับมา LIVE":"เริ่มแข่งขัน LIVE"}</button>}{!live&&!today&&<small>เริ่ม LIVE ได้เมื่อถึงวันแข่งขันเท่านั้น</small>}</div>
+    <div className="phg-live-actions">{live?<button type="button" disabled={busy||changed} onClick={()=>void act("stop")}>หยุด LIVE / รอผลทางการ</button>:<button type="button" disabled={busy||changed||!canStart} onClick={()=>void act("start")}>{match.status==="awaiting_result"?"กลับมา LIVE":"เริ่มแข่งขัน LIVE"}</button>}{!live&&!canStart&&<small>เริ่ม LIVE ได้เมื่อถึงวันและเวลาที่กำหนด</small>}</div>
     <small>{match.special_source==="esports"?"RoV: จำนวนเกมที่ชนะ (0–2) · ":""}คะแนนสดไม่ใช่ผลทางการ · บันทึกผลจริงในหน้าจัดการกีฬาตามเดิม</small>{error&&<p role="alert" className="phg-live-error">{error}</p>}
   </div>;
+}
+
+// Score Report Cards v1: shared visual treatment for official and live scores.
+// Score Report Cards v2: existing school emblems.
+function scoreEmblemName(name:string,registeredName?:string):string {
+  if(registeredName) return registeredName;
+  if(schoolEmblemPath(name)) return name;
+  // Only exact known aliases, no substring/fuzzy matching for unresolved bracket slots.
+  const key=name.normalize("NFKC").trim().replace(/^โรงเรียน\s*/u, "").replace(/\s+/gu, "");
+  if(key==="เฉลิมพระเกียรติ"||key==="เฉลิมพระเกียรติฯ") return "โรงเรียนเฉลิมพระเกียรติสมเด็จพระศรีนครินทร์ พะเยา";
+  return name;
+}
+function ReportScorePair({home,away,homeSchool,awaySchool,score,noScoreLabel="VS"}:{home:string;away:string;homeSchool?:string;awaySchool?:string;noScoreLabel?:string;score?:{score_a:number;score_b:number}|null}) {
+  const hasScore=score!=null&&Number.isFinite(score.score_a)&&Number.isFinite(score.score_b);
+  return <div className="phg-score-pair">
+    {[home,away].map((name,index)=><div className="phg-score-team" key={index} style={{gridColumn:index===0?1:3,gridRow:1}}>
+      {(() => { const emblemName=scoreEmblemName(name,index===0?homeSchool:awaySchool); return schoolEmblemPath(emblemName) ? <div className="phg-score-emblem"><SchoolEmblem schoolName={emblemName}/></div> : <span className="phg-score-emblem-empty" aria-hidden="true">—</span>; })()}
+      <strong>{name}</strong>
+    </div>)}
+    <div className={`phg-score-number ${hasScore?"":"is-no-score"}`} style={{gridColumn:2,gridRow:1}} aria-label={hasScore?`คะแนน ${score.score_a} ต่อ ${score.score_b}`:noScoreLabel==="VS"?"ยังไม่มีคะแนน":noScoreLabel}>{hasScore?`${score.score_a} : ${score.score_b}`:noScoreLabel}</div>
+  </div>;
+}
+
+// Only official head-to-head results; never include temporary live scores or sessions.
+function latestTickerMatches(matches:Match[],scoreFor:(m:Match)=>{score_a:number;score_b:number}|null):Match[] {
+  const seen=new Set<string>();
+  return matches.filter(m=>{
+    if(m.status!=="completed"||m.is_session)return false;
+    const score=scoreFor(m);
+    return (score!=null&&Number.isFinite(score.score_a)&&Number.isFinite(score.score_b))||!!m.winner_school?.trim();
+  }).sort((a,b)=>(Date.parse(b.updated_at||b.scheduled_at||"")||0)-(Date.parse(a.updated_at||a.scheduled_at||"")||0)||orderMatches(b,a)).filter(m=>{
+    if(seen.has(m.id))return false;
+    seen.add(m.id);return true;
+  }).slice(0,12);
 }
 
 function StatGlyph({kind}:{kind:"schools"|"events"|"athletes"|"live"}) {
@@ -143,13 +197,15 @@ function SportsGamesHome({
   const [sportFilter, setSportFilter] = useState("all");
   const [liveSportFilter, setLiveSportFilter] = useState("all");
   const [schoolFilter, setSchoolFilter] = useState("all");
-  const [venueFilter,setVenueFilter]=useState("all");
   const [liveDateFilter,setLiveDateFilter]=useState("all");
   const [activeId,setActiveId]=useState("");
-  const [showAll,setShowAll]=useState(false);
+  const [reportStatus,setReportStatus]=useState("all");
+  const [tickerPaused,setTickerPaused]=useState(false);
+  const [upcomingLimit,setUpcomingLimit]=useState(6);
+  const [finalLimit,setFinalLimit]=useState(6);
+  const resetReport=()=>{setActiveId("");setReportStatus("all");setUpcomingLimit(6);setFinalLimit(6);};
   const [board,setBoard]=useState<Match[]|null>(null);
   const [boardError,setBoardError]=useState(false);
-  const [lastRefresh,setLastRefresh]=useState<string|null>(null);
   const requestRef=useRef(0);
   const boardInFlight=useRef(false);
   const refreshBoard=useCallback(async(automatic=false)=>{
@@ -162,7 +218,7 @@ function SportsGamesHome({
       const r=await supabase.rpc("sports_live_board_v1");
       if(revision!==requestRef.current)return;
       if(r.error||!Array.isArray(r.data)) {setBoardError(true);return;}
-      setBoard(r.data as Match[]);setBoardError(false);setLastRefresh(new Date().toISOString());return r.data as Match[];
+      setBoard(r.data as Match[]);setBoardError(false);return r.data as Match[];
     } catch {if(revision===requestRef.current)setBoardError(true);}
     finally {if(revision===requestRef.current)boardInFlight.current=false;}
   },[]);
@@ -200,7 +256,8 @@ function SportsGamesHome({
   const getSchool = (id?: string | null) => (id ? schoolById.get(id) : null) || "รอระบุโรงเรียน";
   const boardEventNames=useMemo(()=>{const names=new Map<string,string|undefined>();for(const m of board||[])if(!names.has(m.event_id))names.set(m.event_id,m.sport_name);return names;},[board]);
   const getEvent = (id: string) => eventById.get(id)?.sport_name || boardEventNames.get(id) || "รายการแข่งขัน";
-  const allMatches = useMemo(()=>board === null ? [...matches, ...specialMatches.filter(m=>m.special_source!=="athletics")] : [...matches.filter(m=>!eventById.get(m.event_id)?.event_code?.startsWith("GS3-")), ...board],[board,matches,specialMatches,eventById]);
+  const rawMatches = useMemo(()=>board === null ? [...matches, ...specialMatches.filter(m=>m.special_source!=="athletics")] : [...matches.filter(m=>!eventById.get(m.event_id)?.event_code?.startsWith("GS3-")), ...board],[board,matches,specialMatches,eventById]);
+  const allMatches=rawMatches.map(m=>safeReportMatch(m,Date.now()));
   const goMatch = (m: Match) => {
     if (m.special_source === "football") window.location.assign(getEvent(m.event_id).includes("เทเบิลเทนนิส") ? "/group-sports/table-tennis" : getEvent(m.event_id).includes("เปตอง") ? "/group-sports/petanque" : getEvent(m.event_id).includes("เซปักตะกร้อ") ? "/group-sports/takraw" : getEvent(m.event_id).includes("วอลเลย์บอล") ? "/group-sports/volleyball" : getEvent(m.event_id).includes("บาสเกตบอล") ? "/group-sports/basketball" : getEvent(m.event_id).includes("ฟุตซอล") ? "/group-sports/futsal" : "/group-sports/football");
     else if (m.special_source === "boxing") window.location.assign("/group-sports/boxing");
@@ -213,31 +270,31 @@ function SportsGamesHome({
   const matchScore = (m:Match) => m.special_source
     ? (m.score_a == null || m.score_b == null ? null : { score_a:m.score_a, score_b:m.score_b })
     : resultByMatch.get(m.id) || null;
-  const now=Date.now();
   const todayKey=todayBangkok();
   const liveBoardMatches=allMatches.filter(m=>!isHiddenFromLiveBoard(m)&&(!!matchDay(m)||isLiveMatch(m)||m.status==="awaiting_result")&&eventById.get(m.event_id)?.status!=="draft");
-  const liveSportGroups=[...new Set([...SPORT_ORDER,...events.filter(e=>e.status!=="draft").map(e=>sportGroup(e.sport_name)),...liveBoardMatches.map(m=>sportGroup(getEvent(m.event_id)))])];
-  const sportMatches=liveBoardMatches.filter(m=>liveSportFilter==="all"||sportGroup(getEvent(m.event_id))===liveSportFilter);
-  const venues=[...new Set(sportMatches.map(m=>m.venue_name||eventById.get(m.event_id)?.venue_name||"รอกำหนดสนาม"))].sort((a,b)=>a.localeCompare(b,"th"));
-  const chosenVenue=venues.includes(venueFilter)?venueFilter:"all";
-  const selected=sportMatches.filter(m=>(chosenVenue==="all"||(m.venue_name||eventById.get(m.event_id)?.venue_name||"รอกำหนดสนาม")===chosenVenue)&&(liveDateFilter==="all"||matchDay(m)===todayKey));
+  const completedBoardMatches=allMatches.filter(m=>m.status==="completed"&&eventById.get(m.event_id)?.status!=="draft");
+  const reportMatches=[...liveBoardMatches,...completedBoardMatches];
+  const liveSportGroups=[...new Set([...SPORT_ORDER,...events.filter(e=>e.status!=="draft").map(e=>sportGroup(e.sport_name)),...reportMatches.map(m=>sportGroup(getEvent(m.event_id)))])];
+  const sportMatches=reportMatches.filter(m=>liveSportFilter==="all"||sportGroup(getEvent(m.event_id))===liveSportFilter);
+  const fixtureOptions=sportMatches.filter(m=>liveDateFilter==="all"||matchDay(m)===todayKey).sort(orderMatches);
+  const chosenFixture=fixtureOptions.find(m=>m.id===activeId);
+  const fixtureOptionLabel=(m:Match)=>[getEvent(m.event_id),m.special_number?`${m.is_session?"ช่วง":"คู่"} ${m.special_number}`:"",m.is_session?m.round_name:`${displaySchoolA(m)} พบ ${displaySchoolB(m)}`,matchDate(m),matchTime(m)==="--:--"?"":matchTime(m)].filter(Boolean).join(" · ");
   const ongoing=liveBoardMatches.filter(isLiveMatch);
-  const selectedLive=selected.filter(isLiveMatch).sort(orderMatches);
-  const pending=selected.filter(m=>m.status==="awaiting_result").sort(orderMatches);
-  const selectedUpcoming=selected.filter(m=>!isLiveMatch(m)&&m.status!=="awaiting_result").sort(orderMatches);
-  const upcomingFuture=selectedUpcoming.filter(m=>matchDay(m)>todayKey||(matchDay(m)===todayKey&&(!m.scheduled_at||new Date(m.scheduled_at).getTime()>=now)));
-  const futureSet=new Set(upcomingFuture);
-  const upcomingPast=selectedUpcoming.filter(m=>!futureSet.has(m));
-  const ordered=[...selectedLive,...upcomingFuture,...pending,...upcomingPast];
-  const featured=ordered.find(m=>m.id===activeId)||ordered[0];
-  const otherMatches=[...selectedLive,...pending,...upcomingFuture,...upcomingPast].filter(m=>m.id!==featured?.id);
-  const activeOthers=otherMatches.filter(m=>isLiveMatch(m)||m.status==="awaiting_result");
-  const activeSet=new Set(activeOthers);
-  const remaining=otherMatches.filter(m=>!activeSet.has(m));
-  const visibleOthers=showAll?otherMatches:[...activeOthers,...remaining.slice(0,3)];
-  const latestResults=allMatches.filter(m=>m.status==="completed"&&(!!matchScore(m)||!!m.winner_school)).slice().sort((a,b)=>new Date(b.updated_at||b.scheduled_at||0).getTime()-new Date(a.updated_at||a.scheduled_at||0).getTime()).slice(0,3);
-  const selectedLiveCount=selectedLive.length;
-  const selectedUpcomingCount=selectedUpcoming.length;
+  const reportRows=chosenFixture?[chosenFixture]:fixtureOptions;
+  const running=reportRows.filter(isLiveMatch);
+  const pending=reportRows.filter(m=>m.status==="awaiting_result");
+  const upcoming=reportRows.filter(m=>!isLiveMatch(m)&&m.status!=="awaiting_result"&&m.status!=="completed");
+  const finished=reportRows.filter(m=>m.status==="completed").sort((a,b)=>(Date.parse(b.updated_at||b.scheduled_at||"")||0)-(Date.parse(a.updated_at||a.scheduled_at||"")||0)||orderMatches(b,a));
+  const reportSections=[
+    {key:"live",label:"กำลังแข่งขัน",items:running,limit:running.length},
+    {key:"pending",label:"รอผลทางการ",items:pending,limit:pending.length},
+    {key:"completed",label:"จบการแข่งขัน",items:finished,limit:finalLimit},
+    {key:"upcoming",label:"รอแข่งขัน",items:upcoming,limit:upcomingLimit},
+  ];
+  const visibleSections=reportSections.filter(g=>(reportStatus==="all"||g.key===reportStatus)&&g.items.length>0);
+  // Score Report Cards v4.1: official results ticker, independent of scoreboard filters.
+  const tickerMatches=latestTickerMatches(completedBoardMatches,matchScore);
+  const tickerMoves=tickerMatches.length>1;
   const recentIndividual=eventResults.filter(r=>r.rank===1).slice(0,3);
   const soon=liveBoardMatches.filter(m=>!isLiveMatch(m)&&m.status!=="awaiting_result"&&matchDay(m)>=todayKey).sort(orderMatches);
   const chosenSchoolName=schoolFilter==="all"?"":(schoolById.get(schoolFilter)||"");
@@ -261,61 +318,75 @@ function SportsGamesHome({
       </button>)}
     </section>
 
+    <section className="phg-result-ticker" aria-label="ผลการแข่งขันล่าสุด">
+      <div className="phg-ticker-heading">
+        <h2>⚡ ผลการแข่งขันล่าสุด</h2>
+        <div className="phg-ticker-tools">
+          {tickerMoves&&<button type="button" className="phg-ticker-pause" onClick={()=>setTickerPaused(v=>!v)}>{tickerPaused?"▶ เลื่อนต่อ":"Ⅱ หยุดเลื่อน"}</button>}
+          <button type="button" className="phg-ticker-all" onClick={()=>onNavigate("matches")}>ดูผลทั้งหมด →</button>
+        </div>
+      </div>
+      {boardError&&<small className="phg-ticker-message">แสดงข้อมูลล่าสุดที่มี</small>}
+      {tickerMatches.length>0?<div className={`phg-ticker-viewport ${tickerMoves&&!tickerPaused?"is-moving":"is-static"}`}>
+        <div className="phg-ticker-track" style={{animationDuration:`${Math.max(24,tickerMatches.length*8)}s`}}>
+          {Array.from({length:tickerMoves?2:1},(_,copy)=><div className={`phg-ticker-group ${copy===1?"is-copy":""}`} key={copy} aria-hidden={copy===1?true:undefined}>
+            {tickerMatches.map(m=>{
+              const score=matchScore(m),hasScore=score!=null&&Number.isFinite(score.score_a)&&Number.isFinite(score.score_b);
+              return <button type="button" className="phg-ticker-item" key={m.id} tabIndex={copy===1?-1:undefined} onClick={()=>goMatch(m)} aria-label={`${getEvent(m.event_id)} ${displaySchoolA(m)} พบ ${displaySchoolB(m)} ${hasScore?`${score.score_a} ต่อ ${score.score_b}`:`ผู้ชนะ ${m.winner_school||""}`} ดูรายละเอียด`}>
+                <span className="phg-ticker-sport">{sportGlyph(getEvent(m.event_id))} {getEvent(m.event_id)} <small>จบการแข่งขัน</small></span>
+                <ReportScorePair home={displaySchoolA(m)} away={displaySchoolB(m)} homeSchool={m.school_a_id?schoolById.get(m.school_a_id):undefined} awaySchool={m.school_b_id?schoolById.get(m.school_b_id):undefined} score={score} noScoreLabel="ผลตัดสิน"/>
+                {!hasScore&&m.winner_school&&<span className="phg-ticker-winner">ผู้ชนะ: {m.winner_school}</span>}
+              </button>;
+            })}
+          </div>)}
+        </div>
+      </div>:<div className="phg-ticker-message">{board===null&&!boardError?"กำลังโหลดผลการแข่งขัน…":"ยังไม่มีผลการแข่งขันที่ประกาศแล้ว"}</div>}
+    </section>
+
     <div className="phg-board">
       <div className="phg-left">
         <section className="phg-panel phg-live-panel">
           <div className="phg-panel-heading phg-live-heading">
-            <div><h2>ศูนย์ติดตามการแข่งขัน</h2><p>สถานะจริงจากกรรมการ · เลือกกีฬาและสนามได้</p></div>
+            <div><h2>ศูนย์ติดตามการแข่งขัน</h2></div>
             <div className="phg-live-tools">
               <label className="phg-live-filter"><span>ประเภทกีฬา</span>
-                <select aria-label="เลือกประเภทกีฬาในหน้าต่างกำลังแข่งขัน" value={liveSportFilter} onChange={e=>{setLiveSportFilter(e.target.value);setVenueFilter("all");setActiveId("");setShowAll(false);}}>
-                  <option value="all">ทุกประเภทกีฬา ({liveBoardMatches.length})</option>
+                <select aria-label="เลือกประเภทกีฬาในหน้าต่างกำลังแข่งขัน" value={liveSportFilter} onChange={e=>{setLiveSportFilter(e.target.value);resetReport();}}>
+                  <option value="all">ทุกประเภทกีฬา</option>
                   {liveSportGroups.map(group=>{
-                    const count=liveBoardMatches.filter(m=>sportGroup(getEvent(m.event_id))===group).length;
-                    return <option value={group} key={group}>{group} ({count})</option>;
+                    return <option value={group} key={group}>{group}</option>;
                   })}
                 </select>
               </label>
               <button className="phg-inline-link" type="button" onClick={()=>onNavigate("schedule")}>โปรแกรมทั้งหมด →</button>
             </div>
           </div>
-          <div className="phg-live-filterbar"><label>สนาม <select value={chosenVenue} onChange={e=>{setVenueFilter(e.target.value);setActiveId("");}}><option value="all">ทุกสนาม</option>{venues.map(v=><option key={v} value={v}>{v}</option>)}</select></label><label>วันที่ <select value={liveDateFilter} onChange={e=>{setLiveDateFilter(e.target.value);setActiveId("");}}><option value="all">ทุกวัน</option><option value="today">วันนี้</option></select></label><button type="button" className="phg-inline-link" onClick={()=>void refreshBoard()}>↻ รีเฟรช</button>{activeId&&<button type="button" className="phg-inline-link" onClick={()=>setActiveId("")}>กลับไปเลือกคู่อัตโนมัติ</button>}</div>
-          {boardError?<div className="phg-live-error" role="status">เชื่อมข้อมูลสดไม่ได้ · แสดงข้อมูลล่าสุดที่มี (ยังไม่ยืนยันสถานะสดใหม่)</div>:board===null?<small>กำลังโหลดโปรแกรมที่เผยแพร่แล้ว…</small>:<small className="phg-live-refresh">อัปเดต {dateParts(lastRefresh).time} น. · ตรวจข้อมูลทุก 60 วินาทีขณะเปิดหน้า</small>}
-          <div className="phg-live-summary" aria-live="polite">
-            {liveSportFilter === "all" ? "ทุกประเภทกีฬา" : liveSportFilter}
-            <span> · กำลังดำเนินการ {selectedLiveCount} รายการ</span>
-            <span> · รอแข่งขัน {selectedUpcomingCount} รายการ</span><span> · รอผลทางการ {pending.length} รายการ</span>
+          <div className="phg-live-filterbar">
+            <label className="phg-fixture-filter">คู่แข่งขัน <select aria-label="เลือกคู่แข่งขันหรือช่วงกรีฑา" value={chosenFixture?.id||""} onChange={e=>{setActiveId(e.target.value);setReportStatus("all");setUpcomingLimit(6);setFinalLimit(6);}}><option value="">ทุกคู่แข่งขัน</option>{fixtureOptions.map(m=><option key={m.id} value={m.id}>{fixtureOptionLabel(m)}</option>)}</select></label>
+            <label>วันที่ <select value={liveDateFilter} onChange={e=>{setLiveDateFilter(e.target.value);resetReport();}}><option value="all">ทุกวัน</option><option value="today">วันนี้</option></select></label>
+            <button type="button" className="phg-inline-link" onClick={()=>void refreshBoard()}>↻ รีเฟรช</button>
           </div>
-          <div className="phg-live-grid">
-            <div className="phg-featured-match">
-              {featured ? <>
-                <div className="phg-featured-top"><span>{sportGlyph(getEvent(featured.event_id))} {getEvent(featured.event_id)}</span><span className={`phg-status-chip ${isLiveMatch(featured)?"is-live":""}`}>{isLiveMatch(featured)?`● ${featured.status_label || "LIVE · กำลังแข่งขัน"}`:featured.status==="awaiting_result"?"รอผลทางการ":upcomingPast.includes(featured)?"รอยืนยันเริ่มแข่งขัน":"◷ โปรแกรมถัดไป"}</span></div>
-                {featured.is_session ? <div className="phg-session-feature">
-                  <strong>{featured.round_name}</strong>
-                  <span>ช่วงที่ {featured.special_number || "-"}</span>
-                  <small>เวลาเริ่ม {matchTime(featured)} น. · {featured.venue_name || "สนามกรีฑา"}</small>
-                </div> : <div className="phg-scoreline"><strong>{displaySchoolA(featured)}</strong><span className="phg-score">{matchScore(featured)?`${matchScore(featured)?.score_a} : ${matchScore(featured)?.score_b}`:"VS"}</span><strong>{displaySchoolB(featured)}</strong></div>}
-                <div className="phg-match-meta">{featured.special_number?`คู่/ช่วง ${featured.special_number} · `:""}{featured.round_name} · {featured.venue_name||eventById.get(featured.event_id)?.venue_name||"รอกำหนดสนาม"} · {matchDate(featured)} {matchTime(featured)==="--:--"?"รอกำหนดเวลา":matchTime(featured)}</div>
-                {(isLiveMatch(featured)||featured.status==="awaiting_result")&&!featured.is_session&&<small className="phg-live-refresh">{featured.status==="awaiting_result"?"สิ้นสุดการแสดง LIVE · รอกรรมการบันทึกผลทางการ":matchScore(featured)?"คะแนนสด · ยังไม่ใช่ผลทางการ":"กำลังแข่งขัน · ยังไม่มีคะแนนสด"}</small>}
-                {featured.operator&&!featured.can_manage&&<small className="phg-live-refresh">ยังควบคุม LIVE ไม่ได้ · ต้องระบุคู่แข่งขันจริงในโปรแกรมก่อน</small>}
-                <button type="button" className="phg-inline-link" onClick={()=>goMatch(featured)}>เปิดหน้ากีฬานี้ →</button>
-                {featured.can_manage&&!boardError&&board!==null&&<LiveControls key={`${featured.id}:${featured.fixture_version}`} match={featured} reload={refreshBoard}/>}
-              </> : <div className="phg-empty"><strong>{liveSportFilter === "all" ? "ยังไม่มีคู่แข่งขันในโปรแกรม" : `ยังไม่มีโปรแกรม${liveSportFilter}`}</strong><span>เมื่อผู้จัดการแข่งขันเผยแพร่โปรแกรม ระบบจะแสดงข้อมูลของประเภทกีฬาที่เลือกตรงนี้</span></div>}
-            </div>
-            <div className="phg-up-next">{visibleOthers.length ? visibleOthers.map(m=><button type="button" className={`phg-next-match ${isLiveMatch(m)?"is-live": ""}`} key={m.id} onClick={()=>setActiveId(m.id)}>
-              <time><small>{matchDate(m)}</small>{matchTime(m)==="--:--"?"รอเวลา":matchTime(m)}</time><span><strong>{sportGlyph(getEvent(m.event_id))} {getEvent(m.event_id)}</strong><small>{m.is_session?`${m.round_name} · ช่วง ${m.special_number||"-"}`:`${displaySchoolA(m)} พบ ${displaySchoolB(m)}`}</small><small>📍 {m.venue_name||"รอกำหนดสนาม"}</small></span><em>{isLiveMatch(m)&&matchScore(m)?`${matchScore(m)?.score_a} : ${matchScore(m)?.score_b}`:matchLabel(m)}</em>
-            </button>) : <div className="phg-empty phg-small-empty">ยังไม่มีรายการอื่นในเงื่อนไขที่เลือก</div>}{remaining.length>3&&<button type="button" className="phg-inline-link" onClick={()=>setShowAll(v=>!v)}>{showAll?"แสดงเฉพาะคู่ถัดไป":"ดูคู่อื่นทั้งหมด ("+otherMatches.length+")"}</button>}</div>
+          {boardError?<div className="phg-live-error" role="status">เชื่อมข้อมูลสดไม่ได้ · แสดงข้อมูลล่าสุดที่มี</div>:board===null?<small>กำลังโหลดโปรแกรม…</small>:null}
+          <div className="phg-report-tabs" aria-label="กรองสถานะการแข่งขัน">
+            {[{key:"all",label:"ทั้งหมด",items:reportRows},...reportSections].map(g=><button type="button" key={g.key} aria-pressed={reportStatus===g.key} onClick={()=>{setReportStatus(g.key);setUpcomingLimit(6);setFinalLimit(6);}}>{g.label} <span>{g.items.length}</span></button>)}
           </div>
-          <p className="phg-live-refresh">แสดงเฉพาะโปรแกรมที่เผยแพร่แล้ว · เวลาถึงกำหนดไม่ถือว่าเริ่มแข่งจนกว่ากรรมการยืนยัน · กรีฑาใช้สถานะรายงานตัวเดิม</p>
+          {visibleSections.map(g=><section key={g.key} className={`phg-report-section is-${g.key}`}>
+            <h3>{g.label}</h3>
+            <div className="phg-report-multi-grid">{g.items.slice(0,g.limit).map(m=>{
+              const final=m.status==="completed",live=isLiveMatch(m),waiting=m.status==="awaiting_result";
+              const score=(final||live||waiting)?matchScore(m):null;
+              return <article key={m.id} className={`phg-score-card ${final?"is-final":live?"is-running":""}`}>
+                <div className="phg-score-card-top"><span>{sportGlyph(getEvent(m.event_id))} {getEvent(m.event_id)}</span><span className={`phg-score-card-status ${final?"is-final":live?"is-running":""}`}>{final?"● จบการแข่งขัน":live?(m.is_session?matchLabel(m):"● LIVE"):waiting?"รอผลทางการ":"รอแข่งขัน"}</span></div>
+                {m.is_session?<div className="phg-session-feature"><strong>{m.round_name}</strong><span>ช่วงที่ {m.special_number||"-"}</span><small>{matchDate(m)} · {matchTime(m)}</small></div>:<ReportScorePair home={displaySchoolA(m)} away={displaySchoolB(m)} homeSchool={m.school_a_id?schoolById.get(m.school_a_id):undefined} awaySchool={m.school_b_id?schoolById.get(m.school_b_id):undefined} score={score} noScoreLabel={final?(m.winner_school?"ผลตัดสิน":"—"):"VS"}/>}
+                {final&&m.winner_school&&<div className="phg-score-card-winner">ผู้ชนะ: {m.winner_school}</div>}
+                <div className={`phg-score-card-foot ${final?"is-final":""}`}><span>{m.is_session?"สถานะรายงานตัว":final?"✓ ผลทางการ":score?"คะแนนสด · ไม่ใช่ผลทางการ":!live&&!waiting?`${matchDate(m)} · ${matchTime(m)==="--:--"?"รอเวลา":matchTime(m)+" น."}`:""}</span><button type="button" className="phg-inline-link" onClick={()=>goMatch(m)}>ดูรายละเอียด →</button></div>
+                {!final&&m.can_manage&&!boardError&&board!==null&&<details className="phg-score-admin"><summary>ควบคุมคะแนนสด (ไม่บังคับ)</summary><LiveControls key={`${m.id}:${m.fixture_version}`} match={m} reload={refreshBoard}/></details>}
+              </article>;
+            })}</div>
+            {g.items.length>g.limit&&<button type="button" className="phg-inline-link phg-report-more" onClick={()=>g.key==="completed"?setFinalLimit(n=>n+12):setUpcomingLimit(n=>n+12)}>แสดงเพิ่ม ({g.items.length-g.limit}) →</button>}
+          </section>)}
+          {!visibleSections.length&&<div className="phg-empty">ยังไม่มีรายการในเงื่อนไขที่เลือก</div>}
         </section>
-
-        <section className="phg-panel phg-results-panel">
-          <div className="phg-panel-heading"><h2>⚡ ผลการแข่งขันล่าสุด</h2><button type="button" className="phg-inline-link" onClick={()=>onNavigate("matches")}>ดูผลการแข่งขันทั้งหมด →</button></div>
-          <div className="phg-recent-grid">{latestResults.length ? latestResults.map(m => {
-            const score=matchScore(m);
-            return <button key={m.id} type="button" onClick={()=>goMatch(m)} className="phg-result-tile"><strong>{sportGlyph(getEvent(m.event_id))} {getEvent(m.event_id)}</strong><span>{m.winner_school?`ชนะ: ${m.winner_school}`:<>{displaySchoolA(m)} <b>{score?.score_a} - {score?.score_b}</b> {displaySchoolB(m)}</>}</span><small>จบการแข่งขัน · {m.round_name}</small></button>;
-          }) : recentIndividual.length ? recentIndividual.map(r=><button key={r.id} type="button" onClick={()=>onNavigate("matches")} className="phg-result-tile"><strong>{sportGlyph(getEvent(r.event_id))} {getEvent(r.event_id)}</strong><span>{getSchool(r.school_id)}</span><small>อันดับ 1 · {r.performance_value??""} {r.performance_unit||""}</small></button>) : <div className="phg-empty">ยังไม่มีผลการแข่งขันที่ประกาศแล้ว</div>}</div>
-        </section>
+        {recentIndividual.length>0&&<section className="phg-panel phg-results-panel"><div className="phg-panel-heading"><h2>ผลการแข่งขันประเภทบุคคล</h2><button type="button" className="phg-inline-link" onClick={()=>onNavigate("matches")}>ดูทั้งหมด →</button></div><div className="phg-score-report-grid">{recentIndividual.map(r=><button key={r.id} type="button" onClick={()=>onNavigate("matches")} className="phg-result-tile"><strong>{sportGlyph(getEvent(r.event_id))} {getEvent(r.event_id)}</strong><span>{getSchool(r.school_id)}</span><small>อันดับ 1 · {r.performance_value??""} {r.performance_unit||""}</small></button>)}</div></section>}
 
         <div className="phg-bottom-panels">
           <section className="phg-panel phg-schedule-panel">
@@ -344,6 +415,7 @@ function SportsGamesHome({
         <button type="button" className="phg-medal-all" onClick={()=>onNavigate("medals")}>ดูตารางเหรียญรางวัลทั้งหมด →</button>
       </aside>
     </div>
+    <GalleryPreview />
   </div>;
 }
 
