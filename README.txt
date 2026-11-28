@@ -1,24 +1,13 @@
-INLINE MATCH EDIT v1 — ภูลังกาเกมส์ ครั้งที่ 30
+PHULANGKA GAMES 2026 - Match Action Style v1
 
-เปลี่ยนตำแหน่งแบบฟอร์มแก้ไข/บันทึกผลให้ต่อท้ายแถวของคู่ที่เลือกโดยตรง
-แก้ 9 กีฬา: ฟุตบอล ฟุตซอล บาสเกตบอล วอลเลย์บอล เซปักตะกร้อ เปตอง เทเบิลเทนนิส มวยสากล และกรีฑา (ต่อท้ายแถวนักกีฬา ทั้งบันทึกผลและรายงานตัว)
-RoV: ตรวจแล้วว่าฟอร์มอยู่ใน MatchCard ทั้งรอบแบ่งกลุ่มและ Knockout จึงคงไว้
-ฟุตบอลในศูนย์กรรมการมีฟอร์มอยู่ในกล่องคู่แข่งขันแล้ว ไม่ต้องแก้
+1. Copy install-match-action-style.cjs into student-activity-app (next to package.json).
+2. Stop local server (Ctrl+C). Run: node install-match-action-style.cjs
+3. If CHECK READY, run: node install-match-action-style.cjs --apply
+4. npm run build
+5. npm run start
+6. Test opening and closing match forms without saving fictional results in production.
+7. Review GitHub Desktop Changes. Only the 11 source files (or subset already updated) need committing; the installer is optional. Backups are outside the project, in OS temp.
 
-วิธีติดตั้ง:
-1. คัดลอก install-inline-match-edit.cjs ไปยังโฟลเดอร์ student-activity-app (ที่มี package.json)
-2. เปิด CMD ในโฟลเดอร์ดังกล่าว หยุดเซิร์ฟเวอร์เดิมด้วย Ctrl+C
-3. node install-inline-match-edit.cjs
-   ต้องขึ้น CHECK READY - no files changed. หาก ERROR หยุดและส่งภาพให้ตรวจสอบ
-4. node install-inline-match-edit.cjs --apply
-   สำรองไฟล์เดิมที่มีการแก้ไขในโฟลเดอร์ชั่วคราวตาม path ที่แสดง
-5. npm run build
-6. npm run start
-7. ทดสอบเปิดฟอร์มคู่ต้น กลาง ท้าย สลับคู่ ปิดฟอร์ม และทดสอบการยกเลิกโดยไม่บันทึกข้อมูลจริง
+Installer changes only button className values, using TypeScript's JSX parser. It requires the expected labels/handlers and refuses to write if any is missing. Blue #0755ce, white text, darker hover, focus outline and disabled appearance. Includes match edit, match form save, knockout entry buttons, athletics result, RoV MatchCard submit, and the football scoring controls in the referee center. It leaves unrelated buttons (registration, reset, delete, brackets correction, etc.) untouched. No SQL or dependency changes. Does not change handlers, disabled predicates or the inline editor layout.
 
-ตัวติดตั้งใช้ TypeScript ที่อยู่ในโปรเจกต์อยู่แล้ว ตรวจโครงสร้าง JSX ก่อนแก้ไขทั้งชุด
-ไม่เปลี่ยนฟังก์ชันบันทึกผล เงื่อนไขสิทธิ์ สูตรคะแนน SQL หรือฐานข้อมูล
-ไม่ต้องลงแพ็กเกจเพิ่มหาก dependencies เดิมติดตั้งครบ
-การทดสอบ: AST/ไวยากรณ์ TSX, ติดตั้งและติดตั้งซ้ำในสำเนาโปรเจกต์ที่มีแพตช์สิทธิ์โรงเรียน/เทเบิลเทนนิส/กล่องยืนยัน
-ยังไม่ได้ทดสอบ Production Build เต็มและการแสดงผลบนเบราว์เซอร์จริง
-ตารางเดิมที่กว้างกว่าหน้าจอยังคงเลื่อนแนวนอนบนมือถือได้
+Tests: dry run and apply on available project snapshot with inline edit, second apply unchanged, 24 className values in 11 files verified, all other source unchanged; no full project build or browser test in this environment.
