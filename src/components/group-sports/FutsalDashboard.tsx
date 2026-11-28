@@ -369,7 +369,7 @@ export default function FutsalDashboard(){
      {config.notes&&<div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{config.notes}</div>}
     </section>}
     {tab==="history"&&<section className={panel}><h2 className="text-lg font-black">ประวัติการแก้ไขโปรแกรมและผล</h2>{!isAdmin?<p className="mt-2 text-sm text-slate-600">เฉพาะผู้ดูแลการแข่งขัน</p>:<><button onClick={()=>void loadHistory()} className={`${ghostButton} mt-2`}>โหลดประวัติ</button><div className="mt-3 space-y-2">{history.map(x=><div className="rounded-lg border border-slate-200 p-3 text-xs" key={x.id}><p className="font-bold">{formatThaiFootballDate(x.changed_at.slice(0,10))} · {new Date(x.changed_at).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok"})}</p><p className="mt-1 text-slate-600">ก่อน: {String(x.before_data?.status||"")} · หลัง: {String(x.after_data?.status||"")} · ผล {String(x.after_data?.score1??"-")} : {String(x.after_data?.score2??"-")}</p></div>)}{!history.length&&<p className="text-sm text-slate-500">ยังไม่มีประวัติที่แสดง</p>}</div></>}</section>}
-    {canScore&&selectedEvent&&<Link href={`/group-sports/certificates/manage?event=${encodeURIComponent(selectedEvent.id)}`} className={`${primaryButton} inline-block`}>บันทึกอันดับรางวัล / ออกเกียรติบัตร →</Link>}
+    {canScore&&selectedEvent&&<Link href={`/group-sports/results/event?event=${encodeURIComponent(selectedEvent.id)}`} className={`${primaryButton} inline-block`}>บันทึกอันดับรางวัล / ออกเกียรติบัตร →</Link>}
     <p className="pb-4 text-xs text-slate-500">โปรแกรมฟุตซอลตามเอกสารปี 2569 · ระบบแยกจาก E-Sport โดยไม่กระทบผลการแข่งขัน RoV</p>
    </>}
   </div>

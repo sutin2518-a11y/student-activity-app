@@ -2291,38 +2291,33 @@ export default function GroupSportsDashboard() {
             {tab === "matches" && (
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-                  <div><h2 className="text-xl font-black text-slate-900">ผลการแข่งขัน</h2><p className="mt-1 text-sm text-slate-500">เลือกชนิดกีฬาเพื่อดูผลและเข้าสู่ระบบจัดการแข่งขันเฉพาะกีฬา</p></div>
+                  <div><h2 className="text-xl font-black text-slate-900">ผลการแข่งขัน</h2><p className="mt-1 text-sm text-slate-500">เลือกประเภทกีฬาเพื่อดูโปรแกรมและผลการแข่งขัน</p></div>
                   <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">บันทึกผลแล้ว {completedMatches.length} / {matches.length} แมตช์</span>
                 </div>
                 <div className="mb-5 rounded-2xl border border-rose-100 bg-[#fffafa] p-4 sm:p-5">
                   <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-                    <div><h3 className="font-extrabold text-[#7f1d1d]">เลือกชนิดกีฬา</h3><p className="mt-1 text-xs text-slate-600">เลือกเข้าสู่ระบบเฉพาะกีฬาเพื่อดูโปรแกรมและผลการแข่งขัน</p></div>
+                    <div><h3 className="font-extrabold text-[#7f1d1d]">เลือกชนิดกีฬา</h3><p className="mt-1 text-xs text-slate-600">เลือกการ์ดกีฬาเพื่อเปิดหน้ากีฬาเดียวกับศูนย์กรรมการ (สิทธิ์บันทึกผลขึ้นอยู่กับบัญชี)</p></div>
                     <button type="button" onClick={() => {setResultSportFilter("all");setResultEventFilter("all");setResultMatchId("");}} className="rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-red-800 hover:bg-rose-50">แสดงผลทุกกีฬา</button>
                   </div>
-                  <div className="space-y-3" aria-label="ระบบจัดการแข่งขันทั้ง 10 ชนิดกีฬา">
+                  {/* single-entry-results-v2: public chooser */}
+                  <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-label="เลือกประเภทกีฬาเพื่อดูโปรแกรมและผลการแข่งขัน">
                     {[
-                      { href: "/group-sports/esports", icon: "🎮", title: "E-Sport (RoV)", description: "มีระบบจัดการแข่งขันแยก · แบ่งกลุ่ม บันทึกผล ตารางคะแนน และสาย Knockout" },
-                      { href: "/group-sports/football", icon: "⚽", title: "ฟุตบอล 4 ประเภท", description: "ระบบเฉพาะฟุตบอล · แบ่งสาย สมัครนักกีฬา โปรแกรม 51 คู่ บันทึกผล และตารางคะแนน" },
-                      { href: "/group-sports/futsal", icon: "⚽", title: "ฟุตซอล 3 ประเภท", description: "ระบบเฉพาะฟุตซอล · แบ่งสาย สมัครนักกีฬา โปรแกรม 51 คู่ บันทึกผล และตารางคะแนน" },
-                      { href: "/group-sports/basketball", icon: "🏀", title: "บาสเกตบอล 4 รุ่น", description: "ระบบเฉพาะบาสเกตบอล · แบ่งสาย สมัครนักกีฬา โปรแกรม 54 คู่ (รวม 2 คู่รอยืนยัน) บันทึกผล และตารางคะแนน" },
-                      { href: "/group-sports/volleyball", icon: "🏐", title: "วอลเลย์บอล 4 รุ่น", description: "ระบบเฉพาะวอลเลย์บอล · แบ่งสาย โปรแกรม 93 คู่ บันทึกผล และตารางคะแนน" },
-                      { href: "/group-sports/takraw", icon: "🏐", title: "เซปักตะกร้อ 4 รุ่น", description: "ระบบเฉพาะเซปักตะกร้อ · แบ่งสาย โปรแกรม 62 คู่ บันทึกผล และตารางคะแนน" },
-                      { href: "/group-sports/petanque", icon: "🔴", title: "เปตอง 4 รุ่น", description: "ระบบเฉพาะเปตอง · แบ่งสาย โปรแกรม 96 คู่จริง บันทึกผล และตารางคะแนน" },
-                      { href: "/group-sports/table-tennis", icon: "🏓", title: "เทเบิลเทนนิส 15 รายการ", description: "แพ้คัดออก · โปรแกรม 75 คู่ · บันทึกคะแนนรายเกม" },
-                      { href: "/group-sports/athletics", icon: "🏃", title: "กรีฑา", description: "โปรแกรม 84 ช่วง · รายงานตัว · พิมพ์ใบรายงานตัว · บันทึกผลการแข่งขัน" },
-                      { href: "/group-sports/boxing", icon: "🥊", title: "มวยสากลสมัครเล่น 26 รายการ", description: "ชั่งน้ำหนัก · จับสาย · บันทึกผลตามคำตัดสิน" },
-                    ].map((sport) => (
-                      <Link key={sport.href} href={sport.href} className="group grid min-h-20 w-full grid-cols-1 items-center gap-3 rounded-xl border border-blue-200 bg-white p-4 shadow-[0_3px_12px_rgba(7,18,61,.06)] transition hover:border-blue-400 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 sm:grid-cols-[minmax(0,1fr)_176px] sm:gap-4">
-                        <span className="flex min-w-0 items-center gap-3">
-                          <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-2xl">{sport.icon}</span>
-                          <span className="min-w-0">
-                            <span className="block font-extrabold text-[#07123d]">{sport.title}</span>
-                            <span className="mt-1 block text-xs leading-relaxed text-slate-600">{sport.description}</span>
-                          </span>
-                        </span>
-                        <span aria-hidden="true" className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-[#0755ce] px-3 text-center text-sm font-bold text-white transition group-hover:bg-[#07123d]">เข้าสู่ระบบ <span>→</span></span>
-                      </Link>
-                    ))}
+                      { slug: "football", key: "FB", icon: "⚽", name: "ฟุตบอล" },
+                      { slug: "futsal", key: "FS", icon: "⚽", name: "ฟุตซอล" },
+                      { slug: "basketball", key: "BB", icon: "🏀", name: "บาสเกตบอล" },
+                      { slug: "volleyball", key: "VB", icon: "🏐", name: "วอลเลย์บอล" },
+                      { slug: "takraw", key: "ST", icon: "🏐", name: "เซปักตะกร้อ" },
+                      { slug: "petanque", key: "PT", icon: "🎯", name: "เปตอง" },
+                      { slug: "table-tennis", key: "TT", icon: "🏓", name: "เทเบิลเทนนิส" },
+                      { slug: "boxing", key: "BX", icon: "🥊", name: "มวยสากล" },
+                      { slug: "athletics", key: "AT", icon: "🏃", name: "กรีฑา" },
+                      { slug: "esports", key: "ES", icon: "🎮", name: "E-Sport (RoV)" },
+                    ].map(sport => {
+                      const count = events.filter(e => e.event_code?.startsWith(`GS3-${sport.key}-`)).length;
+                      return <Link key={sport.key} prefetch={false} href={`/group-sports/${sport.slug}`} className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border border-blue-100 bg-blue-50 p-2 text-center text-sm font-bold !text-blue-950 hover:border-blue-300 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
+                        <span className="text-2xl" aria-hidden="true">{sport.icon}</span>{sport.name}<span className="text-xs font-normal">{count > 0 ? `${count} รายการ` : "ดูโปรแกรม / ผล"}</span>
+                      </Link>;
+                    })}
                   </div>
                   {resultSportGroups.length > 0 && <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {resultSportGroups.map((group) => {

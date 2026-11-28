@@ -3,6 +3,7 @@ import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
 import EsportsSessionSchedule, { makePlan } from "@/components/group-sports/EsportsSessionSchedule";
 import Link from "next/link";
+import SportAwardsLink from "@/components/group-sports/SportAwardsLink";
 import Image from "next/image";
 import SportRegistrationEmbed from "@/components/group-sports/SportRegistrationEmbed";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
@@ -1012,7 +1013,8 @@ export default function EsportsPage() {
         </article>)}</div>
       </section>}
 
-      <p className="text-xs text-slate-500">สนามแข่งขัน: หอประชุมโรงเรียนเชียงคำวิทยาคม · ข้อมูลกลุ่มและโปรแกรมอ้างอิงระเบียบ E-Sport ภูลังกาเกมส์ 2569</p>
+      {/* sports-awards-shortcut-v1 */}{!loading&&currentEvent&&email&&(tab==="matches"||tab==="knockout"||tab==="standings")&&<SportAwardsLink key={`${email}:${competitionId}`} eventId={currentEvent.id} competitionId={competitionId} email={email}/> }
+    <p className="text-xs text-slate-500">สนามแข่งขัน: หอประชุมโรงเรียนเชียงคำวิทยาคม · ข้อมูลกลุ่มและโปรแกรมอ้างอิงระเบียบ E-Sport ภูลังกาเกมส์ 2569</p>
     </main>
 
     {pendingEdit && pendingMatch && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="knockout-edit-title">

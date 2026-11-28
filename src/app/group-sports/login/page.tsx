@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -34,30 +35,39 @@ export default function SportsSchoolLoginPage() {
     } finally { setBusy(false); }
   }
 
-  return <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#fff7f7] p-4 text-slate-900">
-    <div aria-hidden className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-rose-200/50 blur-3xl" />
-    <div aria-hidden className="pointer-events-none absolute -right-16 bottom-0 h-96 w-96 rounded-full bg-rose-300/50 blur-3xl" />
-    <div className="relative w-full max-w-md overflow-hidden rounded-[28px] border border-white bg-white shadow-[0_24px_70px_-25px_rgba(127,29,29,0.25)]">
-      <div className="h-2 bg-gradient-to-r from-[#7f1d1d] via-[#dc2626] to-[#fca5a5]" />
-      <header className="bg-gradient-to-br from-[#68000b] via-[#9d001b] to-[#dc2626] px-7 py-9 text-center text-white">
-        <p className="text-xs font-black tracking-[0.2em] text-rose-100">PHULANGKA GAMES 2569</p>
+  return <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#eaf5ed] p-4 text-slate-900">
+    <div aria-hidden className="pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full bg-[#dceee1]/50 blur-3xl" />
+    <div aria-hidden className="pointer-events-none absolute -right-16 bottom-0 h-96 w-96 rounded-full bg-[#dceee1]/50 blur-3xl" />
+    <div className="relative w-full max-w-md overflow-hidden rounded-[28px] border border-white bg-white shadow-[0_24px_70px_-25px_rgba(7,20,74,0.22)]">
+      <div className="h-1.5 bg-[#e7fb00]" />
+      <header className="bg-gradient-to-r from-[#071449] via-[#064be2] to-[#01a4ea] px-7 py-5 sm:py-6 text-center text-white">
+        <div className="mx-auto mb-3 flex w-fit items-center justify-center rounded-2xl bg-white px-4 py-2 shadow-sm">
+          <Image
+            src="/images/group-sports/phulangka-dialog-symbol.webp"
+            alt="สัญลักษณ์ภูลังกาเกมส์ ครั้งที่ 30"
+            width={120}
+            height={77}
+            unoptimized
+            className="block h-[62px] w-auto object-contain sm:h-[77px]"
+          />
+        </div>
+        <p className="text-xs font-black tracking-[0.2em] text-[#f4ff83]">PHULANGKA GAMES 2569</p>
         <h1 className="mt-3 text-2xl font-black leading-tight">เข้าสู่ระบบกีฬากลุ่ม</h1>
-        <p className="mt-2 text-sm leading-relaxed text-rose-100">สำหรับโรงเรียนที่เข้าร่วมการแข่งขันกีฬากลุ่มมัธยมศึกษาจังหวัดพะเยา</p>
       </header>
       <div className="p-7">
-        <p className="mb-5 text-sm text-slate-600">ใช้ชื่อผู้ใช้และรหัสผ่านที่ผู้ดูแลการแข่งขันออกให้ <strong>ไม่ต้องใช้บัญชี Google</strong></p>
+        <p className="mb-5 text-sm text-slate-600">ใช้บัญชีโรงเรียนที่ได้รับ (ไม่ต้องใช้ Google)</p>
         {error && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">{error}</div>}
         <form onSubmit={login} className="space-y-4">
           <label className="block"><span className="mb-1.5 block text-sm font-bold text-slate-700">ชื่อผู้ใช้ (Username)</span>
-            <input autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={32} value={username} onChange={e=>setUsername(e.target.value)} placeholder="เช่น py001" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-red-600 focus:ring-4 focus:ring-rose-100" /></label>
+            <input autoComplete="username" autoCapitalize="none" spellCheck={false} required maxLength={32} value={username} onChange={e=>setUsername(e.target.value)} placeholder="เช่น py001" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#0755ce] focus:ring-4 focus:ring-blue-100" /></label>
           <label className="block"><span className="mb-1.5 block text-sm font-bold text-slate-700">รหัสผ่าน</span>
-            <input autoComplete="current-password" required type="password" minLength={8} value={password} onChange={e=>setPassword(e.target.value)} placeholder="กรอกรหัสผ่านที่ได้รับ" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-red-600 focus:ring-4 focus:ring-rose-100" /></label>
-          <button type="submit" disabled={busy} className="w-full rounded-xl bg-gradient-to-r from-red-600 to-red-700 px-5 py-3.5 text-sm font-extrabold text-white shadow-lg shadow-rose-200/60 transition hover:brightness-110 disabled:cursor-wait disabled:opacity-60">{busy?"กำลังตรวจสอบบัญชี...":"เข้าสู่ระบบโรงเรียน"}</button>
+            <input autoComplete="current-password" required type="password" minLength={8} value={password} onChange={e=>setPassword(e.target.value)} placeholder="กรอกรหัสผ่านที่ได้รับ" className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm outline-none transition focus:border-[#0755ce] focus:ring-4 focus:ring-blue-100" /></label>
+          <button type="submit" disabled={busy} className="w-full rounded-xl bg-[#0755ce] px-5 py-3.5 text-sm font-extrabold text-white shadow-md shadow-blue-200/60 transition-colors hover:bg-[#0847af] disabled:cursor-wait disabled:opacity-60">{busy?"กำลังตรวจสอบบัญชี...":"เข้าสู่ระบบโรงเรียน"}</button>
         </form>
         <p className="mt-4 text-center text-xs text-slate-500">ลืมรหัสผ่าน? ติดต่อผู้ดูแลการแข่งขันเพื่อขอรหัสใหม่</p>
         <div className="mt-6 grid gap-2 border-t border-slate-100 pt-5 text-center text-sm font-semibold">
           <Link href="/group-sports" className="rounded-xl bg-slate-100 px-4 py-2.5 text-slate-700 hover:bg-slate-200">← ดูข้อมูลกีฬากลุ่ม (ไม่ต้องล็อกอิน)</Link>
-          <Link href="/login" className="text-xs text-slate-500 hover:text-red-700">ผู้ดูแลที่ใช้ Google Workspace เข้าสู่ระบบที่นี่</Link>
+          <Link href="/login" className="text-xs text-slate-500 hover:text-[#0755ce]">ผู้ดูแลที่ใช้ Google Workspace เข้าสู่ระบบที่นี่</Link>
         </div>
       </div>
     </div>

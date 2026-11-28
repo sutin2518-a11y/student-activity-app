@@ -3,6 +3,7 @@ import { Fragment as InlineMatchFragment } from "react";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
 import Link from "next/link";
+import SportAwardsLink from "@/components/group-sports/SportAwardsLink";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
 import FootballPhotoPicker from "@/components/group-sports/FootballPhotoPicker";
@@ -84,9 +85,14 @@ export default function FootballDashboard(){
  const [importPreview,setImportPreview]=useState<ImportedFootballPlayer[]|null>(null);
  const [editMatch,setEditMatch]=useState<Match|null>(null);
  const [history,setHistory]=useState<History[]>([]);
+ // football-referee-inline-v1: only the existing SQL 064 RPC may write referee scores.
+ const [refAccess,setRefAccess]=useState<{eventId:string;allowed:boolean;matchIds:string[];published:boolean;source:Match[]}|null>(null);
+ const [refScoreSaving,setRefScoreSaving]=useState(false);
  const selectedEvent=events.find(x=>x.event_code===code);
  const config=FOOTBALL_CONFIG[code];
  const isAdmin=roles.some(r=>r.role==="competition_admin"&&r.competition_id===competitionId||r.role==="super_admin"&&(!r.competition_id||r.competition_id===competitionId));
+ const canRefScore=Boolean(!isAdmin&&selectedEvent&&selectedEvent.status!=="draft"&&refAccess&&refAccess.eventId===selectedEvent.id&&refAccess.source===matches&&refAccess.allowed&&!refAccess.published);
+ const refMatchIds=new Set(canRefScore?refAccess?.matchIds:[]);
  const eligibleSchools=isAdmin?schools:schools.filter(s=>roles.some(r=>r.role==="school_manager"&&r.school_id===s.id&&(!r.competition_id||r.competition_id===competitionId)));
  const canRegister=Boolean(selectedEvent?.id&&selectedEvent.status==="registration"&&eligibleSchools.length);
  const eventMatches=matches.filter(x=>x.event_id===selectedEvent?.id).sort((a,b)=>a.scheduled_date?.localeCompare(b.scheduled_date||"")||0||a.start_time?.localeCompare(b.start_time||"")||0||a.match_no-b.match_no);
@@ -124,6 +130,18 @@ export default function FootballDashboard(){
  useEffect(()=>{void refresh();const params=new URLSearchParams(window.location.search);if(params.get("tab")==="registration")setTab("registration");/* unified-navigation-v1: football */const requested=params.get("code") as FootballCode;if(FOOTBALL_CODES.includes(requested))setCode(requested);},[refresh]);
  useEffect(()=>{setMessage("");setError("");setSelectedEntry(null);setSavedEntries([]);setPlayers([newPlayer()]);setCoaches([newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);setImportPreview(null);setEditMatch(null);setHistory([]);},[code]);
  useEffect(()=>{if(eligibleSchools.length&&!eligibleSchools.some(s=>s.id===schoolId))setSchoolId(eligibleSchools[0].id);},[schoolId,eligibleSchools]);
+ useEffect(()=>{
+  let active=true;
+  setRefAccess(null);
+  if(!email||isAdmin||!selectedEvent?.id||selectedEvent.status==="draft"||loading)return;
+  const eventId=selectedEvent.id;
+  void (async()=>{try{
+   const r=await supabase.rpc("sports_unified_preview_v1",{p_event:eventId});
+   if(!active||r.error||r.data?.event_id!==eventId)return;
+   setRefAccess({eventId,allowed:r.data.referee===true,published:r.data.status==="published",source:matches,matchIds:Array.isArray(r.data.football)?r.data.football.filter((m:{status:string;id:string})=>m.status==="published").map((m:{id:string})=>m.id):[]});
+  }catch{/* fail closed; server remains authoritative */}})();
+  return ()=>{active=false;};
+ },[email,isAdmin,selectedEvent?.id,selectedEvent?.status,loading,matches]);
  const loadEntries=useCallback(async()=>{if(!selectedEvent?.id||!email)return;
   const r=await supabase.rpc("sports_football_my_entries",{p_event:selectedEvent.id});
   if(r.error){setError(r.error.message);return;}
@@ -250,6 +268,21 @@ export default function FootballDashboard(){
    if(r.error)throw r.error;setEditMatch(null);setMessage("บันทึกโปรแกรม/ผลการแข่งขันสำเร็จ");await refresh();
   }catch(e){setError(errorText(e));}finally{setBusy(false);}
  }
+ async function saveRefScore(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();
+  if(busy||refScoreSaving||!canRefScore||!editMatch||editMatch.event_id!==selectedEvent?.id||!refMatchIds.has(editMatch.id)||editMatch.status!=="published")return;
+  const match=editMatch, data=new FormData(e.currentTarget);
+  const a=String(data.get("score1")??""),b=String(data.get("score2")??""),p=String(data.get("penalty1")??""),q=String(data.get("penalty2")??"");
+  const valid=(v:string)=>/^\d{1,2}$/.test(v);
+  if(!valid(a)||!valid(b)||(Number(a)===Number(b)&&(!valid(p)||!valid(q)||Number(p)===Number(q)))){setError("กรอกคะแนน 0–99 และผลจุดโทษให้ถูกต้อง");return;}
+  setRefScoreSaving(true);setBusy(true);setError("");setMessage("");
+  try{
+   if(!await sportsConfirm(`ยืนยันผลคู่ที่ ${match.match_no}: ${match.team1_name} ${a} – ${b} ${match.team2_name}${Number(a)===Number(b)?` (จุดโทษ ${p} – ${q})`:""}\nเมื่อบันทึกแล้ว กรรมการแก้ไขซ้ำไม่ได้`))return;
+   const r=await supabase.rpc("sports_unified_football_score_v1",{p_match:match.id,p_expected:match.updated_at,p_score1:Number(a),p_score2:Number(b),p_penalty1:Number(a)===Number(b)?Number(p):null,p_penalty2:Number(a)===Number(b)?Number(q):null});
+   if(r.error)throw r.error;
+   setEditMatch(null);setMessage("บันทึกผลฟุตบอลสำเร็จ");await refresh();
+  }catch(err){setError(errorText(err));}finally{setRefScoreSaving(false);setBusy(false);}
+ }
  async function loadHistory(){if(!isAdmin||!selectedEvent)return;
   const result=await supabase.from("sports_football_match_history").select("id,changed_at,changed_by,before_data,after_data").eq("event_id",selectedEvent.id).order("changed_at",{ascending:false}).limit(150);
   if(result.error)setError(result.error.message);else setHistory((result.data||[]) as History[]);
@@ -295,12 +328,12 @@ export default function FootballDashboard(){
      </div>
      {isAdmin&&eventMatches.some(m=>collisionMatchIds.has(m.id))&&<p role="alert" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-bold text-amber-900">พบคู่ฟุตบอลที่ใช้สนาม วัน และเวลาเดียวกัน กรุณาแก้ไขก่อนเผยแพร่</p>}
      {isAdmin&&<div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-red-900">ขั้นตอน: 1) เปิดแสดงรุ่นให้เห็นสาย (ยังไม่เปิดรับสมัคร) 2) ตรวจคู่ วัน เวลา สนาม 3) เผยแพร่โปรแกรม · การเปิดรับสมัครนักกีฬาเป็นปุ่มแยกต่างหาก · โปรแกรมฉบับร่างยังไม่แสดงแก่ผู้ชมทั่วไป</div>}
-     <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-rose-50 text-red-950"><tr><th className="p-3">คู่ที่</th><th className="p-3">วัน / เวลา</th><th className="p-3">รอบ / สาย</th><th className="p-3">คู่แข่งขัน</th><th className="p-3">ผล</th><th className="p-3">สถานะ</th>{isAdmin&&<th className="p-3">จัดการ</th>}</tr></thead>
+     <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-rose-50 text-red-950"><tr><th className="p-3">คู่ที่</th><th className="p-3">วัน / เวลา</th><th className="p-3">รอบ / สาย</th><th className="p-3">คู่แข่งขัน</th><th className="p-3">ผล</th><th className="p-3">สถานะ</th>{(isAdmin||canRefScore)&&<th className="p-3">จัดการ</th>}</tr></thead>
       <tbody>{eventMatches.map(m=><InlineMatchFragment key={m.id}><tr key={m.id} className="border-b border-slate-100 last:border-0"><td className="p-3 font-bold">{m.match_no}</td><td className="p-3 whitespace-nowrap">{formatThaiFootballDate(m.scheduled_date)}<br/><span className="font-bold text-red-900">{m.start_time?.slice(0,5)||"—"} น.</span></td>
        <td className="p-3 whitespace-nowrap">{stageNames[m.stage]}{m.group_code?` · สาย ${m.group_code}`:""}</td>
        <td className="p-3"><strong>{resolvedName(m.team1_name)}</strong><span className="px-2 text-slate-400">พบ</span><strong>{resolvedName(m.team2_name)}</strong></td>
        <td className="p-3 whitespace-nowrap font-black text-red-900">{signedScore(m)}</td><td className="p-3 text-xs">{statusNames[m.status]}</td>
-       {isAdmin&&<td className="p-3"><button type="button" onClick={()=>{setEditMatch(m);setError("");}} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#0755ce] bg-[#0755ce] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:border-[#10388d] hover:bg-[#10388d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-blue-300 disabled:bg-blue-300 disabled:opacity-60">แก้ไข / บันทึกผล</button></td>}
+       {isAdmin&&<td className="p-3"><button type="button" onClick={()=>{setEditMatch(m);setError("");}} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#0755ce] bg-[#0755ce] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:border-[#10388d] hover:bg-[#10388d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-blue-300 disabled:bg-blue-300 disabled:opacity-60">แก้ไข / บันทึกผล</button></td>}{canRefScore&&<td className="p-3">{refMatchIds.has(m.id)&&m.status==="published"?<button type="button" disabled={busy} onClick={()=>{setEditMatch(m);setError("");}} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#0755ce] bg-[#0755ce] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#10388d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50">บันทึกผล</button>:<span className="text-xs text-slate-500">{m.status==="completed"?"บันทึกแล้ว":"ยังไม่พร้อม"}</span>}</td>}
       </tr>{editMatch?.id===m.id&&(isAdmin&&editMatch)&&<tr className="bg-blue-50/40"><td colSpan={7} className="p-2 sm:p-3">{/* inline-match-editor-v1 */}<form onSubmit={e=>void saveMatch(e)} className="mt-5 space-y-3 rounded-2xl border border-red-300 bg-[#fff9f9] p-4" key={editMatch.id}>
       <div className="flex items-center justify-between gap-2"><h3 className="font-black">แก้ไขคู่ที่ {editMatch.match_no} · {config.compact}</h3><button type="button" onClick={()=>setEditMatch(null)} className={ghostButton}>ปิด</button></div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><label className="text-xs font-semibold">วันที่<input type="date" name="date" defaultValue={editMatch.scheduled_date||""} className={control} required/></label><label className="text-xs font-semibold">เวลา<input type="time" name="time" defaultValue={editMatch.start_time?.slice(0,5)||""} className={control} required/></label><label className="text-xs font-semibold sm:col-span-2">สนาม<input name="venue" defaultValue={editMatch.venue_name} className={control} required/></label></div>
@@ -308,7 +341,15 @@ export default function FootballDashboard(){
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><label className="text-xs font-semibold">ประตูทีมแรก<input type="number" min="0" max="99" name="score1" defaultValue={editMatch.score1??""} className={control}/></label><label className="text-xs font-semibold">ประตูทีมที่สอง<input type="number" min="0" max="99" name="score2" defaultValue={editMatch.score2??""} className={control}/></label><label className="text-xs font-semibold">จุดโทษทีมแรก<input type="number" min="0" max="99" name="penalty1" defaultValue={editMatch.penalty1??""} className={control}/></label><label className="text-xs font-semibold">จุดโทษทีมที่สอง<input type="number" min="0" max="99" name="penalty2" defaultValue={editMatch.penalty2??""} className={control}/></label><label className="text-xs font-semibold">สถานะ<select name="status" defaultValue={editMatch.status} className={control}>{Object.entries(statusNames).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label></div>
       <label className="block text-xs font-semibold">หมายเหตุ<textarea name="notes" defaultValue={editMatch.notes} className={control} rows={2}/></label>
       <p className="text-xs text-slate-600">ถ้าเสมอในเวลาปกติ ต้องกรอกผลยิงจุดโทษด้วยเมื่อบันทึกผลเสร็จสิ้น · บันทึกข้อมูลจริงใน Supabase</p>
-      <button type="submit" disabled={busy} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#0755ce] bg-[#0755ce] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:border-[#10388d] hover:bg-[#10388d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-blue-300 disabled:bg-blue-300 disabled:opacity-60">บันทึกโปรแกรม / ผล</button></form></td></tr>}</InlineMatchFragment>)}</tbody></table></div>
+      <button type="submit" disabled={busy} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#0755ce] bg-[#0755ce] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:border-[#10388d] hover:bg-[#10388d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-blue-300 disabled:bg-blue-300 disabled:opacity-60">บันทึกโปรแกรม / ผล</button></form></td></tr>}
+ {canRefScore&&refMatchIds.has(m.id)&&m.status==="published"&&editMatch?.id===m.id&&<tr className="bg-blue-50/40"><td colSpan={7} className="p-2 sm:p-3"><form key={m.id} onSubmit={saveRefScore} className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50 p-4">
+ <div className="flex items-center justify-between gap-2"><h3 className="font-black text-blue-950">บันทึกผลคู่ที่ {m.match_no} · {config.compact}</h3><button type="button" disabled={busy} onClick={()=>setEditMatch(null)} className={ghostButton}>ปิด</button></div>
+ <p className="text-sm font-bold">{m.team1_name} พบ {m.team2_name}</p>
+ <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm font-semibold">ประตู · {m.team1_name}<input type="number" required min="0" max="99" step="1" name="score1" className={control} disabled={busy}/></label><label className="text-sm font-semibold">ประตู · {m.team2_name}<input type="number" required min="0" max="99" step="1" name="score2" className={control} disabled={busy}/></label><label className="text-sm font-semibold">จุดโทษทีมแรก (ถ้าเสมอ)<input type="number" min="0" max="99" step="1" name="penalty1" className={control} disabled={busy}/></label><label className="text-sm font-semibold">จุดโทษทีมที่สอง (ถ้าเสมอ)<input type="number" min="0" max="99" step="1" name="penalty2" className={control} disabled={busy}/></label></div>
+ <p className="text-xs text-slate-600">บันทึกเมื่อถึงเวลาแข่งขันจริงเท่านั้น · ถ้าเสมอต้องระบุผู้ชนะจากจุดโทษ · กรรมการแก้ไขผลที่บันทึกแล้วไม่ได้</p>
+ <div role="alert" className="text-sm font-semibold text-red-800">{error}</div>
+ <button type="submit" disabled={busy} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#0755ce] bg-[#0755ce] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#10388d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-50">{refScoreSaving?"กำลังบันทึก…":"ยืนยันบันทึกผล"}</button>
+ </form></td></tr>}</InlineMatchFragment>)}</tbody></table></div>
      {!eventMatches.length&&<p className="mt-3 rounded-lg bg-slate-50 p-4 text-sm text-slate-500">ยังไม่มีโปรแกรมที่เผยแพร่</p>}
      
     </section>}
@@ -369,6 +410,7 @@ export default function FootballDashboard(){
      {config.notes&&<div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{config.notes}</div>}
     </section>}
     {tab==="history"&&<section className={panel}><h2 className="text-lg font-black">ประวัติการแก้ไขโปรแกรมและผล</h2>{!isAdmin?<p className="mt-2 text-sm text-slate-600">เฉพาะผู้ดูแลการแข่งขัน</p>:<><button onClick={()=>void loadHistory()} className={`${ghostButton} mt-2`}>โหลดประวัติ</button><div className="mt-3 space-y-2">{history.map(x=><div className="rounded-lg border border-slate-200 p-3 text-xs" key={x.id}><p className="font-bold">{formatThaiFootballDate(x.changed_at.slice(0,10))} · {new Date(x.changed_at).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok"})}</p><p className="mt-1 text-slate-600">ก่อน: {String(x.before_data?.status||"")} · หลัง: {String(x.after_data?.status||"")} · ผล {String(x.after_data?.score1??"-")} : {String(x.after_data?.score2??"-")}</p></div>)}{!history.length&&<p className="text-sm text-slate-500">ยังไม่มีประวัติที่แสดง</p>}</div></>}</section>}
+    {/* sports-awards-shortcut-v1 */}{selectedEvent&&email&&(tab==="schedule"||tab==="knockout")&&<SportAwardsLink key={`${email}:${competitionId}`} eventId={selectedEvent.id} competitionId={competitionId} email={email}/> }
     <p className="pb-4 text-xs text-slate-500">โปรแกรมฟุตบอลตามเอกสารปี 2569 · ระบบแยกจาก E-Sport โดยไม่กระทบผลการแข่งขัน RoV</p>
    </>}
   </div>

@@ -1,13 +1,15 @@
-PHULANGKA GAMES 2026 - Match Action Style v1
-
-1. Copy install-match-action-style.cjs into student-activity-app (next to package.json).
-2. Stop local server (Ctrl+C). Run: node install-match-action-style.cjs
-3. If CHECK READY, run: node install-match-action-style.cjs --apply
-4. npm run build
-5. npm run start
-6. Test opening and closing match forms without saving fictional results in production.
-7. Review GitHub Desktop Changes. Only the 11 source files (or subset already updated) need committing; the installer is optional. Backups are outside the project, in OS temp.
-
-Installer changes only button className values, using TypeScript's JSX parser. It requires the expected labels/handlers and refuses to write if any is missing. Blue #0755ce, white text, darker hover, focus outline and disabled appearance. Includes match edit, match form save, knockout entry buttons, athletics result, RoV MatchCard submit, and the football scoring controls in the referee center. It leaves unrelated buttons (registration, reset, delete, brackets correction, etc.) untouched. No SQL or dependency changes. Does not change handlers, disabled predicates or the inline editor layout.
-
-Tests: dry run and apply on available project snapshot with inline edit, second apply unchanged, 24 className values in 11 files verified, all other source unchanged; no full project build or browser test in this environment.
+Scoped Sport Awards v1 — ภูลังกาเกมส์ 2569
+ใช้หลัง Single Entry Results v2, Sport Awards Links v1 และ SQL 064
+1. คัดลอก install-scoped-awards.cjs ไปยัง student-activity-app
+2. node install-scoped-awards.cjs (ตรวจสอบเท่านั้น)
+3. เมื่อ CHECK READY: node install-scoped-awards.cjs --apply
+4. npm run build แล้ว npm run start (ปิด server เดิมก่อน)
+หน้าบันทึกอันดับ: /group-sports/results/event?event=<UUID>
+ทั้ง 10 กีฬาใช้เส้นทางนี้ โดยฟอร์มมวย/กรีฑายังรักษาเงื่อนไขแสดงปุ่มเดิม
+หน้าใหม่ล็อกรายการตาม UUID, ไม่ fallback, อ่านสิทธิ์และผลผ่าน SQL 064
+เมื่อผลครบและอันดับตรงตามฐานข้อมูล ระบบกรอกอันดับให้อัตโนมัติและยืนยันผ่าน sports_unified_finalize_v1
+ไม่เปิดให้กรอกอันดับตามใจเพื่อเลี่ยงการตรวจสอบ SQL 064; RoV ที่ยังไม่ยืนยันกติกาอันดับ 3 จะยังประกาศไม่ได้
+หน้าเกียรติบัตรทั่วไปที่ไม่มี event, การตั้งค่าและพิมพ์เกียรติบัตรยังคงเดิม รวมถึงสิทธิ์/ฟังก์ชัน SQL เก่าที่อาจใช้จากช่องทางอื่น
+ไม่มี SQL เพิ่ม ไม่มีการแก้ข้อมูลจริง ตัวติดตั้งสำรองไฟล์ที่แก้และหยุดหากไม่พบ anchor
+ทดสอบ syntax TSX, check/apply/idempotence และเส้นทางบนสำเนาโค้ดที่ประกอบจากชุดอัปเดตที่มี ไม่ใช่ Production Build หรือทดสอบฐานจริง
+ทดสอบเปิดหลายรุ่นของทั้ง 10 กีฬา (และ RoV ชาย/หญิง) สลับจากบัญชีกรรมการที่ได้รับมอบหมายและบัญชีโรงเรียน ตรวจว่าชื่อ/รหัสตรงและปุ่มยืนยันไม่เปิดเมื่อผลไม่ครบ
