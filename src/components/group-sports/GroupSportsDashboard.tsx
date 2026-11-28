@@ -447,6 +447,8 @@ export default function GroupSportsDashboard() {
   const [roles, setRoles] = useState<UserRole[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [canManageCertificates, setCanManageCertificates] = useState(false);
+  // athletics-menu-access-v1: actual athletics duty, not generic referee
+  const [canAthleticsDuty, setCanAthleticsDuty] = useState(false);
   const [canAdminCertificates, setCanAdminCertificates] = useState(false);
   const [canCentralPrint, setCanCentralPrint] = useState(false);
   const [userEmail, setUserEmail] = useState("");
@@ -506,7 +508,7 @@ export default function GroupSportsDashboard() {
   const canManageSchool = rosterAdmin || roles.some((role) => role.role === "school_manager" && (!role.competition_id || role.competition_id === competition?.id));
   const canRecordResults = isDemo || canManageCompetition || roles.some((role) => role.role === "referee" && (!role.competition_id || role.competition_id === competition?.id));
   const canManageAccounts = !isDemo && roles.some((role) => (role.role === "super_admin" && (!role.competition_id || role.competition_id === competition?.id)) || (role.role === "competition_admin" && role.competition_id === competition?.id));
-  const canAccessSystemMenu = !isDemo && Boolean(userEmail) && (canManageAccounts || canManageCertificates || canAdminCertificates || canCentralPrint || canManageCompetition || canRecordResults || canManageSchool);
+  const canAccessSystemMenu = !isDemo && Boolean(userEmail) && (canAthleticsDuty || canManageAccounts || canManageCertificates || canAdminCertificates || canCentralPrint || canManageCompetition || canRecordResults || canManageSchool);
   const entrySchools = useMemo(()=>rosterAdmin
     ? schools
     : schools.filter((school) => roles.some((role) => role.role === "school_manager" && role.school_id === school.id && (!role.competition_id || role.competition_id===competition?.id))),[rosterAdmin,schools,roles,competition?.id]);
@@ -537,14 +539,16 @@ export default function GroupSportsDashboard() {
         let roleRows: UserRole[] = [];
         if (user) {
           setUserEmail(user.app_metadata?.sports_school_account ? "บัญชีโรงเรียน" : user.email || "");
-          const [profileResult, roleResult, certificateResponse, centralResponse] = await Promise.all([
+          const [profileResult, roleResult, certificateResponse, centralResponse, athleticsAccessResponse] = await Promise.all([
             supabase.from("profiles").select("role").eq("id", user.id).maybeSingle(),
             supabase.from("sports_user_roles").select("role, school_id, competition_id").eq("user_id", user.id).eq("is_active", true),
             supabase.rpc("sports_cert_context"), supabase.rpc("sports_central_cert_my_access"),
+            supabase.rpc("sports_ath_menu_my_access_v1"),
           ]);
           profileRole = String(profileResult.data?.role || "").toLowerCase();
           roleRows = (roleResult.data || []) as UserRole[];
           setCanCentralPrint(!centralResponse.error && centralResponse.data === true);
+          setCanAthleticsDuty(!athleticsAccessResponse.error && athleticsAccessResponse.data === true);
           const certificateRole = (certificateResponse.data as {role?:string}|null)?.role;
           setCanManageCertificates(!certificateResponse.error && (certificateRole === "official" || certificateRole === "admin"));
           setCanAdminCertificates(!certificateResponse.error && certificateRole === "admin");
@@ -552,14 +556,14 @@ export default function GroupSportsDashboard() {
           setUserEmail("");
           setCanManageCertificates(false);
           setCanAdminCertificates(false);
-          setCanCentralPrint(false);
+          setCanCentralPrint(false);setCanAthleticsDuty(false);
         }
         setIsAdmin(profileRole === "admin" || roleRows.some((role) => role.role === "super_admin"));
         setRoles(roleRows);
         setRosterUserId(user?.id || "");
       })().catch((cause:unknown)=>{
         setUserEmail("");setRoles([]);setIsAdmin(false);setRosterUserId("");
-        setCanManageCertificates(false);setCanAdminCertificates(false);setCanCentralPrint(false);
+        setCanManageCertificates(false);setCanAdminCertificates(false);setCanCentralPrint(false);setCanAthleticsDuty(false);
         setError(cause instanceof Error?cause.message:"ตรวจสอบสิทธิ์ไม่สำเร็จ กรุณาโหลดใหม่");
       });
       const [competitionResult, schoolResult, eventResult, matchResult, medalResult, eventResultsResult] = await publicRequest;
@@ -2083,14 +2087,14 @@ export default function GroupSportsDashboard() {
               {/* unified-navigation-v1: show one primary entry per task; keep existing route guards */}
               {canAccessSystemMenu ? <>
                 {(canManageCertificates || canAdminCertificates) && <Link prefetch={false} href="/group-sports/officials/my"><span className="block text-base font-black">ศูนย์กรรมการกีฬา</span><span className="block text-xs font-normal">บันทึกผล · ยืนยันอันดับ · ตรวจเหรียญและเกียรติบัตร</span></Link>}
-                {(canManageCompetition || canRecordResults || canManageCertificates) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
+                {(canManageCompetition || canAthleticsDuty) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
                   <summary className="cursor-pointer rounded-xl bg-blue-50 px-3 py-3 text-sm font-black text-blue-950">จัดการโปรแกรมการแข่งขัน</summary>
                   {canManageCompetition && <>
                     <Link prefetch={false} href="/group-sports/publish">เผยแพร่โปรแกรมรวม</Link>
                     <div className="px-3 pt-2 text-xs font-bold text-slate-500">เลือกกีฬาที่ต้องการจัดการ</div>
                     {[["football","ฟุตบอล"],["futsal","ฟุตซอล"],["basketball","บาสเกตบอล"],["volleyball","วอลเลย์บอล"],["takraw","เซปักตะกร้อ"],["petanque","เปตอง"],["table-tennis","เทเบิลเทนนิส"],["boxing","มวยสากลสมัครเล่น"],["esports","E-Sport (RoV)"]].map(([slug,label])=><Link key={slug} prefetch={false} href={`/group-sports/${slug}`}>{label}</Link>)}
                   </>}
-                  <Link prefetch={false} href="/group-sports/athletics">กรีฑา / รายงานตัว</Link>
+                  {(canManageCompetition || canAthleticsDuty) && <Link prefetch={false} href="/group-sports/athletics">กรีฑา / รายงานตัว</Link>}
                 </details>}
                 {(canManageAccounts || canAdminCertificates) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
                   <summary className="cursor-pointer rounded-xl bg-blue-50 px-3 py-3 text-sm font-black text-blue-950">จัดการโรงเรียน</summary>
