@@ -1,5 +1,6 @@
 "use client";
 
+import { boxingDivision } from "@/lib/group-sports/boxing-config";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -283,6 +284,7 @@ export default function GroupSportsPrintPage() {
     };
   }, []);
 
+  const division=boxingDivision(application?.event.event_code);
   const isRov = application ? sportsPrintTemplateFor(application.event.event_code) === "rov-official" : false;
   const missingDirector = Boolean(application && !application.school.director_name?.trim());
   const missingVenue = Boolean(application && !eventVenue(application.event));
@@ -330,7 +332,7 @@ export default function GroupSportsPrintPage() {
                 <tr><th>สถานที่แข่งขัน</th><td colSpan={3}>{eventVenue(application.event) || "ยังไม่ได้กำหนด"}</td></tr>
                 <tr><th>ผู้จัดการทีม</th><td colSpan={3}>{application.school.director_name || "ยังไม่ได้ระบุชื่อผู้อำนวยการ"}</td></tr>
                 <tr><th>รายการแข่งขัน</th><td colSpan={3}>{application.event.sport_name}</td></tr>
-                <tr><th>ประเภท</th><td>{applicationType(application.event)}</td><th>เพศ / รุ่น</th><td>{application.event.gender_rule || "—"} · {application.event.level_rule || "—"}</td></tr>
+                {division ? <tr><th>ประเภทกีฬา</th><td>มวยสากลสมัครเล่น ({division.gender})</td><th>รุ่นน้ำหนัก</th><td>{division.weight}</td></tr> : <tr><th>ประเภท</th><td>{applicationType(application.event)}</td><th>เพศ / รุ่น</th><td>{application.event.gender_rule || "—"} · {application.event.level_rule || "—"}</td></tr>}
                 <tr><th>สถานะใบสมัคร</th><td>{entryStatus(application.entry.status)}</td><th>วันที่ส่งใบสมัคร</th><td>{formatThaiDate(application.entry.created_at)}</td></tr>
                 <tr><th>ชื่อใบสมัคร</th><td colSpan={3}>{application.entry.entry_name || "—"}</td></tr>
               </tbody>

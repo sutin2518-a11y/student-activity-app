@@ -109,3 +109,19 @@
 .phg-next-match time small{display:block;font-size:9px;color:white;white-space:normal;overflow:visible;}
 .phg-schedule-row{grid-template-columns:90px minmax(0,.7fr) minmax(0,1.12fr) minmax(0,.7fr);}
 @media(max-width:650px){.phg-live-filterbar select{max-width:190px;}.phg-schedule-row{grid-template-columns:83px minmax(0,1fr) minmax(0,1fr);}}
+
+#phayao-games-home .phg-mobile-toggle { display: none; }
+@media (max-width: 767px), (max-width: 1440px) and (any-pointer: coarse) {
+  #phayao-games-home .phg-mobile-toggle {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+    margin: 4px 0; padding: 8px 14px; border: 1px solid #c4d5f2;
+    border-radius: 10px; background: white; color: #103779; font-weight: 700;
+  }
+  #phayao-games-home .phg-mobile-toggle[aria-expanded="true"] {
+    background: #103779; color: white;
+  }
+  #phayao-games-home #phg-summary[data-open="false"],
+  #phayao-games-home [data-filters-open="false"] :is(#phg-sport-tools, #phg-fixture-tools, #phg-status-tools) {
+    display: none;
+  }
+}

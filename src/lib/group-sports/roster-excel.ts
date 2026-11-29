@@ -2,6 +2,7 @@
  * The workbook contains no live/student data until the school fills it in.
  * Import validates template identity before any UI state is updated.
  */
+import { boxingDivision } from "@/lib/group-sports/boxing-config";
 import { addRosterExcelDropdowns, type ExcelDropdown } from "./xlsx-dropdowns";
 
 export type RosterTemplateEvent = {
@@ -39,22 +40,24 @@ export function isRovRoster(event: RosterTemplateEvent): boolean {
 }
 
 export function supportsIndividualBatch(event: RosterTemplateEvent): boolean {
-  return !event.event_code?.startsWith("GS3-TT-") && event.event_type !== "team" && event.max_athletes_per_entry === 1;
+  return !boxingDivision(event.event_code) && !event.event_code?.startsWith("GS3-TT-") && event.event_type !== "team" && event.max_athletes_per_entry === 1;
 }
 
 export function rosterColumns(event: RosterTemplateEvent): string[] {
+  if(boxingDivision(event.event_code))return [...STANDARD_HEADERS,"สังกัดโรงเรียน","ประเภทกีฬา","รุ่นน้ำหนัก"];
   return isRovRoster(event) ? [...STANDARD_HEADERS, ...ROV_HEADERS] : STANDARD_HEADERS;
 }
 
-export async function downloadRosterTemplate(event: RosterTemplateEvent): Promise<void> {
+export async function downloadRosterTemplate(event: RosterTemplateEvent, schoolName=""): Promise<void> {
   const XLSX = await import("xlsx");
   const rov = isRovRoster(event);
-  const limit = rov ? 7 : supportsIndividualBatch(event) ? 50 : Math.min(Math.max(event.max_athletes_per_entry || 30, 1), 100);
+  const division=boxingDivision(event.event_code);
+  const limit = division ? 1 : rov ? 7 : supportsIndividualBatch(event) ? 50 : Math.min(Math.max(event.max_athletes_per_entry || 30, 1), 100);
   const headers = rosterColumns(event);
   const rows: string[][] = [headers];
   for (let index = 0; index < limit; index++) {
     const role = index === 0 ? "หัวหน้าทีม" : index < 5 ? "ตัวจริง" : "ตัวสำรอง";
-    rows.push([String(index + 1), "", "", "", ...(rov ? [role, "", ""] : [])]);
+    rows.push([String(index + 1), "", "", "", ...(division ? [schoolName,`มวยสากลสมัครเล่น (${division.gender})`,division.weight] : rov ? [role, "", ""] : [])]);
   }
   const worksheet = XLSX.utils.aoa_to_sheet(rows);
   worksheet["!cols"] = headers.map((_, i) => ({ wch: i === 3 ? 34 : i === 5 ? 24 : i === 6 ? 24 : 20 }));
@@ -107,7 +110,7 @@ export async function downloadRosterTemplate(event: RosterTemplateEvent): Promis
 
 const asText = (value: unknown): string => String(value ?? "").normalize("NFC").trim();
 
-export async function readRosterExcel(file: File, event: RosterTemplateEvent): Promise<ImportedAthlete[]> {
+export async function readRosterExcel(file: File, event: RosterTemplateEvent, schoolName=""): Promise<ImportedAthlete[]> {
   if (!/\.(xlsx|xls)$/i.test(file.name)) throw new Error("รองรับไฟล์ Excel .xlsx หรือ .xls เท่านั้น กรุณาใช้เทมเพลตที่ดาวน์โหลดจากระบบ");
   if (file.size > 5 * 1024 * 1024) throw new Error("ไฟล์ต้องมีขนาดไม่เกิน 5 MB");
   const XLSX = await import("xlsx");
@@ -123,7 +126,9 @@ export async function readRosterExcel(file: File, event: RosterTemplateEvent): P
   const sheetRange = rosterSheet["!ref"] ? XLSX.utils.decode_range(rosterSheet["!ref"]) : null;
   if (sheetRange && sheetRange.e.r > 500) throw new Error("ไฟล์มีมากกว่า 500 แถว กรุณาลดจำนวนแถวให้ตรงตามรายการ");
   const data = XLSX.utils.sheet_to_json<unknown[]>(rosterSheet, { header: 1, raw: false, defval: "" });
-  const expected = rosterColumns(event);
+  const division=boxingDivision(event.event_code);
+  const oldBoxingTemplate=division && data[0]?.length===STANDARD_HEADERS.length;
+  const expected = oldBoxingTemplate ? STANDARD_HEADERS : rosterColumns(event);
   if (!expected.every((name, i) => asText(data[0]?.[i]) === name)) {
     throw new Error("หัวตาราง Excel ไม่ตรงกับเทมเพลต กรุณาอย่าเปลี่ยนชื่อคอลัมน์");
   }
@@ -139,7 +144,11 @@ export async function readRosterExcel(file: File, event: RosterTemplateEvent): P
     const ign = asText(cells[5]);
     const position = asText(cells[6]) === "Mid" ? "Midlane" : asText(cells[6]); // Older templates remain importable
     // Ignore unused rows, including prefilled order numbers and RoV roles.
-    if (![studentCode, prefix, fullName, ign, position].some(Boolean)) continue;
+    if (!(division?[studentCode,prefix,fullName]:[studentCode,prefix,fullName,ign,position]).some(Boolean)) continue;
+    if(division && !oldBoxingTemplate){
+      const required=[schoolName,`มวยสากลสมัครเล่น (${division.gender})`,division.weight];
+      if(required.some((value,i)=>asText(cells[i+4])!==asText(value)))throw new Error(`แถว ${index+1}: สังกัดโรงเรียน ประเภท หรือรุ่นน้ำหนักไม่ตรงกับรายการที่เลือก กรุณาดาวน์โหลดเทมเพลตของรายการนี้`);
+    }
     const line = index + 1;
     const inlinePrefix = PREFIXES.find((p) => fullName.startsWith(p));
     if (inlinePrefix) {
@@ -164,7 +173,7 @@ export async function readRosterExcel(file: File, event: RosterTemplateEvent): P
     imported.push(athlete);
   }
   if (!imported.length) throw new Error("ไม่พบรายชื่อนักกีฬาในไฟล์ Excel");
-  const max = isRovRoster(event) ? 7 : supportsIndividualBatch(event) ? 100 : event.max_athletes_per_entry;
+  const max = division ? 1 : isRovRoster(event) ? 7 : supportsIndividualBatch(event) ? 100 : event.max_athletes_per_entry;
   if (max && imported.length > max) throw new Error(`รายการนี้รับนักกีฬาได้ไม่เกิน ${max} คน (ไฟล์มี ${imported.length} คน)`);
   if (isRovRoster(event)) {
     const captain = imported.filter((p) => p.team_role === "หัวหน้าทีม").length;

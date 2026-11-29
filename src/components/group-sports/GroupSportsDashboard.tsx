@@ -13,6 +13,7 @@ import ParadeRouteShortcut from "@/components/group-sports/ParadeRouteShortcut";
 import { uploadAthletePhoto, verifyPhotoFile } from "@/lib/group-sports/rov-photos";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type SVGProps } from "react";
 import { supabase } from "@/lib/supabase";
+import { boxingDivision } from "@/lib/group-sports/boxing-config";
 import { downloadRosterTemplate, readRosterExcel, supportsIndividualBatch, ATHLETE_NAME_PREFIXES, ROV_PLAY_POSITIONS, type ImportedAthlete } from "@/lib/group-sports/roster-excel";
 
 // Load heavyweight menus only when rendered, not on the public landing page.
@@ -476,6 +477,7 @@ export default function GroupSportsDashboard() {
   const [rosterImportBusy,setRosterImportBusy] = useState(false);
   const [rosterFileError,setRosterFileError] = useState("");
   const [rosterImportPreview,setRosterImportPreview] = useState<{fileName:string;athletes:ImportedAthlete[]} | null>(null);
+  const [formSchoolId,setFormSchoolId]=useState("");
   const [editEntry,setEditEntry] = useState<Entry | null>(null);
   const [eventChoice,setEventChoice] = useState("");
   const [detail,setDetail] = useState<{entry: Entry; players: AthleteInput[]} | null>(null);
@@ -512,6 +514,10 @@ export default function GroupSportsDashboard() {
   const entrySchools = useMemo(()=>rosterAdmin
     ? schools
     : schools.filter((school) => roles.some((role) => role.role === "school_manager" && role.school_id === school.id && (!role.competition_id || role.competition_id===competition?.id))),[rosterAdmin,schools,roles,competition?.id]);
+
+  const selectedSchoolId=editEntry?.school_id || formSchoolId || (entrySchools.length===1?entrySchools[0].id:"");
+  const formSchoolName=entrySchools.find(s=>s.id===selectedSchoolId)?.name || "";
+  const division=boxingDivision(chosenEvent?.event_code);
 
   const loadData = useCallback(async (silent = false) => {
     if (publicLoadInFlight.current) return;
@@ -1137,7 +1143,7 @@ export default function GroupSportsDashboard() {
         }
       }
       setPhotoFiles({});
-      setEditEntry(null); setDetail(null); setRosterFileError(""); setRosterImportPreview(null);
+      setEditEntry(null); setFormSchoolId(""); setDetail(null); setRosterFileError(""); setRosterImportPreview(null);
       if (failedPhotos.length) setError(`บันทึกใบสมัครสำเร็จ แต่ยังแนบรูปบางคนไม่ได้ (${failedPhotos.join("; ")}) กรุณาเปิด “ดูรายชื่อ” เพื่อแนบรูปอีกครั้ง`);
       setNotice(individualBatch ? `${isDemo ? "นำเข้าในโหมดสาธิต" : "รับข้อมูลลงทะเบียน"}กีฬาเดี่ยว ${batchSaved.length} คน (แยกใบสมัครรายคน) เรียบร้อยแล้ว · ตรวจตัวจริงที่สนามแข่งขัน` : isDemo ? "บันทึกการลงทะเบียนในโหมดสาธิตแล้ว" : "รับข้อมูลลงทะเบียนแล้ว · ตรวจตัวนักกีฬาและหลักฐานที่สนามแข่งขันในวันแข่งขันจริง");
       setFormOpen(false);
@@ -1571,7 +1577,7 @@ export default function GroupSportsDashboard() {
             setEventChoice(id);
           }}><option value="" disabled>เลือกรายการแข่งขัน</option>{registrationEvents.filter(item => (!editEntry || item.id===editEntry.event_id) && !isFootball(item) && !isFutsal(item) && !isBasketball(item) && !isVolleyball(item) && !isTakraw(item) && !isTableTennis(item)).map(item => <option key={item.id} value={item.id}>{item.sport_name}{!acceptsNewEntries(item) ? ` · ${statusLabel(item.status)}` : ""}</option>)}</select></label>
           {!registrationEvents.length && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{activeRegistrationSport ? `ยังไม่พบรายการ${activeRegistrationSport.name}ในฐานข้อมูล` : "ยังไม่พบรายการแข่งขันของภูลังกาเกมส์ 2569 ในฐานข้อมูล กรุณาตรวจสอบการนำเข้ารายการแข่งขันและรหัสการแข่งขัน (slug)"}</p>}
-          <label><span className={labelClass}>โรงเรียน *</span><select name="school_id" required className={inputClass} onChange={()=>{auditRevision.current++;setRosterAudit([]);}} defaultValue={editEntry?.school_id||(entrySchools.length===1?entrySchools[0].id:"")}><option value="" disabled>เลือกโรงเรียน</option>{entrySchools.filter(s=>!editEntry||s.id===editEntry.school_id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label><span className={labelClass}>โรงเรียน *</span><select name="school_id" required className={inputClass} disabled={rosterImportBusy} onChange={e=>{setFormSchoolId(e.target.value);auditRevision.current++;setRosterAudit([]);if(division)setRosterImportPreview(null);}} value={selectedSchoolId}><option value="" disabled>เลือกโรงเรียน</option>{entrySchools.filter(s=>!editEntry||s.id===editEntry.school_id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           {chosenEvent && !editEntry && !acceptsNewEntries(chosenEvent) && <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 md:col-span-2">
             รายการนี้ยังไม่เปิดรับสมัคร {rosterAdmin && <button type="button" onClick={() => { setScheduleView("events"); setTab("schedule"); setFormOpen(false); }} className="font-bold underline">ไปที่จัดการแข่งขัน → รายการแข่งขัน เพื่อเปลี่ยนสถานะเป็น “เปิดรับสมัคร”</button>}
           </div>}
@@ -1596,23 +1602,23 @@ export default function GroupSportsDashboard() {
               <p className="font-black text-slate-800">นำเข้ารายชื่อนักกีฬาจาก Excel</p>
               <p className="mt-1 text-xs text-slate-600">1. เลือกรายการแข่งขัน  2. ดาวน์โหลดเทมเพลตเฉพาะรายการ  3. กรอกชื่อใน Excel  4. อัปโหลดและตรวจสอบ</p>
             </div>
-            <button type="button" disabled={!chosenEvent || busy || rosterImportBusy} onClick={() => {
+            <button type="button" disabled={!chosenEvent || busy || rosterImportBusy || (!!division && !formSchoolName)} onClick={() => {
               if (!chosenEvent) return;
               setError("");
-              void downloadRosterTemplate(chosenEvent).catch((err:unknown)=>setError(err instanceof Error ? err.message : "ดาวน์โหลดเทมเพลตไม่สำเร็จ"));
+              void downloadRosterTemplate(chosenEvent,formSchoolName).catch((err:unknown)=>setError(err instanceof Error ? err.message : "ดาวน์โหลดเทมเพลตไม่สำเร็จ"));
             }} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
               ↓ ดาวน์โหลดเทมเพลต Excel
             </button>
           </div>
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
             <label className="block flex-1 text-sm font-semibold text-slate-700">อัปโหลดไฟล์รายชื่อนักกีฬา (.xlsx, .xls)
-              <input key={eventChoice} type="file" accept=".xlsx,.xls" disabled={!chosenEvent || busy || rosterImportBusy} className="mt-1 block w-full cursor-pointer rounded-xl border border-rose-200 bg-white p-2.5 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-rose-100 file:px-3 file:py-2 file:font-bold file:text-red-800 disabled:opacity-50" onChange={(ev) => {
+              <input key={eventChoice} type="file" accept=".xlsx,.xls" disabled={!chosenEvent || busy || rosterImportBusy || (!!division && !formSchoolName)} className="mt-1 block w-full cursor-pointer rounded-xl border border-rose-200 bg-white p-2.5 text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-rose-100 file:px-3 file:py-2 file:font-bold file:text-red-800 disabled:opacity-50" onChange={(ev) => {
                 const file = ev.currentTarget.files?.[0];
                 ev.currentTarget.value = ""; // Permit selecting the same file after correction.
                 if (!file || !chosenEvent) return;
                 setRosterFileError(""); setRosterImportPreview(null);
                 setRosterImportBusy(true); setError("");
-                void readRosterExcel(file,chosenEvent).then(athletes=>{
+                void readRosterExcel(file,chosenEvent,formSchoolName).then(athletes=>{
                   setRosterImportPreview({fileName:file.name,athletes});
                  }).catch((err:unknown)=>{
                     setRosterFileError(file.name + " — " + (err instanceof Error ? err.message : "อ่านไฟล์ Excel ไม่สำเร็จ"));
@@ -1620,7 +1626,7 @@ export default function GroupSportsDashboard() {
                   .finally(()=>setRosterImportBusy(false));
               }}/>
             </label>
-            <p className="text-xs text-slate-500">รองรับไฟล์ไม่เกิน 5 MB · ไม่รวมข้อมูลชั้นและเพศ · ยังไม่บันทึกลงฐานข้อมูล</p>
+            <p className="text-xs text-slate-500">รองรับไฟล์ไม่เกิน 5 MB · {division?"เลือกโรงเรียนและรายการมวยเพื่อใช้เทมเพลตประจำรุ่น":"ไม่รวมข้อมูลชั้นและเพศ"} · ยังไม่บันทึกลงฐานข้อมูล</p>
           </div>
           {rosterFileError && <p role="alert" className="mt-3 rounded-lg border border-red-300 bg-red-50 p-3 font-semibold text-red-900">{rosterFileError}</p>}
           {rosterImportBusy && <p role="status" className="mt-3 text-sm font-semibold text-red-700">กำลังตรวจสอบรายชื่อในไฟล์...</p>}
@@ -1654,6 +1660,11 @@ export default function GroupSportsDashboard() {
               <label className="text-xs">ชื่อ–สกุล *<input className={inputClass} required value={player.full_name||""} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,full_name:e.target.value}:p))}/></label>
             </div>
           </div>
+          {division && <dl className="mt-3 grid gap-3 rounded-xl bg-white p-3 text-sm sm:grid-cols-3">
+            <div><dt>สังกัดโรงเรียน</dt><dd className="font-bold">{formSchoolName || "กรุณาเลือกโรงเรียนด้านบน"}</dd></div>
+            <div><dt>ประเภทกีฬา</dt><dd className="font-bold">มวยสากลสมัครเล่น ({division.gender})</dd></div>
+            <div><dt>รุ่นน้ำหนัก</dt><dd className="font-bold">{division.weight}</dd></div>
+          </dl>}
           {isRov(chosenEvent) && <div className="grid gap-2 sm:col-span-full sm:grid-cols-3">
             <label className="text-xs">บทบาทในทีม *<select className={inputClass} required value={player.team_role||""} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,team_role:e.target.value}:p))}><option value="">เลือกบทบาท</option>{["หัวหน้าทีม","ตัวจริง","ตัวสำรอง"].map(r=><option key={r}>{r}</option>)}</select></label>
             <label className="text-xs">ชื่อในเกม (IGN) *<input required className={inputClass} value={player.ign||""} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,ign:e.target.value}:p))}/></label>
@@ -1763,7 +1774,7 @@ export default function GroupSportsDashboard() {
     } finally { setExportingEntries(false); }
   }
   const openNewRegistration = () => {
-    setEditEntry(null);
+    setEditEntry(null); setFormSchoolId("");
     setDetail(null);
     setRosterError("");
     setRosterFileError(""); setRosterImportPreview(null);setPhotoFiles({});

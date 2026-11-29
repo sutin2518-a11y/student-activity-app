@@ -194,6 +194,8 @@ const fmt = (value: number) => value.toLocaleString("th-TH");
 function SportsGamesHome({
   schools, events, matches, results, medals, entries, eventResults, specialMatches, announcements, athleteCount, onNavigate,
 }: SportsGamesHomeProps) {
+  const [statsOpen,setStatsOpen]=useState(false);
+  const [filtersOpen,setFiltersOpen]=useState(false);
   const [sportFilter, setSportFilter] = useState("all");
   const [liveSportFilter, setLiveSportFilter] = useState("all");
   const [schoolFilter, setSchoolFilter] = useState("all");
@@ -306,7 +308,8 @@ function SportsGamesHome({
   const registrations = athleteCount ?? (entries.length ? entries.reduce((n,e)=>n+(e.athlete_count||0),0) : null);
 
   return <div className="phg-home" id="phayao-games-home">
-    <section className="phg-stats" aria-label="สถิติการแข่งขัน">
+    <button type="button" className="phg-mobile-toggle" aria-expanded={statsOpen} aria-controls="phg-summary" onClick={()=>setStatsOpen(open=>!open)}><span aria-hidden="true">☰</span> สถิติการแข่งขัน</button>
+    <section id="phg-summary" data-open={statsOpen} className="phg-stats" aria-label="สถิติการแข่งขัน">
       {[
         { icon:"schools" as const, label:"โรงเรียนที่เข้าร่วม", number:fmt(schools.length), sub:"ดูรายชื่อโรงเรียน", gradient:"blue", target:"schools" as Dest },
         { icon:"events" as const, label:"รายการแข่งขัน", number:fmt(events.length), sub:"ดูรายละเอียดการแข่งขัน", gradient:"green", target:"events" as Dest },
@@ -345,10 +348,11 @@ function SportsGamesHome({
 
     <div className="phg-board">
       <div className="phg-left">
-        <section className="phg-panel phg-live-panel">
+        <section className="phg-panel phg-live-panel" data-filters-open={filtersOpen}>
           <div className="phg-panel-heading phg-live-heading">
             <div><h2>ศูนย์ติดตามการแข่งขัน</h2></div>
-            <div className="phg-live-tools">
+            <button type="button" className="phg-mobile-toggle" aria-expanded={filtersOpen} aria-controls="phg-sport-tools phg-fixture-tools phg-status-tools" onClick={()=>setFiltersOpen(open=>!open)}><span aria-hidden="true">☰</span> กรองรายการแข่งขัน</button>
+            <div id="phg-sport-tools" className="phg-live-tools">
               <label className="phg-live-filter"><span>ประเภทกีฬา</span>
                 <select aria-label="เลือกประเภทกีฬาในหน้าต่างกำลังแข่งขัน" value={liveSportFilter} onChange={e=>{setLiveSportFilter(e.target.value);resetReport();}}>
                   <option value="all">ทุกประเภทกีฬา</option>
@@ -360,13 +364,13 @@ function SportsGamesHome({
               <button className="phg-inline-link" type="button" onClick={()=>onNavigate("schedule")}>โปรแกรมทั้งหมด →</button>
             </div>
           </div>
-          <div className="phg-live-filterbar">
+          <div id="phg-fixture-tools" className="phg-live-filterbar">
             <label className="phg-fixture-filter">คู่แข่งขัน <select aria-label="เลือกคู่แข่งขันหรือช่วงกรีฑา" value={chosenFixture?.id||""} onChange={e=>{setActiveId(e.target.value);setReportStatus("all");setUpcomingLimit(6);setFinalLimit(6);}}><option value="">ทุกคู่แข่งขัน</option>{fixtureOptions.map(m=><option key={m.id} value={m.id}>{fixtureOptionLabel(m)}</option>)}</select></label>
             <label>วันที่ <select value={liveDateFilter} onChange={e=>{setLiveDateFilter(e.target.value);resetReport();}}><option value="all">ทุกวัน</option><option value="today">วันนี้</option></select></label>
             <button type="button" className="phg-inline-link" onClick={()=>void refreshBoard()}>↻ รีเฟรช</button>
           </div>
           {boardError?<div className="phg-live-error" role="status">เชื่อมข้อมูลสดไม่ได้ · แสดงข้อมูลล่าสุดที่มี</div>:board===null?<small>กำลังโหลดโปรแกรม…</small>:null}
-          <div className="phg-report-tabs" aria-label="กรองสถานะการแข่งขัน">
+          <div id="phg-status-tools" className="phg-report-tabs" aria-label="กรองสถานะการแข่งขัน">
             {[{key:"all",label:"ทั้งหมด",items:reportRows},...reportSections].map(g=><button type="button" key={g.key} aria-pressed={reportStatus===g.key} onClick={()=>{setReportStatus(g.key);setUpcomingLimit(6);setFinalLimit(6);}}>{g.label} <span>{g.items.length}</span></button>)}
           </div>
           {visibleSections.map(g=><section key={g.key} className={`phg-report-section is-${g.key}`}>
