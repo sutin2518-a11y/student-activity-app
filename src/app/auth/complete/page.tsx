@@ -53,6 +53,12 @@ export default function AuthCompletePage() {
           throw new Error("กรุณาเข้าสู่ระบบด้วยบัญชี Google ที่ยืนยันอีเมลแล้ว");
         }
 
+        if (!mounted) return;
+        if (sessionStorage.getItem("sports-gallery-login")==="1"){
+          sessionStorage.removeItem("sports-gallery-login");
+          router.replace("/group-sports/gallery");
+          return;
+        }
         if (mounted) setStatus("ยืนยันบัญชี Google แล้ว กำลังตรวจสอบสิทธิ์การใช้งาน...");
         // Delegated officials are approved by their exact, verified Google email.
         // Do not require a CKW staff profile just to enter an assigned sports page.

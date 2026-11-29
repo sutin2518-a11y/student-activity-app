@@ -19,6 +19,11 @@ export default function LoginPage() {
 
   useEffect(() => {
     let mounted = true;
+    if(new URLSearchParams(window.location.search).get("gallery")==="1"){
+      sessionStorage.setItem("sports-gallery-login","1");
+    }else{
+      sessionStorage.removeItem("sports-gallery-login");
+    }
     async function detectExistingLogin() {
       try {
         const { data, error } = await supabase.auth.getUser();
