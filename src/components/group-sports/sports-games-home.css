@@ -441,3 +441,74 @@
     max-height: none;
   }
 }
+
+/* v33.47 — Clean UI & Smart Dashboard. Scope to homepage only.
+   Preserve the latest-results ticker (.phg-ticker) and all match logic. */
+#phayao-games-home .phg-board .phg-live-panel,
+#phayao-games-home .phg-board .phg-gallery-panel,
+#phayao-games-home .phg-board .phg-medals-panel {
+  background:#fff; box-shadow:0 2px 10px rgba(17,44,94,.09);
+  border-color:#dbe6f7;
+}
+/* Keep the rich, three-color headers, but reduce their height and noise. */
+#phayao-games-home .phg-board .phg-live-panel > .phg-live-heading,
+#phayao-games-home .phg-board .phg-gallery-panel > .phg-gallery-heading,
+#phayao-games-home .phg-board .phg-medals-panel > .phg-medal-title {
+  min-height:0; padding:11px 12px; margin-bottom:10px;
+  box-shadow:none; border-bottom-width:2px; gap:8px;
+}
+#phayao-games-home .phg-board .phg-live-heading h2::before {content:none;}
+#phayao-games-home .phg-board .phg-live-heading h2,
+#phayao-games-home .phg-board .phg-gallery-heading h2,
+#phayao-games-home .phg-board .phg-medal-title h2 {font-size:clamp(15px,1.3vw,20px);line-height:1.3;text-shadow:none;}
+/* A single compact, working filter button on desktop AND iPad. */
+#phayao-games-home .phg-board .phg-live-heading > .phg-mobile-toggle {
+  display:inline-flex; flex:0 0 auto; align-items:center; justify-content:center;
+  gap:5px; margin:0 0 0 auto; min-height:34px; padding:6px 10px;
+  background:#fff; border:1px solid #cbd9f1; border-radius:9px;
+  color:#0e347c; font-size:12px; font-weight:800; white-space:nowrap;
+}
+#phayao-games-home .phg-board .phg-live-heading > .phg-mobile-toggle[aria-expanded="true"] {
+  background:#eef5ff; color:#0e347c; border-color:#76a3ec;
+}
+#phayao-games-home .phg-live-panel[data-filters-open="false"] .phg-live-tools,
+#phayao-games-home .phg-live-panel[data-filters-open="false"] #phg-fixture-tools {display:none;}
+#phayao-games-home .phg-live-panel[data-filters-open="true"] .phg-live-tools {
+  width:100%; justify-content:flex-start; flex-wrap:wrap; padding-top:4px;
+}
+#phayao-games-home .phg-board .phg-live-panel .phg-live-heading {align-items:center;}
+#phayao-games-home .phg-board .phg-live-panel .phg-report-tabs {
+  display:flex; flex-wrap:nowrap; overflow-x:auto; gap:5px;
+  padding:0 0 4px; scrollbar-width:thin; margin:8px 0;
+}
+#phayao-games-home .phg-board .phg-report-tabs button {
+  flex:0 0 auto; font-size:11px; border-radius:9px; padding:7px 8px;
+}
+#phayao-games-home .phg-board .phg-report-section.is-all > h3 {display:none;}
+#phayao-games-home .phg-board .phg-score-card {box-shadow:none;}
+#phayao-games-home .phg-board .phg-report-multi-grid {gap:8px;}
+#phayao-games-home .phg-board .phg-score-card-foot {padding-top:5px;}
+#phayao-games-home .phg-gallery-panel .phg-gallery-card-head {background:#f5f8fd;}
+#phayao-games-home .phg-gallery-panel .phg-gallery-card-bottom {min-height:27px;padding:5px 10px;}
+#phayao-games-home .phg-gallery-panel .phg-gallery-slide-dots {margin-left:auto;}
+#phayao-games-home .phg-gallery-panel .phg-gallery-sport-card {box-shadow:none;}
+#phayao-games-home .phg-medal-filter {justify-content:flex-start;margin:3px 0 9px;}
+#phayao-games-home .phg-medal-filter select {max-width:100%;min-width:0;}
+#phayao-games-home .phg-medal-table tr td {padding-top:5px;padding-bottom:5px;}
+#phayao-games-home .phg-medal-all {margin-top:8px;}
+#phayao-games-home .phg-stat-copy small {display:none;}
+#phayao-games-home .phg-news-item small {display:none;}
+#phayao-games-home .phg-news-item {background:#f8fafd;border:1px solid #e4ebf6;}
+/* Real labels remain available to assistive technology. */
+#phayao-games-home .phg-sr-only {
+  position:absolute; width:1px; height:1px; padding:0; margin:-1px;
+  overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;
+}
+@media (max-width:650px) {
+ #phayao-games-home .phg-board .phg-live-heading {flex-direction:row; flex-wrap:wrap;}
+ #phayao-games-home .phg-board .phg-live-heading > .phg-mobile-toggle {min-height:38px;}
+ #phayao-games-home .phg-board .phg-live-tools {width:100%;}
+}
+
+/* Keep the compact status pills visible on tablets even when advanced filters are closed. */
+#phayao-games-home .phg-live-panel[data-filters-open="false"] #phg-status-tools {display:flex;}

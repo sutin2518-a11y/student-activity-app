@@ -81,7 +81,7 @@ function SportGalleryCard({sport,label}:{sport:GallerySport;label:string}){
     onFocusCapture={()=>setFocused(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false);}}>
     <div className="phg-gallery-card-head">
       <h3><span aria-hidden="true">{sportIcon[sport]||"🏅"}</span> {label}</h3>
-      <Link href="/group-sports/gallery" prefetch={false} aria-label={`เปิดคลังภาพ ${label}`}>ดูภาพทั้งหมด →</Link>
+      <Link href="/group-sports/gallery" prefetch={false} aria-label={`เปิดคลังภาพ ${label}`}>ดูทั้งหมด →</Link>
     </div>
     <div className="phg-gallery-photo-stage">
       {current? <a className="phg-gallery-photo-link" href={`${GALLERY_API}/${current.id}`} target="_blank" rel="noopener noreferrer"
@@ -102,7 +102,7 @@ function SportGalleryCard({sport,label}:{sport:GallerySport;label:string}){
       </>:null}
     </div>
     <div className="phg-gallery-card-bottom">
-      <p>{current?(current.caption||`ภาพกิจกรรม ${label} · ${current.photo_date}`):"ภาพจากคลังการแข่งขันที่เผยแพร่แล้ว"}</p>
+      {current?.caption?<p title={current.caption}>{current.caption}</p>:null}
       {validPhotos.length>1?<span className="phg-gallery-slide-dots" aria-label={`จำนวนภาพในสไลด์ ${validPhotos.length}`}>
         {validPhotos.map((p,i)=><button type="button" key={p.id} className={i===active%validPhotos.length?"is-active":""}
           aria-label={`แสดงภาพที่ ${i+1} ของ${label}`} aria-current={i===active%validPhotos.length?"true":undefined} onClick={()=>setActive(i)}/>) }
@@ -132,12 +132,10 @@ export default function GalleryPreview(){
   if(homeVisible===false)return null;
   return <section className="phg-panel phg-gallery-panel" aria-label="สไลด์ภาพกิจกรรมแยกตามประเภทกีฬา">
     <div className="phg-gallery-heading"><h2>📷 ภาพกิจกรรมการแข่งขัน</h2><Link href="/group-sports/gallery" prefetch={false}>ดูทั้งหมด →</Link></div>
-    <p className="phg-gallery-subtitle">สไลด์ภาพจริงแยกกีฬา · เปลี่ยนภาพอัตโนมัติทุก 5.5 วินาที</p>
     {error?<p className="phg-gallery-notice" role="status">เชื่อมต่อคลังภาพไม่ได้ · <Link href="/group-sports/gallery" prefetch={false}>เปิดคลังภาพ</Link></p>:null}
     <div className="phg-gallery-stack">
       {homeVisible===true? sortedSports.map(([sport,label])=><SportGalleryCard key={sport} sport={sport} label={label}/>)
         : <div className="phg-gallery-photo-empty"><span aria-hidden="true">📷</span><small>กำลังตรวจสอบคลังภาพ…</small></div>}
     </div>
-    <div className="phg-gallery-footnote">ใช้เฉพาะภาพเผยแพร่จากคลังเดิม · โหลดภาพตามหมวดเมื่อเลื่อนถึง · ไม่ต้องอัปโหลดซ้ำ</div>
   </section>;
 }

@@ -139,7 +139,7 @@ function LiveControls({match,reload}:{match:Match;reload:()=>Promise<Match[]|und
     finally {setBusy(false);}
   }
   return <div className="phg-live-controls">
-    <strong>ควบคุมการแข่งขัน · เฉพาะผู้มีสิทธิ์</strong>
+    <strong>จัดการคะแนนสด</strong>
     {changed?<div role="status">ข้อมูลสดเปลี่ยนแล้ว <button type="button" onClick={()=>{setA(String(match.score_a??0));setB(String(match.score_b??0));setExpected(match.live_version??null);setError("");}}>โหลดคะแนนล่าสุด</button></div>:null}
     {live && match.special_source!=="boxing" && <div className="phg-score-edit"><label>ทีม A<input inputMode="numeric" value={a} onChange={e=>setA(e.target.value)} disabled={busy||changed} /></label><span>:</span><label>ทีม B<input inputMode="numeric" value={b} onChange={e=>setB(e.target.value)} disabled={busy||changed}/></label><button type="button" disabled={busy||changed||!scoreOK} onClick={()=>void act("score")}>อัปเดตคะแนนสด</button></div>}
     <div className="phg-live-actions">{live?<button type="button" disabled={busy||changed} onClick={()=>void act("stop")}>หยุด LIVE / รอผลทางการ</button>:<button type="button" disabled={busy||changed||!canStart} onClick={()=>void act("start")}>{match.status==="awaiting_result"?"กลับมา LIVE":"เริ่มแข่งขัน LIVE"}</button>}{!live&&!canStart&&<small>เริ่ม LIVE ได้เมื่อถึงวันและเวลาที่กำหนด</small>}</div>
@@ -316,7 +316,6 @@ function SportsGamesHome({
   const todayMatches=schoolSchedule.filter(m=>matchDay(m)===todayKey);
   const displayedSchedule=(todayMatches.length?todayMatches:schoolSchedule).slice(0,5);
   const scheduleHeading=todayMatches.length?"โปรแกรมวันนี้":"โปรแกรมการแข่งขันถัดไป";
-  const medalNumber = medalsFiltered.length;
   const registrations = athleteCount ?? (entries.length ? entries.reduce((n,e)=>n+(e.athlete_count||0),0) : null);
 
   return <div className="phg-home" id="phayao-games-home">
@@ -363,7 +362,7 @@ function SportsGamesHome({
         <section className="phg-panel phg-live-panel" data-filters-open={filtersOpen}>
           <div className="phg-panel-heading phg-live-heading">
             <div><h2>ศูนย์ติดตามการแข่งขัน</h2></div>
-            <button type="button" className="phg-mobile-toggle" aria-expanded={filtersOpen} aria-controls="phg-sport-tools phg-fixture-tools phg-status-tools" onClick={()=>setFiltersOpen(open=>!open)}><span aria-hidden="true">☰</span> กรองรายการแข่งขัน</button>
+            <button type="button" className="phg-mobile-toggle" aria-expanded={filtersOpen} aria-controls="phg-sport-tools phg-fixture-tools phg-status-tools" onClick={()=>setFiltersOpen(open=>!open)}><span aria-hidden="true">☷</span> ตัวกรอง</button>
             <div id="phg-sport-tools" className="phg-live-tools">
               <label className="phg-live-filter"><span>ประเภทกีฬา</span>
                 <select aria-label="เลือกประเภทกีฬาในหน้าต่างกำลังแข่งขัน" value={liveSportFilter} onChange={e=>{setLiveSportFilter(e.target.value);resetReport();}}>
@@ -395,7 +394,7 @@ function SportsGamesHome({
                 {m.is_session?<div className="phg-session-feature"><strong>{m.round_name}</strong><span>ช่วงที่ {m.special_number||"-"}</span><small>{matchDate(m)} · {matchTime(m)}</small></div>:<ReportScorePair home={displaySchoolA(m)} away={displaySchoolB(m)} homeSchool={m.school_a_id?schoolById.get(m.school_a_id):undefined} awaySchool={m.school_b_id?schoolById.get(m.school_b_id):undefined} score={score} noScoreLabel={final?(m.winner_school?"ผลตัดสิน":"—"):"VS"}/>}
                 {final&&m.winner_school&&<div className="phg-score-card-winner">ผู้ชนะ: {m.winner_school}</div>}
                 <div className={`phg-score-card-foot ${final?"is-final":""}`}><span>{m.is_session?"สถานะรายงานตัว":final?"✓ ผลทางการ":score?"คะแนนสด · ไม่ใช่ผลทางการ":!live&&!waiting?`${matchDate(m)} · ${matchTime(m)==="--:--"?"รอเวลา":matchTime(m)+" น."}`:""}</span><button type="button" className="phg-inline-link" onClick={()=>goMatch(m)}>ดูรายละเอียด →</button></div>
-                {!final&&m.can_manage&&!boardError&&board!==null&&<details className="phg-score-admin"><summary>ควบคุมคะแนนสด (ไม่บังคับ)</summary><LiveControls key={`${m.id}:${m.fixture_version}`} match={m} reload={refreshBoard}/></details>}
+                {!final&&m.can_manage&&!boardError&&board!==null&&<details className="phg-score-admin"><summary>จัดการคะแนนสด</summary><LiveControls key={`${m.id}:${m.fixture_version}`} match={m} reload={refreshBoard}/></details>}
               </article>;
             })}</div>
             {g.items.length>g.limit&&<button type="button" className="phg-inline-link phg-report-more" onClick={()=>g.key==="all"?setAllLimit(n=>n+4):g.key==="live"?setLiveLimit(n=>n+4):g.key==="pending"?setPendingLimit(n=>n+4):g.key==="completed"?setFinalLimit(n=>n+4):setUpcomingLimit(n=>n+4)}>แสดงเพิ่ม ({g.items.length-g.limit}) →</button>}
@@ -410,15 +409,14 @@ function SportsGamesHome({
       <GalleryPreview />
 
       <aside className="phg-panel phg-medals-panel">
-        <div className="phg-medal-title"><span aria-hidden="true">🏆</span><h2>สรุปเหรียญรางวัลรายโรงเรียน</h2></div>
-        <div className="phg-medal-filter"><strong>ประเภทกีฬา</strong><select aria-label="เลือกประเภทกีฬาเพื่อกรองเหรียญ" value={sportFilter} onChange={e=>setSportFilter(e.target.value)}><option value="all">ทุกประเภทกีฬา</option>{allGroups.map(g=><option value={g} key={g}>{g}</option>)}</select></div>
+        <div className="phg-medal-title"><span aria-hidden="true">🏆</span><h2>สรุปเหรียญรางวัล</h2></div>
+        <div className="phg-medal-filter"><strong className="phg-sr-only">ประเภทกีฬา</strong><select aria-label="เลือกประเภทกีฬาเพื่อกรองเหรียญ" value={sportFilter} onChange={e=>setSportFilter(e.target.value)}><option value="all">ทุกประเภทกีฬา</option>{allGroups.map(g=><option value={g} key={g}>{g}</option>)}</select></div>
         <div className="phg-medal-scroll" role="region" aria-label="ตารางเหรียญรางวัลทุกโรงเรียน" tabIndex={0}>
           <table className="phg-medal-table"><thead><tr><th scope="col">อันดับ</th><th scope="col">โรงเรียน</th><th scope="col" className="phg-gold-col" title="เหรียญทอง" aria-label="เหรียญทอง">🥇</th><th scope="col" className="phg-silver-col" title="เหรียญเงิน" aria-label="เหรียญเงิน">🥈</th><th scope="col" className="phg-bronze-col" title="เหรียญทองแดง" aria-label="เหรียญทองแดง">🥉</th><th scope="col">รวม</th></tr></thead>
             <tbody>{medalRows.map((r,i)=><tr key={r.id}><td><span className={`phg-rank ${i<3?"phg-rank-top":""}`}>{i+1}</span></td><td title={r.name}><span className="phg-medal-school-label">{medalSchoolLabel(r.name)}</span></td><td>{r.gold}</td><td>{r.silver}</td><td>{r.bronze}</td><td><b>{r.total}</b></td></tr>)}</tbody>
           </table>
           {!medalRows.length && <div className="phg-empty">ยังไม่มีข้อมูลโรงเรียน</div>}
         </div>
-        <div className="phg-medal-foot">{fmt(medalNumber)} เหรียญที่บันทึกแล้ว · จัดอันดับตามทอง → เงิน → ทองแดง</div>
         <button type="button" className="phg-medal-all" onClick={()=>onNavigate("medals")}>ดูตารางเหรียญรางวัลทั้งหมด →</button>
       </aside>
     </div>
@@ -431,7 +429,7 @@ function SportsGamesHome({
           </section>
           <section className="phg-panel phg-news-panel">
             <div className="phg-panel-heading"><h2>📣 ข่าวและประกาศ</h2><button type="button" className="phg-inline-link" onClick={()=>onNavigate("announcements")}>ดูทั้งหมด →</button></div>
-            <div className="phg-news-list">{announcements.length ? announcements.slice(0,3).map(a=><button type="button" key={a.id} className="phg-news-item" onClick={()=>onNavigate("announcements")}><span aria-hidden="true">📄</span><span><strong>{a.title}</strong><small>{a.details.slice(0,92)}{a.details.length>92?"…":""}</small><em>{a.published_at?dateParts(a.published_at).date:"ประกาศล่าสุด"}</em></span></button>) : <div className="phg-empty">ยังไม่มีประกาศที่เผยแพร่<br/>เมื่อผู้ดูแลเผยแพร่ ข่าวจะปรากฏตรงนี้</div>}</div>
+            <div className="phg-news-list">{announcements.length ? announcements.slice(0,3).map(a=><button type="button" key={a.id} className="phg-news-item" onClick={()=>onNavigate("announcements")}><span aria-hidden="true">📄</span><span><strong>{a.title}</strong><small>{a.details.slice(0,92)}{a.details.length>92?"…":""}</small><em>{a.published_at?dateParts(a.published_at).date:"ประกาศล่าสุด"}</em></span></button>) : <div className="phg-empty">ยังไม่มีประกาศ</div>}</div>
           </section>
     </div>
   </div>;
