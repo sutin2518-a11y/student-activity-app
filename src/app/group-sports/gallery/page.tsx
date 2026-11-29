@@ -27,15 +27,24 @@ async function compress(file:File){
   const w=bitmap?bitmap.width:img!.naturalWidth,h=bitmap?bitmap.height:img!.naturalHeight;
   if(!w||!h)throw new Error('ขนาดภาพไม่ถูกต้อง');
   const c=document.createElement('canvas'),ctx=c.getContext('2d');if(!ctx)throw new Error('ไม่สามารถประมวลผลภาพ');
-  for(const max of [1280,1024,800]){
-   const scale=Math.min(1,max/Math.max(w,h));c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));ctx.drawImage(source,0,0,c.width,c.height);
-   for(const quality of [.8,.68,.56,.44]){
-    const b=await new Promise<Blob|null>(r=>c.toBlob(r,'image/webp',quality));
-    if(!b||b.type!=='image/webp')throw new Error('เบราว์เซอร์ไม่รองรับการบันทึก WebP กรุณาลอง Chrome หรือ Safari รุ่นล่าสุด');
-    if(b.size<=150000||(max===800&&quality===.44&&b.size<=500000))return b;
+  // Some iPad/iPhone browsers can decode WebP but cannot encode it with canvas.toBlob.
+  // Try WebP first, then JPEG; the server always normalizes to WebP before Drive.
+  for(const mime of ['image/webp','image/jpeg'] as const){
+   let supported=true;
+   for(const max of [1280,1024,800]){
+    const scale=Math.min(1,max/Math.max(w,h));c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));
+    if(mime==='image/jpeg'){ctx.fillStyle='#ffffff';ctx.fillRect(0,0,c.width,c.height);}
+    ctx.drawImage(source,0,0,c.width,c.height);
+    for(const quality of [.8,.68,.56,.44]){
+     let b:Blob|null=null;
+     try{b=await new Promise<Blob|null>(r=>c.toBlob(r,mime,quality));}catch{/* unsupported encoder */}
+     if(!b||b.type!==mime){supported=false;break;}
+     if(b.size>0&&(b.size<=150000||(max===800&&quality===.44&&b.size<=500000)))return b;
+    }
+    if(!supported)break;
    }
   }
-  throw new Error('ภาพใหญ่เกินกำหนดหลังบีบอัด');
+  throw new Error('ไม่สามารถบีบอัดภาพเป็น WebP หรือ JPEG ภายในขนาดที่กำหนด');
  }finally{bitmap?.close();if(objectUrl)URL.revokeObjectURL(objectUrl);}
 }
 export default function GalleryPage(){
@@ -83,7 +92,7 @@ export default function GalleryPage(){
      if(file.size>30*1024*1024)throw new Error('ไฟล์ต้นฉบับเกิน 30 MB');
      const b=await compress(file);stage='ส่งเข้าระบบ';
      setUploadMessage(`กำลังส่งภาพ ${i+1}/${batch.length} เข้า Google Drive และบันทึกข้อมูล`);
-     const f=new FormData();f.append('file',b,'photo.webp');f.append('sport',uploadSport);f.append('date',uploadDate);f.append('caption',caption);f.append('consent','yes');
+     const f=new FormData();f.append('file',b,b.type==='image/jpeg'?'photo.jpg':'photo.webp');f.append('sport',uploadSport);f.append('date',uploadDate);f.append('caption',caption);f.append('consent','yes');
      const result=await request(GALLERY_API,{method:'POST',headers:headers(),body:f});
      if(!result.photo?.id)throw new Error('ไม่ได้รับรหัสภาพจากเซิร์ฟเวอร์ กรุณาตรวจรายการภาพก่อนส่งซ้ำ');
      success++;if(result.photo.status==='published')published++;
