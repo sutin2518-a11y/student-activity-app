@@ -189,6 +189,12 @@ function StatGlyph({kind}:{kind:"schools"|"events"|"athletes"|"live"}) {
   return <svg {...common}><circle cx="12" cy="13" r="8.5"/><path d="M12 8v5l3.5 2.5M9 1h6M12 1v3M18.5 5l1.8-1.5"/></svg>;
 }
 
+// ย่อเฉพาะการแสดงผลบนตารางเหรียญ ไม่เปลี่ยนชื่อโรงเรียนในฐานข้อมูล
+function medalSchoolLabel(name:string) {
+  if (/เฉลิมพระเกียรติ/i.test(name)) return "เฉลิมพระเกียรติฯ";
+  return name.replace(/^โรงเรียน\s*/, "");
+}
+
 const fmt = (value: number) => value.toLocaleString("th-TH");
 
 function SportsGamesHome({
@@ -203,9 +209,12 @@ function SportsGamesHome({
   const [activeId,setActiveId]=useState("");
   const [reportStatus,setReportStatus]=useState("all");
   const [tickerPaused,setTickerPaused]=useState(false);
-  const [upcomingLimit,setUpcomingLimit]=useState(6);
-  const [finalLimit,setFinalLimit]=useState(6);
-  const resetReport=()=>{setActiveId("");setReportStatus("all");setUpcomingLimit(6);setFinalLimit(6);};
+  const [allLimit,setAllLimit]=useState(4);
+  const [liveLimit,setLiveLimit]=useState(4);
+  const [pendingLimit,setPendingLimit]=useState(4);
+  const [upcomingLimit,setUpcomingLimit]=useState(4);
+  const [finalLimit,setFinalLimit]=useState(4);
+  const resetReport=()=>{setActiveId("");setReportStatus("all");setAllLimit(4);setLiveLimit(4);setPendingLimit(4);setUpcomingLimit(4);setFinalLimit(4);};
   const [board,setBoard]=useState<Match[]|null>(null);
   const [boardError,setBoardError]=useState(false);
   const requestRef=useRef(0);
@@ -288,12 +297,15 @@ function SportsGamesHome({
   const upcoming=reportRows.filter(m=>!isLiveMatch(m)&&m.status!=="awaiting_result"&&m.status!=="completed");
   const finished=reportRows.filter(m=>m.status==="completed").sort((a,b)=>(Date.parse(b.updated_at||b.scheduled_at||"")||0)-(Date.parse(a.updated_at||a.scheduled_at||"")||0)||orderMatches(b,a));
   const reportSections=[
-    {key:"live",label:"กำลังแข่งขัน",items:running,limit:running.length},
-    {key:"pending",label:"รอผลทางการ",items:pending,limit:pending.length},
+    {key:"live",label:"กำลังแข่งขัน",items:running,limit:liveLimit},
+    {key:"pending",label:"รอผลทางการ",items:pending,limit:pendingLimit},
     {key:"completed",label:"จบการแข่งขัน",items:finished,limit:finalLimit},
     {key:"upcoming",label:"รอแข่งขัน",items:upcoming,limit:upcomingLimit},
   ];
-  const visibleSections=reportSections.filter(g=>(reportStatus==="all"||g.key===reportStatus)&&g.items.length>0);
+  // หน้าแรกแสดงการ์ดแถวเดียวเมื่อเลือก “ทั้งหมด”; แท็บอื่นยังกรองได้ตามเดิม
+  const visibleSections=reportStatus==="all"
+    ? [{key:"all",label:"ภาพรวมการแข่งขัน",items:[...running,...pending,...upcoming,...finished],limit:allLimit}].filter(g=>g.items.length>0)
+    : reportSections.filter(g=>g.key===reportStatus&&g.items.length>0);
   // Score Report Cards v4.1: official results ticker, independent of scoreboard filters.
   const tickerMatches=latestTickerMatches(completedBoardMatches,matchScore);
   const tickerMoves=tickerMatches.length>1;
@@ -365,13 +377,13 @@ function SportsGamesHome({
             </div>
           </div>
           <div id="phg-fixture-tools" className="phg-live-filterbar">
-            <label className="phg-fixture-filter">คู่แข่งขัน <select aria-label="เลือกคู่แข่งขันหรือช่วงกรีฑา" value={chosenFixture?.id||""} onChange={e=>{setActiveId(e.target.value);setReportStatus("all");setUpcomingLimit(6);setFinalLimit(6);}}><option value="">ทุกคู่แข่งขัน</option>{fixtureOptions.map(m=><option key={m.id} value={m.id}>{fixtureOptionLabel(m)}</option>)}</select></label>
+            <label className="phg-fixture-filter">คู่แข่งขัน <select aria-label="เลือกคู่แข่งขันหรือช่วงกรีฑา" value={chosenFixture?.id||""} onChange={e=>{setActiveId(e.target.value);setReportStatus("all");setAllLimit(4);setLiveLimit(4);setPendingLimit(4);setUpcomingLimit(4);setFinalLimit(4);}}><option value="">ทุกคู่แข่งขัน</option>{fixtureOptions.map(m=><option key={m.id} value={m.id}>{fixtureOptionLabel(m)}</option>)}</select></label>
             <label>วันที่ <select value={liveDateFilter} onChange={e=>{setLiveDateFilter(e.target.value);resetReport();}}><option value="all">ทุกวัน</option><option value="today">วันนี้</option></select></label>
             <button type="button" className="phg-inline-link" onClick={()=>void refreshBoard()}>↻ รีเฟรช</button>
           </div>
           {boardError?<div className="phg-live-error" role="status">เชื่อมข้อมูลสดไม่ได้ · แสดงข้อมูลล่าสุดที่มี</div>:board===null?<small>กำลังโหลดโปรแกรม…</small>:null}
           <div id="phg-status-tools" className="phg-report-tabs" aria-label="กรองสถานะการแข่งขัน">
-            {[{key:"all",label:"ทั้งหมด",items:reportRows},...reportSections].map(g=><button type="button" key={g.key} aria-pressed={reportStatus===g.key} onClick={()=>{setReportStatus(g.key);setUpcomingLimit(6);setFinalLimit(6);}}>{g.label} <span>{g.items.length}</span></button>)}
+            {[{key:"all",label:"ทั้งหมด",items:reportRows},...reportSections].map(g=><button type="button" key={g.key} aria-pressed={reportStatus===g.key} onClick={()=>{setReportStatus(g.key);setAllLimit(4);setLiveLimit(4);setPendingLimit(4);setUpcomingLimit(4);setFinalLimit(4);}}>{g.label} <span>{g.items.length}</span></button>)}
           </div>
           {visibleSections.map(g=><section key={g.key} className={`phg-report-section is-${g.key}`}>
             <h3>{g.label}</h3>
@@ -386,13 +398,31 @@ function SportsGamesHome({
                 {!final&&m.can_manage&&!boardError&&board!==null&&<details className="phg-score-admin"><summary>ควบคุมคะแนนสด (ไม่บังคับ)</summary><LiveControls key={`${m.id}:${m.fixture_version}`} match={m} reload={refreshBoard}/></details>}
               </article>;
             })}</div>
-            {g.items.length>g.limit&&<button type="button" className="phg-inline-link phg-report-more" onClick={()=>g.key==="completed"?setFinalLimit(n=>n+12):setUpcomingLimit(n=>n+12)}>แสดงเพิ่ม ({g.items.length-g.limit}) →</button>}
+            {g.items.length>g.limit&&<button type="button" className="phg-inline-link phg-report-more" onClick={()=>g.key==="all"?setAllLimit(n=>n+4):g.key==="live"?setLiveLimit(n=>n+4):g.key==="pending"?setPendingLimit(n=>n+4):g.key==="completed"?setFinalLimit(n=>n+4):setUpcomingLimit(n=>n+4)}>แสดงเพิ่ม ({g.items.length-g.limit}) →</button>}
           </section>)}
           {!visibleSections.length&&<div className="phg-empty">ยังไม่มีรายการในเงื่อนไขที่เลือก</div>}
         </section>
         {recentIndividual.length>0&&<section className="phg-panel phg-results-panel"><div className="phg-panel-heading"><h2>ผลการแข่งขันประเภทบุคคล</h2><button type="button" className="phg-inline-link" onClick={()=>onNavigate("matches")}>ดูทั้งหมด →</button></div><div className="phg-score-report-grid">{recentIndividual.map(r=><button key={r.id} type="button" onClick={()=>onNavigate("matches")} className="phg-result-tile"><strong>{sportGlyph(getEvent(r.event_id))} {getEvent(r.event_id)}</strong><span>{getSchool(r.school_id)}</span><small>อันดับ 1 · {r.performance_value??""} {r.performance_unit||""}</small></button>)}</div></section>}
 
-        <div className="phg-bottom-panels">
+
+      </div>
+
+      <GalleryPreview />
+
+      <aside className="phg-panel phg-medals-panel">
+        <div className="phg-medal-title"><span aria-hidden="true">🏆</span><h2>สรุปเหรียญรางวัลรายโรงเรียน</h2></div>
+        <div className="phg-medal-filter"><strong>ประเภทกีฬา</strong><select aria-label="เลือกประเภทกีฬาเพื่อกรองเหรียญ" value={sportFilter} onChange={e=>setSportFilter(e.target.value)}><option value="all">ทุกประเภทกีฬา</option>{allGroups.map(g=><option value={g} key={g}>{g}</option>)}</select></div>
+        <div className="phg-medal-scroll" role="region" aria-label="ตารางเหรียญรางวัลทุกโรงเรียน" tabIndex={0}>
+          <table className="phg-medal-table"><thead><tr><th scope="col">อันดับ</th><th scope="col">โรงเรียน</th><th scope="col" className="phg-gold-col" title="เหรียญทอง" aria-label="เหรียญทอง">🥇</th><th scope="col" className="phg-silver-col" title="เหรียญเงิน" aria-label="เหรียญเงิน">🥈</th><th scope="col" className="phg-bronze-col" title="เหรียญทองแดง" aria-label="เหรียญทองแดง">🥉</th><th scope="col">รวม</th></tr></thead>
+            <tbody>{medalRows.map((r,i)=><tr key={r.id}><td><span className={`phg-rank ${i<3?"phg-rank-top":""}`}>{i+1}</span></td><td title={r.name}><span className="phg-medal-school-label">{medalSchoolLabel(r.name)}</span></td><td>{r.gold}</td><td>{r.silver}</td><td>{r.bronze}</td><td><b>{r.total}</b></td></tr>)}</tbody>
+          </table>
+          {!medalRows.length && <div className="phg-empty">ยังไม่มีข้อมูลโรงเรียน</div>}
+        </div>
+        <div className="phg-medal-foot">{fmt(medalNumber)} เหรียญที่บันทึกแล้ว · จัดอันดับตามทอง → เงิน → ทองแดง</div>
+        <button type="button" className="phg-medal-all" onClick={()=>onNavigate("medals")}>ดูตารางเหรียญรางวัลทั้งหมด →</button>
+      </aside>
+    </div>
+    <div className="phg-bottom-panels">
           <section className="phg-panel phg-schedule-panel">
             <div className="phg-panel-heading"><h2>🗓 {scheduleHeading}</h2><select aria-label="เลือกโรงเรียน" value={schoolFilter} onChange={e=>setSchoolFilter(e.target.value)}><option value="all">ทุกโรงเรียน</option>{schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></div>
             <div className="phg-schedule-list">{displayedSchedule.length ? displayedSchedule.map(m=><button type="button" className="phg-schedule-row" onClick={()=>goMatch(m)} key={m.id}>
@@ -403,23 +433,7 @@ function SportsGamesHome({
             <div className="phg-panel-heading"><h2>📣 ข่าวและประกาศ</h2><button type="button" className="phg-inline-link" onClick={()=>onNavigate("announcements")}>ดูทั้งหมด →</button></div>
             <div className="phg-news-list">{announcements.length ? announcements.slice(0,3).map(a=><button type="button" key={a.id} className="phg-news-item" onClick={()=>onNavigate("announcements")}><span aria-hidden="true">📄</span><span><strong>{a.title}</strong><small>{a.details.slice(0,92)}{a.details.length>92?"…":""}</small><em>{a.published_at?dateParts(a.published_at).date:"ประกาศล่าสุด"}</em></span></button>) : <div className="phg-empty">ยังไม่มีประกาศที่เผยแพร่<br/>เมื่อผู้ดูแลเผยแพร่ ข่าวจะปรากฏตรงนี้</div>}</div>
           </section>
-        </div>
-      </div>
-
-      <aside className="phg-panel phg-medals-panel">
-        <div className="phg-medal-title"><span aria-hidden="true">🏆</span><h2>สรุปเหรียญรางวัลรายโรงเรียน</h2></div>
-        <div className="phg-medal-filter"><strong>ประเภทกีฬา</strong><select aria-label="เลือกประเภทกีฬาเพื่อกรองเหรียญ" value={sportFilter} onChange={e=>setSportFilter(e.target.value)}><option value="all">ทุกประเภทกีฬา</option>{allGroups.map(g=><option value={g} key={g}>{g}</option>)}</select></div>
-        <div className="phg-medal-scroll" role="region" aria-label="ตารางเหรียญรางวัลทุกโรงเรียน" tabIndex={0}>
-          <table className="phg-medal-table"><thead><tr><th scope="col">อันดับ</th><th scope="col">โรงเรียน</th><th scope="col" className="phg-gold-col">🥇<small>ทอง</small></th><th scope="col" className="phg-silver-col">🥈<small>เงิน</small></th><th scope="col" className="phg-bronze-col">🥉<small>ทองแดง</small></th><th scope="col">รวม</th></tr></thead>
-            <tbody>{medalRows.map((r,i)=><tr key={r.id}><td><span className={`phg-rank ${i<3?"phg-rank-top":""}`}>{i+1}</span></td><td>{r.name}</td><td>{r.gold}</td><td>{r.silver}</td><td>{r.bronze}</td><td><b>{r.total}</b></td></tr>)}</tbody>
-          </table>
-          {!medalRows.length && <div className="phg-empty">ยังไม่มีข้อมูลโรงเรียน</div>}
-        </div>
-        <div className="phg-medal-foot">{fmt(medalNumber)} เหรียญที่บันทึกแล้ว · จัดอันดับตามทอง → เงิน → ทองแดง</div>
-        <button type="button" className="phg-medal-all" onClick={()=>onNavigate("medals")}>ดูตารางเหรียญรางวัลทั้งหมด →</button>
-      </aside>
     </div>
-    <GalleryPreview />
   </div>;
 }
 
