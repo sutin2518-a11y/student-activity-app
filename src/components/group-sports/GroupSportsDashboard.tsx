@@ -7,7 +7,8 @@ import dynamic from "next/dynamic";
 import { useSchoolRegistrationStats, SchoolStatsCard, SchoolStatsStatus } from "@/components/group-sports/SchoolRegistrationStats";
 import { REGISTRATION_SPORTS, registrationSport, registrationHref, eventRegistrationSport, allowsRegistrationPhotos, duplicateNames, sameAthlete, type RegistrationSport } from "@/lib/group-sports/registration-hub";
 import SportsGamesHome, { type SportsGamesHomeProps } from "@/components/group-sports/SportsGamesHome";
-import SchoolInformationHub, { SCHOOL_INFORMATION_SECTIONS, type SchoolInformationSection } from "@/components/group-sports/SchoolInformationHub";
+import SchoolInformationHub, { SCHOOL_INFORMATION_SECTIONS, type BuiltInSchoolInformationSection, type SchoolInformationSection } from "@/components/group-sports/SchoolInformationHub";
+import { schoolInformationMenuIdFromKey, schoolInformationMenuKey, type SchoolInformationMenu } from "@/lib/group-sports/school-information-menus";
 import SchoolParadeReference, { hasSchoolParadeReference } from "@/components/group-sports/SchoolParadeReference";
 import ParadeRouteShortcut from "@/components/group-sports/ParadeRouteShortcut";
 import { uploadAthletePhoto, verifyPhotoFile } from "@/lib/group-sports/rov-photos";
@@ -349,6 +350,7 @@ export default function GroupSportsDashboard() {
   const [sportsMenuOpen, setSportsMenuOpen] = useState(false);
   const [schoolInfoMenuOpen, setSchoolInfoMenuOpen] = useState(false);
   const [schoolInfoSection, setSchoolInfoSection] = useState<SchoolInformationSection>("submission");
+  const [customSchoolInfoMenus, setCustomSchoolInfoMenus] = useState<SchoolInformationMenu[]>([]);
   const schoolInfoNavRef = useRef<HTMLElement | null>(null);
   const systemMenuRef = useRef<HTMLDetailsElement | null>(null);
   const schoolInfoTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -703,6 +705,48 @@ export default function GroupSportsDashboard() {
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  // Refresh the public menu list independently from the larger sports data load.
+  // Realtime updates are supplemented by a short polling fallback.
+  useEffect(() => {
+    const competitionId = competition?.id;
+    if (!competitionId || isDemo) {
+      setCustomSchoolInfoMenus([]);
+      return;
+    }
+    let active = true;
+    const refreshMenus = async () => {
+      try {
+        const result = await supabase.from("sports_school_information_menus")
+          .select("id,competition_id,title,description,sort_order,is_active,created_at,updated_at")
+          .eq("competition_id", competitionId).eq("is_active", true)
+          .order("sort_order", { ascending: true }).order("created_at", { ascending: true });
+        if (!active) return;
+        if (result.error) {
+          setCustomSchoolInfoMenus([]); // Keep custom items hidden if the new menu table is not available.
+          return;
+        }
+        const menus = (result.data ?? []) as SchoolInformationMenu[];
+        setCustomSchoolInfoMenus(menus);
+        setSchoolInfoSection(current => {
+          const selectedId = schoolInformationMenuIdFromKey(current);
+          return selectedId && !menus.some(menu => menu.id === selectedId) ? "submission" : current;
+        });
+      } catch {
+        if (active) setCustomSchoolInfoMenus([]);
+      }
+    };
+    void refreshMenus();
+    const channel = supabase.channel(`sports-school-information-menus-${competitionId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "sports_school_information_menus", filter: `competition_id=eq.${competitionId}` }, () => void refreshMenus())
+      .subscribe();
+    const timer = window.setInterval(() => void refreshMenus(), 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      void supabase.removeChannel(channel);
+    };
+  }, [competition?.id, isDemo]);
 
   // Only load identifiable registration data on the registration screen or
   // when a result official opens the individual-result form. Keep the old RLS,
@@ -1814,6 +1858,15 @@ export default function GroupSportsDashboard() {
     else goToSportsSection(destination);
   },[goToSportsSection]);
   const overviewMatches=useMemo(()=>matches.filter(m=>!isFutsal(eventById.get(m.event_id)) && !isBasketball(eventById.get(m.event_id)) && !isVolleyball(eventById.get(m.event_id)) && !isTakraw(eventById.get(m.event_id)) && !isPetanque(eventById.get(m.event_id)) && !isTableTennis(eventById.get(m.event_id)) && !isBoxing(eventById.get(m.event_id))),[matches,eventById]);
+  const schoolInfoOptions: { key: SchoolInformationSection; label: string }[] = [
+    { key: "submission", label: "ส่งข้อมูลโรงเรียน (พิธีเปิด)" },
+    ...SCHOOL_INFORMATION_SECTIONS,
+    ...customSchoolInfoMenus.map(menu => ({ key: schoolInformationMenuKey(menu.id), label: menu.title })),
+  ];
+  const selectedCustomSchoolInfoMenuId = schoolInformationMenuIdFromKey(schoolInfoSection);
+  const selectedCustomSchoolInfoMenu = selectedCustomSchoolInfoMenuId
+    ? customSchoolInfoMenus.find(menu => menu.id === selectedCustomSchoolInfoMenuId)
+    : undefined;
 
   if (registrationScope === "table-tennis" && tab === "entries") {
     return <main className="p-6"><Link href="/group-sports/table-tennis?tab=registration" target={registrationEmbed?"_top":undefined} className="font-bold text-blue-800 underline">เปิดแบบฟอร์มเทเบิลเทนนิสเฉพาะกีฬา →</Link></main>;
@@ -2038,7 +2091,7 @@ export default function GroupSportsDashboard() {
               >
                 <div aria-hidden="true" className="pointer-events-none absolute -inset-2 rounded-3xl bg-rose-100/70 blur-xl" />
                 <div ref={schoolInfoPanelRef} role="group" aria-label="เมนูข้อมูลทั่วไป" className="relative space-y-1 rounded-2xl border border-rose-100 bg-white/95 p-2 shadow-[0_10px_26px_rgba(88,30,35,0.09)]">
-                  {[{key:"submission" as const,label:"ส่งข้อมูลโรงเรียน (พิธีเปิด)"},...SCHOOL_INFORMATION_SECTIONS].map(option => {
+                  {schoolInfoOptions.map(option => {
                     const selected = schoolInfoSection === option.key && (tab === "school_info" || tab === "submissions");
                     return (
                       <button
@@ -2122,7 +2175,7 @@ export default function GroupSportsDashboard() {
                 {(canAdminCertificates || canManageAccounts) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
                   <summary className="cursor-pointer rounded-xl bg-blue-50 px-3 py-3 text-sm font-black text-blue-950">ผู้ดูแลระบบ</summary>
                   {canAdminCertificates && <><Link prefetch={false} href="/group-sports/officials">มอบหมายกรรมการกีฬา</Link><Link prefetch={false} href="/group-sports/results/corrections">แก้ไขผลหลังประกาศ</Link></>}
-                  {canManageAccounts && <Link prefetch={false} href="/group-sports/information/manage">จัดการภาพและข้อความพิธีเปิด</Link>}
+                  {canManageAccounts && <Link prefetch={false} href="/group-sports/information/manage">จัดการภาพและข้อความ (Admin) · เมนูข้อมูลทั่วไป</Link>}
                   <details className="mx-2 my-1 rounded-lg border border-amber-200">
                     <summary className="cursor-pointer px-3 py-2 text-xs font-bold text-amber-900">เครื่องมือขั้นสูง / TEST</summary>
                     {canAdminCertificates && <Link prefetch={false} href="/group-sports/results">ระบบอันดับเดิม (กรณีพิเศษ)</Link>}
@@ -2178,11 +2231,15 @@ export default function GroupSportsDashboard() {
             ))}
             {(tab === "submissions" || (tab === "school_info" && schoolInfoSection === "submission")) && <SchoolSubmissionsContent embedded />}
             {tab === "school_info" && schoolInfoSection !== "submission" && (isDemo
-              ? (hasSchoolParadeReference(schoolInfoSection)
+              ? (!selectedCustomSchoolInfoMenu && hasSchoolParadeReference(schoolInfoSection)
                   ? <section className="rounded-2xl border border-rose-100 bg-white p-4 sm:p-6"><SchoolParadeReference section={schoolInfoSection} /></section>
                   : <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900">โหมดสาธิตยังไม่มีข้อมูลประชาสัมพันธ์จริง กรุณาเชื่อมต่อ Supabase</div>)
-              : <SchoolInformationHub key={schoolInfoSection} competitionId={competition?.id ?? null} section={schoolInfoSection}
-                  canManage={canManageAccounts} />)}
+              : selectedCustomSchoolInfoMenu
+                ? <SchoolInformationHub key={schoolInfoSection} competitionId={competition?.id ?? null} section="announcements"
+                    customMenuId={selectedCustomSchoolInfoMenu.id} customTitle={selectedCustomSchoolInfoMenu.title} customHint={selectedCustomSchoolInfoMenu.description}
+                    canManage={canManageAccounts} />
+                : <SchoolInformationHub key={schoolInfoSection} competitionId={competition?.id ?? null} section={schoolInfoSection as BuiltInSchoolInformationSection}
+                    canManage={canManageAccounts} />)}
             {tab === "schedule" && <SportsScheduleContent key={scheduleView} embedded initialTab={scheduleView} />}
             {tab === "overview" && <SportsGamesHome
               schools={schools} events={events} matches={overviewMatches} results={results}

@@ -14,12 +14,14 @@ export const SCHOOL_INFORMATION_SECTIONS = [
   { key: "announcements", label: "ประกาศและเอกสารอื่น ๆ", hint: "ข้อมูลเพิ่มเติมสำหรับทุกโรงเรียน" },
 ] as const;
 
-export type SchoolInformationSection = "submission" | (typeof SCHOOL_INFORMATION_SECTIONS)[number]["key"];
+export type BuiltInSchoolInformationSection = (typeof SCHOOL_INFORMATION_SECTIONS)[number]["key"];
+export type SchoolInformationSection = "submission" | BuiltInSchoolInformationSection | `custom:${string}`;
 
 type Bulletin = {
   id: string;
   competition_id: string;
-  section: Exclude<SchoolInformationSection, "submission">;
+  section: BuiltInSchoolInformationSection;
+  menu_id?: string | null;
   title: string;
   details: string;
   attachment_path: string | null;
@@ -71,10 +73,13 @@ function errorMessage(error: unknown): string {
   return "เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง";
 }
 
-export default function SchoolInformationHub({ competitionId, section, canManage }: {
+export default function SchoolInformationHub({ competitionId, section, canManage, customMenuId, customTitle, customHint }: {
   competitionId: string | null;
-  section: Exclude<SchoolInformationSection, "submission">;
+  section: BuiltInSchoolInformationSection;
   canManage: boolean;
+  customMenuId?: string;
+  customTitle?: string;
+  customHint?: string;
 }) {
   const [rows, setRows] = useState<Bulletin[]>([]);
   const [fileLinks, setFileLinks] = useState<Record<string, string>>({});
@@ -85,16 +90,17 @@ export default function SchoolInformationHub({ competitionId, section, canManage
   const [editor, setEditor] = useState<Editor | null>(null);
   const [draftPreview, setDraftPreview] = useState("");
   const [filter, setFilter] = useState<"all" | "published" | "draft">("all");
-  const category = SCHOOL_INFORMATION_SECTIONS.find((item) => item.key === section);
+  const category = customMenuId ? { label: customTitle || "ข้อมูลเพิ่มเติม", hint: customHint || "ข้อมูลและเอกสารสำหรับโรงเรียน" } : SCHOOL_INFORMATION_SECTIONS.find((item) => item.key === section);
 
   const refresh = useCallback(async (silent = false) => {
     if (!competitionId) return;
     if (!silent) { setLoading(true); setError(""); }
     try {
-      const response = await supabase.from("sports_school_information")
-        .select("id,competition_id,section,title,details,attachment_path,attachment_name,attachment_mime,maps_url,is_published,is_primary,published_at,created_at,updated_at")
-        .eq("competition_id", competitionId).eq("section", section)
-        .order("created_at", { ascending: false });
+      let query = supabase.from("sports_school_information")
+        .select("id,competition_id,section,menu_id,title,details,attachment_path,attachment_name,attachment_mime,maps_url,is_published,is_primary,published_at,created_at,updated_at")
+        .eq("competition_id", competitionId).eq("section", section);
+      query = customMenuId ? query.eq("menu_id", customMenuId) : query.is("menu_id", null);
+      const response = await query.order("created_at", { ascending: false });
       if (response.error) throw response.error;
       const items = (response.data ?? []) as Bulletin[];
       setRows(items);
@@ -106,11 +112,11 @@ export default function SchoolInformationHub({ competitionId, section, canManage
       }));
       setFileLinks(links);
     } catch (reason: unknown) {
-      setError(`ไม่สามารถโหลดประกาศได้: ${errorMessage(reason)} (ตรวจว่าติดตั้ง Migration v33.13 เพิ่มคอลัมน์ is_primary แล้ว)`);
+      setError(`ไม่สามารถโหลดประกาศได้: ${errorMessage(reason)} (ตรวจว่าติดตั้ง Migration v33.13 และ v33.39 แล้ว)`);
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [competitionId,section]);
+  }, [competitionId,section,customMenuId]);
 
   // Refresh when another administrator edits content in another tab/device.
   // The public view checks periodically and when the tab becomes active again.
@@ -167,7 +173,7 @@ export default function SchoolInformationHub({ competitionId, section, canManage
       if (!recordId) {
         // Create an unpublished row so a failed upload cannot accidentally publish incomplete content.
         const created = await supabase.from("sports_school_information").insert({
-          competition_id: competitionId, section, title, details, maps_url: mapsUrl,
+          competition_id: competitionId, section, menu_id: customMenuId ?? null, title, details, maps_url: mapsUrl,
           is_primary: editor.isPrimary, is_published: false,
         }).select("id").single();
         if (created.error) throw created.error;
@@ -197,9 +203,10 @@ export default function SchoolInformationHub({ competitionId, section, canManage
         changes.attachment_mime = null;
       }
       if (editor.isPrimary) changes.is_published = true;
-      const updated = await supabase.from("sports_school_information")
-        .update(changes).eq("id", recordId).eq("competition_id", competitionId).eq("section", section)
-        .select("id,is_published").single();
+      let updateQuery = supabase.from("sports_school_information")
+        .update(changes).eq("id", recordId).eq("competition_id", competitionId).eq("section", section);
+      updateQuery = customMenuId ? updateQuery.eq("menu_id", customMenuId) : updateQuery.is("menu_id", null);
+      const updated = await updateQuery.select("id,is_published").single();
       if (updated.error) throw updated.error;
       setSuccess(editor.isPrimary || updated.data.is_published
         ? "บันทึกแล้ว ข้อมูลที่เผยแพร่ได้รับการอัปเดตทันที (ผู้ชมที่เปิดค้างไว้จะรีเฟรชอัตโนมัติ)"
@@ -207,7 +214,7 @@ export default function SchoolInformationHub({ competitionId, section, canManage
       setEditor(null);
       await refresh(true);
     } catch (reason: unknown) {
-      setError(`บันทึกไม่สำเร็จ: ${errorMessage(reason)} (หากเกิดข้อผิดพลาดเกี่ยวกับ is_primary ให้รัน Migration v33.13 ก่อน)`);
+      setError(`บันทึกไม่สำเร็จ: ${errorMessage(reason)} (หากแจ้งว่าไม่พบ is_primary หรือ menu_id ให้รัน Migration v33.13 และ v33.39 ก่อน)`);
     } finally { setBusy(false); }
   };
 
@@ -215,9 +222,11 @@ export default function SchoolInformationHub({ competitionId, section, canManage
     if (!competitionId || !canManage || busy) return;
     setBusy(true); setError(""); setSuccess("");
     try {
-      const result = await supabase.from("sports_school_information")
+      let updateQuery = supabase.from("sports_school_information")
         .update({ is_published: published })
-        .eq("id", item.id).eq("competition_id", competitionId).select("id").single();
+        .eq("id", item.id).eq("competition_id", competitionId).eq("section", section);
+      updateQuery = customMenuId ? updateQuery.eq("menu_id", customMenuId) : updateQuery.is("menu_id", null);
+      const result = await updateQuery.select("id").single();
       if (result.error) throw result.error;
       setSuccess(published ? "เผยแพร่ให้ทุกโรงเรียนแล้ว" : "ถอนประกาศกลับเป็นฉบับร่างแล้ว");
       await refresh();
@@ -225,7 +234,7 @@ export default function SchoolInformationHub({ competitionId, section, canManage
     finally { setBusy(false); }
   };
 
-  const isReference = hasSchoolParadeReference(section);
+  const isReference = !customMenuId && hasSchoolParadeReference(section);
   const primary = isReference ? rows.find(item => item.is_primary) : undefined;
   const visibleRows = rows.filter(item => !item.is_primary && (!canManage || filter === "all" || (filter === "published" ? item.is_published : !item.is_published)));
   const visiblePrimary = primary && (canManage || primary.is_published) ? primary : undefined;
@@ -259,7 +268,7 @@ export default function SchoolInformationHub({ competitionId, section, canManage
       </div>
       {canManage && <div className="flex flex-wrap gap-2">
         {isReference && <button type="button" onClick={editPrimary} className="rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800">✎ เปลี่ยนภาพหลัก / หัวเรื่อง / คำอธิบาย</button>}
-        <button type="button" onClick={() => { setEditor({...EMPTY_EDITOR});setSuccess("");setError(""); }} className="rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-900 hover:bg-blue-50">{section === "navigation" ? "+ เพิ่มจุดหมาย" : "+ เพิ่มข้อมูลเพิ่มเติม"}</button>
+        <button type="button" onClick={() => { setEditor({...EMPTY_EDITOR});setSuccess("");setError(""); }} className="rounded-xl border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-900 hover:bg-blue-50">{section === "navigation" ? "+ เพิ่มจุดหมาย" : customMenuId ? "+ เพิ่มเนื้อหา / เอกสาร" : "+ เพิ่มข้อมูลเพิ่มเติม"}</button>
       </div>}
     </div>
     {error && <p role="alert" className="mb-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
