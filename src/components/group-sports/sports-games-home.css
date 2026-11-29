@@ -214,3 +214,95 @@
 @media (prefers-reduced-motion:reduce){
   .phg-home .phg-gallery-slide-arrow{transition:none;}
 }
+
+
+/* v33.44 — IMPORTANT: the gallery stack is a height-limited flex scroller.
+   Flexbox otherwise shrinks all 13 sport cards until their photo stages are
+   virtually zero-height (visible symptom: only sport title rows appear).
+   Keep cards at intrinsic height and scroll the middle column instead. */
+.phg-home .phg-gallery-stack > .phg-gallery-sport-card {
+  flex: 0 0 auto;
+}
+.phg-home .phg-gallery-sport-card > .phg-gallery-photo-stage {
+  flex-shrink: 0;
+}
+/* Responsive two-column tablet gallery uses CSS grid; let grid items size
+   naturally without inheriting a fixed flex-basis. */
+@media (min-width:881px) and (max-width:1260px) {
+  .phg-home .phg-gallery-stack > .phg-gallery-sport-card {
+    min-width: 0;
+  }
+}
+
+/* Brighter championship-style section headers, scoped to the three dashboard
+   columns. The blue 'latest results' ticker above remains unchanged. */
+.phg-home .phg-board .phg-live-panel > .phg-panel-heading.phg-live-heading,
+.phg-home .phg-board .phg-gallery-panel > .phg-gallery-heading,
+.phg-home .phg-board .phg-medals-panel > .phg-medal-title {
+  border-radius: 12px;
+  padding: 13px 13px;
+  margin-bottom: 12px;
+  border-bottom: 3px solid #eaff00;
+  box-shadow: 0 5px 14px rgba(2,26,85,.16);
+}
+.phg-home .phg-board .phg-live-panel > .phg-panel-heading.phg-live-heading {
+  background: linear-gradient(105deg, #081748 0%, #164eb8 70%, #086ee0 100%);
+}
+.phg-home .phg-board .phg-gallery-panel > .phg-gallery-heading {
+  background: linear-gradient(110deg, #062d65 0%, #0475a9 70%, #04a0bb 100%);
+}
+.phg-home .phg-board .phg-medals-panel > .phg-medal-title {
+  background: linear-gradient(110deg, #302048 0%, #86500b 72%, #c27a09 100%);
+  align-items: center;
+}
+.phg-home .phg-board .phg-live-panel .phg-live-heading h2,
+.phg-home .phg-board .phg-gallery-panel .phg-gallery-heading h2,
+.phg-home .phg-board .phg-medals-panel .phg-medal-title h2 {
+  color: #fff;
+  font-style: normal;
+  font-weight: 1000;
+  text-shadow: 0 1px 2px rgba(0,0,0,.18);
+}
+.phg-home .phg-board .phg-live-panel .phg-live-heading h2::before {
+  content: "📡";
+  display: inline-block;
+  margin-right: 7px;
+  font-style: normal;
+}
+.phg-home .phg-board .phg-live-heading .phg-live-filter {
+  color: #fff;
+}
+.phg-home .phg-board .phg-live-heading .phg-inline-link {
+  color: #faff82 !important;
+}
+.phg-home .phg-board .phg-gallery-heading a {
+  color: #faff82;
+}
+.phg-home .phg-board .phg-live-heading select {
+  background: #fff;
+  color: #082567;
+}
+/* Clearer subheading and premium, compact medal-table heading. */
+.phg-home .phg-board .phg-report-section h3 {
+  color: #0c2d74;
+  background: #eaf3ff;
+  border-left: 4px solid #ffd000;
+  border-radius: 0 7px 7px 0;
+  padding: 7px 9px;
+}
+.phg-home .phg-medal-table thead th:not(.phg-gold-col):not(.phg-silver-col):not(.phg-bronze-col) {
+  background: #11286b;
+  color: #fff;
+}
+.phg-home .phg-medal-table thead th.phg-gold-col,
+.phg-home .phg-medal-table thead th.phg-silver-col,
+.phg-home .phg-medal-table thead th.phg-bronze-col {
+  font-size: 17px;
+}
+@media (max-width:650px) {
+  .phg-home .phg-board .phg-live-panel > .phg-panel-heading.phg-live-heading,
+  .phg-home .phg-board .phg-gallery-panel > .phg-gallery-heading,
+  .phg-home .phg-board .phg-medals-panel > .phg-medal-title {
+    padding: 11px 10px;
+  }
+}
