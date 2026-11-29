@@ -19,11 +19,15 @@ const sportIcon:Partial<Record<GallerySport,string>>={
 };
 const SLIDE_INTERVAL=5500;
 const REFRESH_INTERVAL=120000;
+// Keep published photo lists in memory across homepage navigations.
+// Cards are still loaded only when near the viewport; no mass preload is added.
+const PHOTO_METADATA_TTL=75000;
+const photoCache=new Map<GallerySport,{photos:GalleryPhoto[];savedAt:number}>();
 
 function SportGalleryCard({sport,label}:{sport:GallerySport;label:string}){
   const card=useRef<HTMLElement>(null);
   const [nearView,setNearView]=useState(false);
-  const [photos,setPhotos]=useState<GalleryPhoto[]|null>(null);
+  const [photos,setPhotos]=useState<GalleryPhoto[]|null>(()=>photoCache.get(sport)?.photos??null);
   const [active,setActive]=useState(0);
   const [hovered,setHovered]=useState(false);
   const [focused,setFocused]=useState(false);
@@ -43,16 +47,22 @@ function SportGalleryCard({sport,label}:{sport:GallerySport;label:string}){
     const ctrl=new AbortController();
     const load=async()=>{
       if(document.hidden)return;
+      const cached=photoCache.get(sport);
+      if(cached && Date.now()-cached.savedAt<PHOTO_METADATA_TTL){
+        if(!ctrl.signal.aborted)setPhotos(cached.photos);
+        return;
+      }
       try{
         // The public API supports sport-specific search and returns only status=published.
         // This avoids v33.42's problem where one sport fills the 24 most recent pictures.
         const r=await fetch(`${GALLERY_API}?sport=${encodeURIComponent(sport)}&limit=6&home=1`,{
-          signal:ctrl.signal,cache:"no-store",
+          signal:ctrl.signal,cache:"default",
         });
         if(!r.ok)throw new Error("gallery request failed");
         const data=await r.json();
         if(!ctrl.signal.aborted){
           const list:Array<GalleryPhoto>=Array.isArray(data.photos)?data.photos:[];
+          photoCache.set(sport,{photos:list,savedAt:Date.now()});
           setPhotos(list);
           setActive(i=>i>=list.length?0:i);
           setError(false);

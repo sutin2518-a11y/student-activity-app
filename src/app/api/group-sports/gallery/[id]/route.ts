@@ -9,6 +9,6 @@ export async function GET(req:NextRequest,{params}:{params:Promise<{id:string}>}
  else if(row.status!=='published')return new NextResponse(null,{status:404,headers:{'Cache-Control':'no-store'}});
  const thumb=req.nextUrl.searchParams.get('size')==='thumb';
  const media=await readDrive((thumb && row.thumbnail_drive_id)||row.drive_id);const bytes=await media.arrayBuffer();if(bytes.byteLength>500000||bytes.byteLength<12)return new NextResponse(null,{status:502,headers:{'Cache-Control':'no-store'}});
- const headers={'Content-Type':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':preview?'private, no-store':'public, max-age=0, s-maxage=60'};
+ const headers={'Content-Type':'image/webp','X-Content-Type-Options':'nosniff','Cache-Control':preview?'private, no-store':'public, max-age=60, s-maxage=60'};
  return new NextResponse(bytes,{headers});
 }catch{return new NextResponse(null,{status:503,headers:{'Cache-Control':'no-store'}});}}
