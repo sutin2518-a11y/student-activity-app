@@ -397,3 +397,47 @@
   .phg-home .phg-medal-table th:nth-child(n + 3),
   .phg-home .phg-medal-table td:nth-child(n + 3) { width: 30px; }
 }
+
+/* v33.46 — one full-width sport photo card per row on every display.
+   The iPad previously inherited the 881–1260px two-column gallery grid,
+   which squeezed each photo into a tiny thumbnail. No JS or API changes. */
+.phg-home .phg-gallery-panel .phg-gallery-stack {
+  display: flex;
+  flex-direction: column;
+  grid-template-columns: none;
+  align-items: stretch;
+}
+.phg-home .phg-gallery-panel .phg-gallery-stack > .phg-gallery-sport-card {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+/* Keep a usable full-width image stage, rather than the 200px iPad cap. */
+@media screen and (min-width: 960px) and (max-width: 1440px) and (orientation: landscape) and (any-pointer: coarse) {
+  .phg-home .phg-board {
+    grid-template-columns: minmax(0, .93fr) minmax(0, 1.28fr) minmax(0, .88fr);
+  }
+  .phg-home .phg-gallery-panel .phg-gallery-stack {
+    max-height: min(74vh, 800px);
+    gap: 14px;
+  }
+  .phg-home .phg-gallery-panel .phg-gallery-photo-stage {
+    aspect-ratio: 16 / 10;
+    max-height: none;
+  }
+  .phg-home .phg-gallery-panel .phg-gallery-card-head h3 {
+    font-size: 14px;
+  }
+  .phg-home .phg-gallery-panel .phg-gallery-card-head,
+  .phg-home .phg-gallery-panel .phg-gallery-card-bottom {
+    padding: 10px 12px;
+  }
+}
+/* 881–1260px non-touch and portrait also use ONE sport photo per row. */
+@media screen and (min-width: 881px) and (max-width: 1260px) {
+  .phg-home .phg-gallery-panel .phg-gallery-photo-stage {
+    aspect-ratio: 16 / 10;
+    max-height: none;
+  }
+}
