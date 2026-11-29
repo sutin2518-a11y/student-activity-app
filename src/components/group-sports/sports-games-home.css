@@ -306,3 +306,94 @@
     padding: 11px 10px;
   }
 }
+
+/* v33.45 — iPad responsive dashboard
+   Landscape iPad: keep the three dashboard columns side by side.
+   Portrait iPad: use two columns above and a full-width vertical gallery below.
+   The official-results ticker above .phg-board is intentionally untouched. */
+@media screen and (min-width: 960px) and (max-width: 1440px) and (orientation: landscape) and (any-pointer: coarse) {
+  .phg-home .phg-board {
+    grid-template-columns: minmax(0, .98fr) minmax(0, 1.08fr) minmax(0, .94fr);
+    align-items: start;
+    gap: 9px;
+  }
+  .phg-home .phg-board > .phg-left { grid-column: 1; grid-row: 1; }
+  .phg-home .phg-board > .phg-gallery-panel { grid-column: 2; grid-row: 1; }
+  .phg-home .phg-board > .phg-medals-panel { grid-column: 3; grid-row: 1; }
+
+  .phg-home .phg-live-panel { padding: 10px 9px; }
+  .phg-home .phg-live-heading { align-items: flex-start; flex-wrap: wrap; gap: 7px; }
+  .phg-home .phg-live-heading h2 { font-size: clamp(17px, 1.7vw, 20px); }
+  .phg-home .phg-live-heading .phg-mobile-toggle { margin-left: auto; min-height: 38px; padding: 6px 9px; font-size: 11px; }
+  .phg-home .phg-live-tools { width: 100%; justify-content: flex-start; gap: 6px; }
+  .phg-home .phg-live-filter { flex-wrap: wrap; gap: 4px; }
+  .phg-home .phg-live-filter select { min-width: 0; width: 100%; max-width: 100% !important; }
+  .phg-home .phg-live-filterbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+  .phg-home .phg-live-filterbar .phg-fixture-filter { grid-column: 1 / -1; flex-basis: auto; }
+  .phg-home .phg-live-filterbar label { min-width: 0; flex-direction: column; align-items: stretch; gap: 3px; }
+  .phg-home .phg-live-filterbar select { width: 100%; max-width: 100%; min-width: 0; }
+  .phg-home .phg-report-tabs { flex-wrap: nowrap; overflow-x: auto; padding: 1px 1px 5px; scrollbar-width: thin; }
+  .phg-home .phg-report-tabs button { flex: 0 0 auto; padding: 6px 7px; font-size: 10px; }
+  .phg-home .phg-report-section { margin-top: 10px; }
+  .phg-home .phg-report-section h3 { font-size: 12px; }
+  .phg-home .phg-report-multi-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .phg-home .phg-score-card { padding: 9px 8px; }
+  .phg-home .phg-score-card-top { font-size: 11px; gap: 5px; }
+  .phg-home .phg-score-card-status { font-size: 9px; }
+  .phg-home .phg-score-pair { gap: 4px; margin: 7px 0; }
+  .phg-home .phg-score-team { font-size: 10px; line-height: 1.3; }
+  .phg-home .phg-score-emblem,
+  .phg-home .phg-score-emblem-empty { width: 32px; height: 32px; }
+  .phg-home .phg-score-number { min-width: 52px; padding: 7px 5px; font-size: 20px; }
+  .phg-home .phg-score-card-foot { gap: 5px; padding-top: 6px; font-size: 10px; }
+
+  .phg-home .phg-gallery-panel { padding: 11px 10px; }
+  .phg-home .phg-gallery-heading { align-items: flex-start; }
+  .phg-home .phg-gallery-heading h2 { font-size: clamp(16px, 1.5vw, 20px); }
+  .phg-home .phg-gallery-stack { max-height: min(68vh, 680px); min-height: 280px; gap: 10px; }
+  .phg-home .phg-gallery-photo-stage { aspect-ratio: 16 / 9; max-height: 200px; }
+  .phg-home .phg-gallery-card-head { padding: 8px 9px; }
+  .phg-home .phg-gallery-card-head h3 { font-size: 13px; }
+
+  .phg-home .phg-medals-panel { padding: 11px 8px; }
+  .phg-home .phg-medal-title { align-items: flex-start; gap: 6px; }
+  .phg-home .phg-medal-title span { font-size: 22px; }
+  .phg-home .phg-medal-title h2 { font-size: clamp(15px, 1.3vw, 19px); }
+  .phg-home .phg-medal-filter { flex-wrap: wrap; gap: 5px; }
+  .phg-home .phg-medal-filter select { min-width: 0; max-width: 100%; width: 100%; }
+  .phg-home .phg-medal-scroll { max-height: min(68vh, 680px); }
+  .phg-home .phg-medal-table { width: 100%; table-layout: fixed; font-size: 10px; }
+  .phg-home .phg-medal-table th:first-child,
+  .phg-home .phg-medal-table td:first-child { width: 29px; }
+  .phg-home .phg-medal-table th:nth-child(2),
+  .phg-home .phg-medal-table td:nth-child(2) { min-width: 0; }
+  .phg-home .phg-medal-table th:nth-child(n + 3),
+  .phg-home .phg-medal-table td:nth-child(n + 3) { width: 27px; }
+  .phg-home .phg-medal-table th { padding: 6px 1px; font-size: 9px; }
+  .phg-home .phg-medal-table th:nth-child(n + 3) { font-size: 14px; }
+  .phg-home .phg-medal-table td { padding: 5px 1px; }
+  .phg-home .phg-medal-school-label { font-size: 9px; line-height: 1.15; }
+  .phg-home .phg-rank { min-width: 21px; padding: 2px 3px; font-size: 10px; }
+}
+
+/* iPad portrait: two readable columns, then the full-width sport photo gallery. */
+@media screen and (min-width: 721px) and (max-width: 1024px) and (orientation: portrait) and (any-pointer: coarse) {
+  .phg-home .phg-board {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr);
+    align-items: start;
+    gap: 10px;
+  }
+  .phg-home .phg-board > .phg-left { grid-column: 1; grid-row: 1; }
+  .phg-home .phg-board > .phg-medals-panel { grid-column: 2; grid-row: 1; }
+  .phg-home .phg-board > .phg-gallery-panel { grid-column: 1 / -1; grid-row: 2; }
+  .phg-home .phg-live-panel { padding: 11px 10px; }
+  .phg-home .phg-report-multi-grid { grid-template-columns: minmax(0, 1fr); }
+  .phg-home .phg-gallery-stack { display: flex; flex-direction: column; max-height: 720px; }
+  .phg-home .phg-gallery-sport-card { min-width: 0; }
+  .phg-home .phg-gallery-photo-stage { aspect-ratio: 16 / 9; max-height: 260px; }
+  .phg-home .phg-medal-scroll { max-height: 650px; }
+  .phg-home .phg-medal-table { width: 100%; table-layout: fixed; font-size: 10px; }
+  .phg-home .phg-medal-table th:nth-child(2) { min-width: 0; }
+  .phg-home .phg-medal-table th:nth-child(n + 3),
+  .phg-home .phg-medal-table td:nth-child(n + 3) { width: 30px; }
+}
