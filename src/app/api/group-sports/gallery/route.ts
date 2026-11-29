@@ -26,9 +26,12 @@ export async function POST(req:NextRequest){try{
  const form=await req.formData(),file=form.get('file'),sport=form.get('sport'),date=form.get('date'),caption=form.get('caption')||'';
  if(!(file instanceof File)||!isGallerySport(sport)||!validGalleryDay(date)||typeof caption!=='string'||caption.length>250||form.get('consent')!=='yes')return reply({error:'กรุณาตรวจข้อมูลและยืนยันสิทธิ์เผยแพร่ภาพ'},400);
  let bytes:Buffer;try{bytes=await normalizeImage(file);}catch{return reply({error:'ไฟล์ภาพไม่ถูกต้องหรือมีขนาดใหญ่เกินกำหนด'},400);}
- const id=await uploadDrive(sport,date,bytes);
- const r=await db.from('sports_gallery_photos').insert({drive_id:id,sport,photo_date:date,caption:caption.trim(),bytes:bytes.length,uploader_id:access.id,status:'pending'}).select(fields).single();
- if(r.error){try{await trashDrive(id);}catch{console.error('Gallery orphan file:',id);}throw r.error;}
+ let id:string;try{id=await uploadDrive(sport,date,bytes);}catch(e){
+  const msg=e instanceof Error?e.message:'';const known=/^Gallery Apps Script (UNAUTHORIZED|EXPIRED|REPLAY|INVALID_REQUEST|INVALID_IMAGE|DRIVE_OPERATION_FAILED|UNKNOWN_ACTION|POST_REQUIRED|HTTP [1-5][0-9]{2})$/.test(msg)?msg.replace('Gallery Apps Script ',''):(msg==='Gallery Apps Script not configured'||msg==='Invalid Apps Script URL')?'CONFIG':e instanceof Error&&(e.name==='TimeoutError'||e.name==='AbortError')?'TIMEOUT':'CONNECTION';
+  console.error('gallery upload: Drive',known);return reply({error:`ส่งภาพเข้า Google Drive ไม่สำเร็จ [${known}]`},503);
+ }
+ const r=await db.from('sports_gallery_photos').insert({drive_id:id,sport,photo_date:date,caption:caption.trim(),bytes:bytes.length,uploader_id:access.id,status:'published',published_at:new Date().toISOString()}).select(fields).single();
+ if(r.error){const code=typeof r.error.code==='string'&&/^[A-Z0-9]{5,10}$/.test(r.error.code)?r.error.code:'DB_ERROR';console.error('gallery metadata insert:',code);try{await trashDrive(id);}catch{console.error('Gallery orphan file:',id);}return reply({error:`บันทึกข้อมูลภาพลง Supabase ไม่สำเร็จ [${code}]`},503);}
  return reply({photo:r.data},201);
 }catch(e){return fail(e);}}
 export async function PATCH(req:NextRequest){try{
