@@ -84,3 +84,89 @@
 .phg-home .phg-ticker-viewport.is-moving:has(:focus-visible) .phg-ticker-group.is-copy{display:none}
 @media(prefers-reduced-motion:reduce){.phg-home .phg-ticker-viewport.is-moving{overflow-x:auto}.phg-home .phg-ticker-viewport.is-moving .phg-ticker-track{animation:none;transform:none;will-change:auto}.phg-home .phg-ticker-viewport.is-moving .phg-ticker-group.is-copy{display:none}.phg-home .phg-ticker-pause{display:none}}
 @media(max-width:650px){.phg-home .phg-result-ticker{padding:10px}.phg-home .phg-ticker-heading h2{font-size:16px}.phg-home .phg-ticker-item{width:min(290px,80cqw);flex-basis:min(290px,80cqw);padding:8px}.phg-home .phg-ticker-item .phg-score-team{font-size:11px}.phg-home .phg-ticker-item .phg-score-emblem,.phg-home .phg-ticker-item .phg-score-emblem-empty{width:30px;height:30px}}
+
+/* v33.51: blue indicates a timetable estimate, never a confirmed LIVE feed. */
+.phg-home .phg-score-card.is-running {
+  border-color: #9abef6;
+  background: linear-gradient(180deg, #f6faff 0%, #ffffff 100%);
+}
+.phg-home .phg-score-card-status.is-running,
+.phg-home .phg-report-section.is-live h3 { color: #1453a5; }
+
+/* v33.52: Compact daily match summary. Keep the existing result ticker untouched. */
+#phayao-games-home .phg-daily-summary {
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  border:1px solid #cfe0fa;background:#f5f9ff;border-radius:12px;
+  padding:8px 10px;margin:7px 0 9px;
+}
+#phayao-games-home .phg-daily-date {display:flex;align-items:center;gap:6px;min-width:0;font-size:11px;font-weight:800;color:#17366b;}
+#phayao-games-home .phg-daily-date select {width:auto;max-width:166px;min-width:0;padding:6px 9px;background:#fff;border:1px solid #c8d7ef;border-radius:8px;color:#14346d;font-size:11px;font-weight:750;}
+#phayao-games-home .phg-daily-totals {display:flex;gap:7px;flex-wrap:wrap;align-items:center;}
+#phayao-games-home .phg-daily-totals>span {display:inline-flex;align-items:center;gap:5px;background:#fff;border:1px solid #d7e5f8;border-radius:9px;padding:6px 8px;font-size:11px;font-weight:750;color:#183a73;white-space:nowrap;}
+#phayao-games-home .phg-daily-total strong {color:#0b4dd2;font-size:17px;font-weight:1000;font-variant-numeric:tabular-nums;}
+#phayao-games-home .phg-daily-reported strong {color:#087b48;font-size:17px;font-weight:1000;font-variant-numeric:tabular-nums;}
+#phayao-games-home .phg-daily-show {margin-left:auto;border:none;background:transparent;color:#0756c8;font-size:11px;font-weight:850;cursor:pointer;white-space:nowrap;padding:6px;}
+#phayao-games-home .phg-daily-show:hover{text-decoration:underline;}
+@media(max-width:650px){
+  #phayao-games-home .phg-daily-summary {padding:7px;gap:6px;}
+  #phayao-games-home .phg-daily-date {width:100%;}
+  #phayao-games-home .phg-daily-date select {flex:1;max-width:100%;}
+  #phayao-games-home .phg-daily-totals {flex:1;}
+  #phayao-games-home .phg-daily-totals>span {font-size:10px;}
+}
+
+/* v33.53: one date selector, compact match summary, no duplicate date menu. */
+#phayao-games-home .phg-daily-summary {padding:7px 9px;gap:7px;margin:7px 0 8px;}
+#phayao-games-home .phg-daily-date select {max-width:190px;font-size:12px;}
+#phayao-games-home .phg-daily-totals {gap:6px;}
+#phayao-games-home .phg-daily-totals>span {padding:5px 7px;}
+#phayao-games-home .phg-daily-show {padding:5px 6px;margin-left:auto;}
+#phayao-games-home .phg-live-filterbar {gap:6px;margin:4px 0;}
+#phayao-games-home .phg-report-tabs {margin-top:6px;}
+@media(max-width:650px){
+ #phayao-games-home .phg-daily-date {width:auto;max-width:100%;}
+ #phayao-games-home .phg-daily-date select {max-width:100%;}
+ #phayao-games-home .phg-daily-totals>span {font-size:11px;}
+ #phayao-games-home .phg-daily-show {font-size:11px;}
+}
+#phayao-games-home .phg-board .phg-report-tabs button {padding:6px 7px;font-size:11px;}
+
+/* v33.54 — one calendar scope for summary AND match tabs; compact, readable on iPad. */
+#phayao-games-home .phg-daily-summary {
+  display:block;
+  padding:9px 10px;
+}
+#phayao-games-home .phg-daily-heading {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;
+}
+#phayao-games-home .phg-daily-date select {
+  max-width:min(100%,240px);width:auto;font-size:12px;min-height:36px;
+}
+#phayao-games-home .phg-daily-range {
+  font-size:10px;color:#667995;white-space:nowrap;
+}
+#phayao-games-home .phg-daily-totals {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;
+}
+#phayao-games-home .phg-daily-totals>span {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-width:0;gap:2px;padding:7px 3px;white-space:normal;text-align:center;
+  border-radius:9px;line-height:1.2;
+}
+#phayao-games-home .phg-daily-totals>span small {
+  font-size:11px;font-weight:800;white-space:nowrap;color:#30456c;
+}
+#phayao-games-home .phg-daily-totals>span strong {
+  font-size:20px;font-weight:900;line-height:1.1;font-variant-numeric:tabular-nums;
+}
+#phayao-games-home .phg-daily-finished strong {color:#165ab8;}
+#phayao-games-home .phg-daily-remaining strong {color:#b65d05;}
+@media(max-width:430px){
+  #phayao-games-home .phg-daily-summary {padding:8px;}
+  #phayao-games-home .phg-daily-range {display:none;}
+  #phayao-games-home .phg-daily-date {flex:1;}
+  #phayao-games-home .phg-daily-date select {width:100%;max-width:none;}
+  #phayao-games-home .phg-daily-totals {gap:4px;}
+  #phayao-games-home .phg-daily-totals>span small {font-size:10px;}
+  #phayao-games-home .phg-daily-totals>span strong {font-size:18px;}
+}

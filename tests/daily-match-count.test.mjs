@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { summarizeDailyMatches as count } from '../src/lib/group-sports/daily-match-count.ts';
+const day='2026-11-30';
+const base={id:'m1',dayKey:day,status:'scheduled',hasOfficialResult:false};
+const match=(x={})=>({...base,...x});
+test('counts only the selected date',()=>assert.deepEqual(count([match(),match({id:'m2',dayKey:'2026-12-01'})],day),{total:1,reported:0}));
+test('officially completed and recorded result counts as reported',()=>assert.deepEqual(count([match({status:'completed',hasOfficialResult:true})],day),{total:1,reported:1}));
+test('completed without official result is not counted as reported',()=>assert.deepEqual(count([match({status:'completed'})],day),{total:1,reported:0}));
+test('live and awaiting result do not count as reported',()=>assert.deepEqual(count([match({id:'x',status:'live'}),match({id:'y',status:'awaiting_result'})],day),{total:2,reported:0}));
+test('duplicate match ids counted only once',()=>assert.deepEqual(count([match(),match()],day),{total:1,reported:0}));
+test('athletics sessions are not head-to-head fixtures',()=>assert.deepEqual(count([match({isSession:true}),match({id:'x',isAthletics:true})],day),{total:0,reported:0}));
+test('BYE teams are not actual matches',()=>assert.deepEqual(count([match({teamA:'BYE'}),match({id:'y',teamB:'ชนะบาย'})],day),{total:0,reported:0}));
+test('draft, postponed and cancelled do not count',()=>assert.deepEqual(count([match({status:'draft'}),match({id:'x',status:'postponed'}),match({id:'y',status:'cancelled'})],day),{total:0,reported:0}));
+test('unresolved round winners still count as scheduled future matches',()=>assert.deepEqual(count([match({teamA:'ผู้ชนะคู่ที่ 1'})],day),{total:1,reported:0}));
+test('undated matches not counted for today',()=>assert.deepEqual(count([match({dayKey:''})],day),{total:0,reported:0}));
