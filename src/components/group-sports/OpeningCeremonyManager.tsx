@@ -1,0 +1,108 @@
+'use client';
+import Link from 'next/link';
+import {useCallback,useEffect,useMemo,useState} from 'react';
+import {supabase} from '@/lib/supabase';
+import {sportsConfirm} from '@/lib/group-sports/sports-dialog';
+
+type Status='not_submitted'|'submitted'|'accepted'|'returned';
+type School={school_id:string;school_name:string;status:Status;submitted_at:string|null;word_name:string|null;revision:number|null;review_note:string|null;has_word:boolean};
+type Manager={email:string;is_active:boolean};
+type ResponseData={principal:boolean;rows:School[];managers:Manager[];zip_batches:number};
+const INPUT='rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100';
+const BTN='rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50';
+const BLUE='rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-50';
+function stat(s:Status) {
+ const x={not_submitted:['ยังไม่ส่ง','bg-slate-100 text-slate-600'],submitted:['รอตรวจ','bg-blue-100 text-blue-800'],accepted:['รับรองแล้ว','bg-emerald-100 text-emerald-700'],returned:['ส่งคืนแก้ไข','bg-amber-100 text-amber-800']}[s];
+ return <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${x[1]}`}>{x[0]}</span>;
+}
+function datetime(s:string|null){return s?new Date(s).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'short',timeStyle:'short'}):'—';}
+function message(e:unknown){return e instanceof Error?e.message:'ไม่สามารถดำเนินการได้';}
+export default function OpeningCeremonyManager(){
+ const [data,setData]=useState<ResponseData|null>(null);
+ const [busy,setBusy]=useState(false);
+ const [loading,setLoading]=useState(true);
+ const [error,setError]=useState('');const [notice,setNotice]=useState('');
+ const [search,setSearch]=useState('');const [filter,setFilter]=useState<'all'|Status>('all');
+ const [email,setEmail]=useState('');const [note,setNote]=useState<Record<string,string>>({});
+ const authFetch=useCallback(async (url:string,options:RequestInit={})=>{
+  const {data:{session}}=await supabase.auth.getSession();
+  if(!session?.access_token)throw new Error('กรุณาเข้าสู่ระบบด้วยบัญชีผู้ดูแลก่อน');
+  const r=await fetch(url,{...options,headers:{Authorization:`Bearer ${session.access_token}`,...options.headers},cache:'no-store'});
+  if(!r.ok){const body=await r.json().catch(()=>({}));throw new Error(body.error||`HTTP ${r.status}`);}
+  return r;
+ },[]);
+ const load=useCallback(async()=>{
+  setLoading(true);setError('');
+  try{const r=await authFetch('/api/group-sports/opening-management');setData(await r.json());}
+  catch(e){setError(message(e));setData(null);}
+  finally{setLoading(false);}
+ },[authFetch]);
+ useEffect(()=>{void load();},[load]);
+ const shown=useMemo(()=>data?.rows.filter(r=>(filter==='all'||r.status===filter)&&r.school_name.toLowerCase().includes(search.trim().toLowerCase()))||[],[data,filter,search]);
+ const count=(s:Status)=>data?.rows.filter(r=>r.status===s).length||0;
+ async function saveDelegate(target:string,active:boolean){
+  if(!active&&!(await sportsConfirm(`ยืนยันยกเลิกสิทธิ์ของ ${target}?`)))return;
+  setBusy(true);setError('');setNotice('');
+  try{await authFetch('/api/group-sports/opening-management',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:target,active})});
+   setEmail('');setNotice(active?'มอบหมายผู้ดูแลเรียบร้อยแล้ว':'ยกเลิกสิทธิ์เรียบร้อยแล้ว');await load();}
+  catch(e){setError(message(e));}finally{setBusy(false);}
+ }
+ async function review(r:School,status:'accepted'|'returned'){
+  if(r.status!=='submitted'||r.revision===null)return;
+  const reason=note[r.school_id]?.trim()||'';
+  if(status==='returned'&&!reason){setError('กรุณาระบุเหตุผลก่อนส่งคืนแก้ไข');return;}
+  if(!(await sportsConfirm(`ยืนยัน${status==='accepted'?'รับรอง':'ส่งคืน'}เอกสารของ ${r.school_name} ใช่หรือไม่?`)))return;
+  setBusy(true);setError('');setNotice('');
+  try{await authFetch('/api/group-sports/opening-management',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({school_id:r.school_id,revision:r.revision,status,note:reason})});
+   setNote(v=>({...v,[r.school_id]:''}));setNotice('บันทึกผลตรวจเอกสารแล้ว');await load();}
+  catch(e){setError(message(e));}finally{setBusy(false);}
+ }
+ async function download(format:'xlsx'|'word'|'zip',school?:School,batch?:number){
+  setBusy(true);setError('');
+  try{
+   const url=new URL('/api/group-sports/opening-management',window.location.origin);
+   url.searchParams.set('format',format);if(school)url.searchParams.set('school',school.school_id);
+   if(batch!==undefined)url.searchParams.set('batch',String(batch));
+   const res=await authFetch(url.toString());
+   const blob=await res.blob();const href=URL.createObjectURL(blob);
+   const a=document.createElement('a');a.href=href;
+   a.download=format==='xlsx'?'รายงานข้อมูลพิธีเปิด-2569.xlsx':format==='zip'?`เอกสารพิธีเปิด-ชุดที่-${(batch||0)+1}.zip`:(school?.word_name||'ข้อมูลโรงเรียน.docx');
+   document.body.appendChild(a);a.click();a.remove();window.setTimeout(()=>URL.revokeObjectURL(href),4000);
+  }catch(e){setError(message(e));}finally{setBusy(false);}
+ }
+ return <main className="mx-auto max-w-7xl space-y-5 p-4 text-slate-900 md:p-6">
+  <header className="rounded-2xl bg-gradient-to-r from-red-950 via-red-800 to-red-600 p-5 text-white shadow-sm">
+   <Link href="/group-sports" className="text-xs font-medium text-red-100 hover:underline">← กลับหน้ากีฬากลุ่ม</Link>
+   <div className="mt-2 flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-black md:text-2xl">จัดการข้อมูลพิธีเปิด</h1><p className="text-sm text-red-100">รับเอกสาร Word · ตรวจรับ · ดาวน์โหลดรวม</p></div>
+    <div className="flex flex-wrap gap-2"><a href="/templates/school-information-phulangka-games-2569.docx" download="แบบฟอร์มข้อมูลโรงเรียน-ภูลังกาเกมส์-2569.docx" className="rounded-xl border border-white/60 px-3 py-2 text-sm font-bold hover:bg-white/10">↓ เทมเพลต Word</a><Link href="/group-sports/school-submissions" className="rounded-xl border border-white/60 px-3 py-2 text-sm font-bold hover:bg-white/10">สำหรับโรงเรียน</Link></div>
+   </div>
+  </header>
+  {error&&<div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">{error}</div>}
+  {notice&&<div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{notice}</div>}
+  {loading?<div className="rounded-xl bg-white p-6">กำลังโหลดข้อมูล...</div>:data&&<>
+   <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-black text-slate-900">เอกสารโรงเรียน</h2>
+     <div className="flex flex-wrap gap-2"><button className={BTN} type="button" onClick={()=>void load()} disabled={busy}>↻ รีเฟรช</button><button className={BLUE} type="button" onClick={()=>void download('xlsx')} disabled={busy}>↓ รายงาน Excel</button></div>
+    </div>
+    <div className="mt-4 flex flex-wrap gap-2">
+     {([['all','ทั้งหมด',data.rows.length],['submitted','รอตรวจ',count('submitted')],['accepted','รับรอง',count('accepted')],['returned','ส่งคืน',count('returned')],['not_submitted','ยังไม่ส่ง',count('not_submitted')]] as const).map(([s,label,c])=><button type="button" key={s} onClick={()=>setFilter(s)} className={`rounded-xl border px-3 py-2 text-sm font-semibold ${filter===s?'border-blue-600 bg-blue-700 text-white':'border-slate-200 bg-slate-50 text-slate-800'}`}>{label} <strong>{c}</strong></button>)}
+    </div>
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><input aria-label="ค้นหาชื่อโรงเรียน" className={`${INPUT} w-full max-w-sm`} placeholder="ค้นหาชื่อโรงเรียน" value={search} onChange={e=>setSearch(e.target.value)}/>
+     <div className="flex flex-wrap gap-2">{Array.from({length:data.zip_batches},(_,i)=><button key={i} type="button" className={BTN} disabled={busy} onClick={()=>void download('zip',undefined,i)}>↓ ZIP Word ชุด {i+1}/{data.zip_batches}</button>)}</div>
+    </div>
+    <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-100 text-slate-700"><tr><th className="p-3">โรงเรียน</th><th className="p-3">สถานะ</th><th className="p-3">ส่งล่าสุด</th><th className="p-3">ไฟล์ Word</th><th className="p-3">ดำเนินการ</th></tr></thead><tbody>
+     {shown.map(r=><tr key={r.school_id} className="border-t border-slate-100 align-top"><td className="p-3 font-semibold">{r.school_name}</td><td className="p-3">{stat(r.status)}</td><td className="whitespace-nowrap p-3 text-slate-600">{datetime(r.submitted_at)}</td>
+      <td className="p-3">{r.has_word?<button type="button" className="text-left font-bold text-blue-700 hover:underline" disabled={busy} onClick={()=>void download('word',r)}>↓ {r.word_name||'ดาวน์โหลด .docx'}</button>:<span className="text-slate-400">—</span>}</td>
+      <td className="p-3">{r.status==='submitted'?<div className="min-w-[190px] space-y-2"><textarea className={`${INPUT} w-full`} rows={2} maxLength={2000} placeholder="เหตุผลส่งคืน (หากมี)" value={note[r.school_id]||''} onChange={e=>setNote(v=>({...v,[r.school_id]:e.target.value}))}/><div className="flex gap-2"><button type="button" disabled={busy} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50" onClick={()=>void review(r,'accepted')}>รับรอง</button><button type="button" disabled={busy} className={BTN} onClick={()=>void review(r,'returned')}>ส่งคืนแก้ไข</button></div></div>:<span className="text-xs text-slate-500">{r.review_note||'—'}</span>}</td>
+     </tr>)}
+    </tbody></table>{shown.length===0&&<div className="p-5 text-center text-sm text-slate-500">ไม่พบรายการ</div>}</div>
+    <p className="mt-3 text-xs text-slate-500">ดาวน์โหลด ZIP แยกชุด ชุดละไม่เกิน 6 โรงเรียน เพื่อลดโอกาสไฟล์ขนาดใหญ่โหลดไม่สำเร็จ</p>
+   </section>
+   {data.principal&&<section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5"><h2 className="text-lg font-black">มอบหมายผู้ดูแลพิธีเปิด</h2>
+     <p className="mt-1 text-sm text-slate-600">ใช้อีเมล Google ที่ยืนยันตัวตนแล้ว สิทธิ์เฉพาะเอกสารพิธีเปิด ไม่ใช่สิทธิ์จัดการผลการแข่งขัน</p>
+     <form className="mt-3 flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();void saveDelegate(email.trim().toLowerCase(),true)}}><input required type="email" className={`${INPUT} min-w-[230px] flex-1`} value={email} onChange={e=>setEmail(e.target.value)} placeholder="ชื่อผู้ดูแล@example.com"/><button type="submit" disabled={busy} className={BLUE}>+ มอบหมาย</button></form>
+     <div className="mt-4 space-y-2">{data.managers.map(m=><div key={m.email} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm"><div><span className="font-semibold">{m.email}</span><span className={`ml-2 text-xs ${m.is_active?'text-emerald-700':'text-slate-500'}`}>{m.is_active?'เปิดสิทธิ์':'ระงับสิทธิ์'}</span></div><button type="button" className={BTN} disabled={busy} onClick={()=>void saveDelegate(m.email,!m.is_active)}>{m.is_active?'ยกเลิกสิทธิ์':'เปิดสิทธิ์อีกครั้ง'}</button></div>)}{!data.managers.length&&<p className="text-sm text-slate-500">ยังไม่ได้มอบหมายผู้ดูแลเพิ่มเติม</p>}</div>
+   </section>}
+  </>}
+ </main>;
+}

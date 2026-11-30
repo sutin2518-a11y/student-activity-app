@@ -2,6 +2,7 @@
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
 import Link from "next/link";
+import OpeningManagementShortcut from "@/components/group-sports/OpeningManagementShortcut";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
 
@@ -236,6 +237,7 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
   return <div className={embedded ? "w-full min-w-0 text-slate-900" : "min-h-screen bg-red-50/30 text-slate-900"}>
     {!embedded && <header className="bg-gradient-to-r from-red-950 via-red-800 to-red-700 text-white"><div className="mx-auto max-w-6xl px-4 py-7 md:px-8"><Link href="/group-sports" className="text-sm text-red-100 hover:underline">← กลับระบบกีฬากลุ่ม</Link><h1 className="mt-3 text-2xl font-black md:text-3xl">ส่งข้อมูลโรงเรียน</h1><p className="mt-1 text-sm text-red-100">ดาวน์โหลดแบบฟอร์ม Word · กรอกข้อมูล · อัปโหลดเอกสาร · ติดตามสถานะ</p></div></header>}
     <div className={embedded ? "space-y-5" : "mx-auto max-w-6xl space-y-5 p-4 md:p-8"}>
+      <div className="flex justify-end"><OpeningManagementShortcut/></div>
       {!loading && Boolean(email) && (
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-black">ภาพรวมการส่งข้อมูลโรงเรียน</h2><button className={SECONDARY} type="button" onClick={() => void load()} disabled={busy}>↻ รีเฟรชสถานะ</button></div>
           <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
