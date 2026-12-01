@@ -1,10 +1,13 @@
 "use client";
+import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
 import Link from "next/link";
 import SchoolEmblem from "@/components/group-sports/SchoolEmblem";
 import dynamic from "next/dynamic";
 import { useSchoolRegistrationStats, SchoolStatsCard, SchoolStatsStatus } from "@/components/group-sports/SchoolRegistrationStats";
+import SchoolAwardInsights from "@/components/group-sports/SchoolAwardInsights";
+import type { SchoolAwardItem } from "@/lib/group-sports/school-award-performance";
 import { REGISTRATION_SPORTS, registrationSport, registrationHref, eventRegistrationSport, allowsRegistrationPhotos, duplicateNames, sameAthlete, type RegistrationSport } from "@/lib/group-sports/registration-hub";
 import SportsGamesHome, { type SportsGamesHomeProps } from "@/components/group-sports/SportsGamesHome";
 import SchoolInformationHub, { SCHOOL_INFORMATION_SECTIONS, type BuiltInSchoolInformationSection, type SchoolInformationSection } from "@/components/group-sports/SchoolInformationHub";
@@ -284,7 +287,7 @@ function editPlayerName(player: AthleteInput): AthleteInput {
   return prefix ? {...normalized,prefix,full_name:player.full_name.slice(prefix.length).trimStart()} : normalized;
 }
 function acceptsNewEntries(event: SportEvent) {
-  return event.stage3_source == null || event.status === "registration";
+  return event.stage3_source == null || ["scheduled", "registration", "closed"].includes(event.status);
 }
 const blankPlayer = (): AthleteInput => ({ student_code: "", full_name: "", grade_level: null, gender: null });
 const isRov = (event?: SportEvent) => ["GS3-ES-SM", "GS3-ES-SF"].includes(event?.event_code || "");
@@ -947,6 +950,27 @@ export default function GroupSportsDashboard() {
     return rows.sort((a, b) => b.gold - a.gold || b.silver - a.silver || b.bronze - a.bronze);
   }, [medals, schools]);
 
+  // Reuse published official medals already fetched for the public medal table.
+  // No new queries per school, and no medals are inferred from match scores.
+  const awardsBySchool = useMemo(() => {
+    const groups = new Map<string, SchoolAwardItem[]>();
+    const eventLookup = new Map(events.map(event => [event.id, event]));
+    for (const medal of medals) {
+      const event = eventLookup.get(medal.event_id);
+      const sportKey = event ? (eventRegistrationSport(event) ?? null) : null;
+      const config = REGISTRATION_SPORTS.find(sport => sport.key === sportKey);
+      const eventName = event?.sport_name || 'ไม่พบข้อมูลรายการแข่งขัน';
+      const level = event?.level_rule?.trim() || '';
+      const gender = event?.gender_rule?.trim() || '';
+      const eventLabel = [eventName, level && !eventName.includes(level) ? level : '', gender && !eventName.includes(gender) ? gender : ''].filter(Boolean).join(' · ');
+      const detail: SchoolAwardItem = {id:medal.id,eventId:medal.event_id,medalType:medal.medal_type,sportKey,sportLabel:config?.name || eventName,eventLabel};
+      const list = groups.get(medal.school_id) || [];
+      list.push(detail);
+      groups.set(medal.school_id, list);
+    }
+    return groups;
+  }, [events, medals]);
+
   const standings = useMemo(() => {
     if(tab!=="standings") return [];
     const filteredEvents = selectedEventId === "all" ? events : events.filter((event) => event.id === selectedEventId);
@@ -1089,7 +1113,7 @@ export default function GroupSportsDashboard() {
     if (isFootball(sportEvent)) return showRegistrationError("การลงทะเบียนฟุตบอลใช้แบบฟอร์มเฉพาะที่เมนู ‘ฟุตบอล 4 ประเภท’ เพื่อเก็บวันเกิดและเบอร์เสื้อ");
     if (rosterImportBusy) return showRegistrationError("กำลังอ่าน Excel กรุณารอให้ระบบตรวจรายชื่อให้เสร็จก่อน");
     if (rosterImportPreview) return showRegistrationError("กรุณากด ‘ใช้รายชื่อในฟอร์ม’ หลังตรวจตัวอย่าง Excel ก่อนส่งลงทะเบียน");
-    if (!editEntry && sportEvent.stage3_source != null && sportEvent.status !== "registration") return showRegistrationError("รายการนี้ยังไม่เปิดรับสมัคร");
+    if (!editEntry && sportEvent.stage3_source != null && sportEvent.status === "draft") return showRegistrationError("รายการนี้ยังไม่เปิดแสดงต่อโรงเรียน");
     const athletes = players.map(p=>({
       ...p,
       full_name:p.full_name.trim() ? (p.prefix || "") + p.full_name.trim() : "",
@@ -1623,7 +1647,7 @@ export default function GroupSportsDashboard() {
           {!registrationEvents.length && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{activeRegistrationSport ? `ยังไม่พบรายการ${activeRegistrationSport.name}ในฐานข้อมูล` : "ยังไม่พบรายการแข่งขันของภูลังกาเกมส์ 2569 ในฐานข้อมูล กรุณาตรวจสอบการนำเข้ารายการแข่งขันและรหัสการแข่งขัน (slug)"}</p>}
           <label><span className={labelClass}>โรงเรียน *</span><select name="school_id" required className={inputClass} disabled={rosterImportBusy} onChange={e=>{setFormSchoolId(e.target.value);auditRevision.current++;setRosterAudit([]);if(division)setRosterImportPreview(null);}} value={selectedSchoolId}><option value="" disabled>เลือกโรงเรียน</option>{entrySchools.filter(s=>!editEntry||s.id===editEntry.school_id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           {chosenEvent && !editEntry && !acceptsNewEntries(chosenEvent) && <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 md:col-span-2">
-            รายการนี้ยังไม่เปิดรับสมัคร {rosterAdmin && <button type="button" onClick={() => { setScheduleView("events"); setTab("schedule"); setFormOpen(false); }} className="font-bold underline">ไปที่จัดการแข่งขัน → รายการแข่งขัน เพื่อเปลี่ยนสถานะเป็น “เปิดรับสมัคร”</button>}
+            รายการนี้ยังไม่เปิดแสดงต่อโรงเรียน {rosterAdmin && <button type="button" onClick={() => { setScheduleView("events"); setTab("schedule"); setFormOpen(false); }} className="font-bold underline">ไปที่จัดการแข่งขัน → รายการแข่งขัน เพื่อเปลี่ยนสถานะเป็น “เปิดรับสมัคร”</button>}
           </div>}
           <div className="space-y-2 md:col-span-2">
             <div>
@@ -1746,7 +1770,7 @@ export default function GroupSportsDashboard() {
         {registrationError && <div id="sports-registration-error" role="alert" tabIndex={-1} className="mt-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold leading-6 text-red-800">
           <strong className="block">ยังส่งข้อมูลลงทะเบียนไม่ได้</strong>{registrationError}
         </div>}
-        {!editEntry && chosenEvent && !acceptsNewEntries(chosenEvent) && <p className="mt-3 text-sm font-medium text-amber-800">รายการนี้ยังไม่เปิดรับสมัคร ต้องให้ผู้ดูแลเปลี่ยนสถานะเป็น “เปิดรับสมัคร” ก่อน</p>}
+        {!editEntry && chosenEvent && !acceptsNewEntries(chosenEvent) && <p className="mt-3 text-sm font-medium text-amber-800">รายการนี้ยังไม่เปิดแสดงต่อโรงเรียน</p>}
         {rosterImportPreview && <p className="mt-3 text-sm font-medium text-amber-800">ตรวจ Excel แล้วต้องกด “ใช้รายชื่อ … คนแทนรายชื่อในฟอร์ม” ก่อนบันทึก</p>}
         <div className="mt-4 flex justify-end"><button type="submit" disabled={busy || auditBusy || rosterImportBusy || !!rosterImportPreview || (!editEntry && !!chosenEvent && !acceptsNewEntries(chosenEvent))} className="rounded-xl bg-red-700 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? "กำลังบันทึก..." : chosenEvent && supportsIndividualBatch(chosenEvent) && players.length > 1 ? `ส่งข้อมูลลงทะเบียน ${players.length} คน` : "ส่งข้อมูลลงทะเบียน"}</button></div>
       </form>
@@ -1932,7 +1956,8 @@ export default function GroupSportsDashboard() {
                         {!isDemo && <Link href={`/group-sports/print?entry=${encodeURIComponent(entry.id)}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#0755ce] px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">พิมพ์ใบสมัคร</Link>}
                       </div>
                       </div>
-                      {renderAthleticsMovePanel(entry)}
+                      {!isDemo && canManageSchool && !rosterAdmin && <SchoolLateRosterAppend entryId={entry.id} onSaved={()=>setEntryReload(v=>v+1)}/>}
+                  {renderAthleticsMovePanel(entry)}
                   {rosterTargetId === entry.id && rosterError && <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{rosterError}<button type="button" onClick={()=>{setRosterError("");setRosterTargetId(null);}} className="ml-3 font-bold underline">ปิดข้อความ</button></div>}
                       {detail?.entry.id === entry.id && <section id={`sports-saved-roster-response-${entry.id}`} className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2262,9 +2287,10 @@ export default function GroupSportsDashboard() {
                 <SchoolStatsStatus stats={schoolStats} />
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {schools.map((school) => (
-                    <div key={school.id} className="rounded-2xl border border-slate-200 p-4 transition hover:border-rose-200 hover:shadow-sm">
-                      <div className="flex items-start gap-3"><SchoolEmblem schoolName={school.name} /><div className="min-w-0"><h3 className="font-bold text-slate-900">{school.name}</h3><p className="mt-1 text-xs text-slate-500">{school.district || "ไม่ระบุอำเภอ"} · {school.province || "พะเยา"}</p><p className="mt-2 text-[11px] text-slate-400">รหัส {school.school_code || "ยังไม่กำหนด"}</p></div></div>
+                    <div key={school.id} className="relative rounded-2xl border-2 border-blue-400 bg-white p-4 shadow-sm transition hover:border-blue-600 hover:shadow-md">
+                      <div className="flex items-start gap-3 pr-[90px] sm:pr-[101px]"><SchoolEmblem schoolName={school.name} /><div className="min-w-0"><h3 className="break-words font-bold text-slate-900">{school.name}</h3><p className="mt-1 text-xs text-slate-500">{school.district || "ไม่ระบุอำเภอ"} · {school.province || "พะเยา"}</p><p className="mt-2 text-[11px] text-slate-400">รหัส {school.school_code || "ยังไม่กำหนด"}</p></div></div>
                       <SchoolStatsCard schoolId={school.id} stats={schoolStats} />
+                      <SchoolAwardInsights schoolId={school.id} schoolName={school.name} stats={schoolStats} awards={awardsBySchool.get(school.id) ?? []} />
                       {competition && <SchoolDirectorEditor schoolId={school.id} schoolName={school.name} currentName={school.director_name || ""} competitionId={competition.id} canEdit={rosterAdmin || roles.some(role => role.role === "school_manager" && role.school_id === school.id && (!role.competition_id || role.competition_id === competition.id))} onSaved={() => void loadData()} />}
                     </div>
                   ))}

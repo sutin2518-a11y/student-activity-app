@@ -2,11 +2,12 @@
 
 import {useEffect,useState} from 'react';
 import {supabase} from '@/lib/supabase';
+import type {SchoolRegisteredEvent} from '@/lib/group-sports/school-award-performance';
 
-type Counts={sport_count:number;entry_count:number;athlete_count:number;athlete_rows:number;staff_count:number;staff_rows:number};
+type Counts={sport_count:number;entry_count:number;athlete_count:number;athlete_rows:number;staff_count:number;staff_rows:number;registered_events:SchoolRegisteredEvent[]|null};
 type Result={competitionId:string;phase:'loading'|'ready'|'error';rows:Map<string,Counts>;updated:string|null};
-const zero:Counts={sport_count:0,entry_count:0,athlete_count:0,athlete_rows:0,staff_count:0,staff_rows:0};
-const fields=Object.keys(zero) as (keyof Counts)[];
+const zero:Counts={sport_count:0,entry_count:0,athlete_count:0,athlete_rows:0,staff_count:0,staff_rows:0,registered_events:null};
+const fields=['sport_count','entry_count','athlete_count','athlete_rows','staff_count','staff_rows'] as const;
 const format=new Intl.NumberFormat('th-TH');
 const timeFormat=new Intl.DateTimeFormat('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'});
 function parseRows(value:unknown){
@@ -15,7 +16,26 @@ function parseRows(value:unknown){
   for(const item of value){
     if(!item||typeof item.school_id!=='string'||rows.has(item.school_id)||fields.some(k=>!Number.isSafeInteger(item[k])||item[k]<0))throw new Error('Invalid statistics row');
     if(item.sport_count>10||item.athlete_count>item.athlete_rows||item.staff_count>item.staff_rows)throw new Error('Inconsistent statistics');
-    rows.set(item.school_id,item as Counts);
+    // An older database migration may not return the event list yet: keep KPI unavailable,
+    // never silently turn a missing list into 0 registrations.
+    const rawEvents = item.registered_events;
+    let registeredEvents:SchoolRegisteredEvent[]|null=null;
+    if(rawEvents!==undefined){
+      if(!Array.isArray(rawEvents))throw new Error('Invalid registered events');
+      const seen=new Set<string>();
+      registeredEvents=rawEvents.map((row:unknown)=>{
+        if(!row||typeof row!=='object')throw new Error('Invalid registered event');
+        const e=row as Record<string,unknown>;
+        if(typeof e.event_id!=='string'||!e.event_id||typeof e.sport_name!=='string'||!e.sport_name.trim()||
+           (e.event_code!=null&&typeof e.event_code!=='string')||
+           (e.level_rule!=null&&typeof e.level_rule!=='string')||
+           (e.gender_rule!=null&&typeof e.gender_rule!=='string')||seen.has(e.event_id))throw new Error('Invalid registered event details');
+        seen.add(e.event_id);
+        return {eventId:e.event_id,eventCode:(e.event_code as string|null)??null,sportName:e.sport_name,levelRule:(e.level_rule as string|null)??null,genderRule:(e.gender_rule as string|null)??null};
+      });
+      if(registeredEvents.length>item.entry_count)throw new Error('Registered events exceed approved entries');
+    }
+    rows.set(item.school_id,{...item,registered_events:registeredEvents} as Counts);
   }
   return rows;
 }

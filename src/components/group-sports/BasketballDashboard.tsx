@@ -1,4 +1,5 @@
 "use client";
+import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
 import { Fragment as InlineMatchFragment } from "react";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
@@ -90,7 +91,7 @@ export default function BasketballDashboard(){
  const isAdmin=roles.some(r=>r.role==="competition_admin"&&r.competition_id===competitionId||r.role==="super_admin"&&(!r.competition_id||r.competition_id===competitionId));
  const canScore=Boolean(selectedEvent && (isAdmin || assigned.includes(selectedEvent.id)));
  const eligibleSchools=schools.filter(s=>teams.some(t=>t.event_id===selectedEvent?.id&&t.school_name===s.name)&&(isAdmin||roles.some(r=>r.role==="school_manager"&&r.school_id===s.id&&(!r.competition_id||r.competition_id===competitionId))));
- const canRegister=Boolean(selectedEvent?.id&&selectedEvent.status==="registration"&&eligibleSchools.length&&!matches.some(m=>m.event_id===selectedEvent.id&&m.status==="completed"));
+ const canRegister=Boolean(selectedEvent?.id&&(selectedEntry ? selectedEvent.status==="registration" : ["scheduled","registration","closed"].includes(selectedEvent.status))&&eligibleSchools.length);
  const eventMatches=matches.filter(x=>x.event_id===selectedEvent?.id).sort((a,b)=>a.scheduled_date?.localeCompare(b.scheduled_date||"")||0||a.start_time?.localeCompare(b.start_time||"")||0||a.match_no-b.match_no);
  const eventTeams=teams.filter(x=>x.event_id===selectedEvent?.id);
  const groupCodes=[...new Set(eventTeams.map(t=>t.group_code))].sort();
@@ -327,7 +328,7 @@ export default function BasketballDashboard(){
     {tab==="registration"&&<section className={panel}>
       <div className="flex flex-wrap justify-between gap-2"><div><h2 className="text-lg font-black">ลงทะเบียนนักกีฬาบาสเกตบอล</h2><p className="mt-1 text-sm text-slate-500">โรงเรียนละ 1 ทีมต่อประเภท · ข้อมูลรับทันที ตรวจตัวและระเบียบที่สนาม</p></div><span className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-bold text-[#0755ce]">ใช้ร่วมกับระบบบัญชีโรงเรียนเดิม</span></div>
       {!email&&<p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">กรุณา <Link href="/group-sports/login" className="font-bold underline">เข้าสู่ระบบบัญชีโรงเรียน</Link> ก่อนลงทะเบียน</p>}
-      {selectedEvent?.status!=="registration"&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">ยังไม่เปิดรับสมัครรุ่นนี้ Admin ต้องเปิดรับสมัครก่อน</p>}
+      {selectedEvent?.status==="draft"&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">รายการนี้ยังไม่เปิดแสดงต่อโรงเรียน</p>}
       {canRegister&&<form onSubmit={e=>void register(e)} className="mt-4 space-y-4"><fieldset disabled={busy} className="min-w-0 space-y-4">
        <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">โรงเรียน<select disabled={Boolean(selectedEntry)} value={schoolId} onChange={e=>{setSchoolId(e.target.value);setSelectedEntry(null);setPlayers(Array.from({length:7},newPlayer));setCoaches([newCoach(),newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);}} className={control}>{eligibleSchools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label className="text-xs font-bold">ประเภทการแข่งขัน<input disabled readOnly value={config.title} className={`${control} bg-slate-50`}/></label></div>
        <div className="rounded-xl border border-slate-200 p-3"><div className="mb-3 flex flex-wrap justify-between gap-2"><h3 className="font-extrabold">ครูผู้ควบคุมทีม</h3><span className="text-xs text-slate-600">ผู้ฝึกสอน 1 คนก็ส่งใบสมัครได้</span></div>
@@ -357,6 +358,7 @@ export default function BasketballDashboard(){
       {selectedEntry&&!busy&&<div className="mt-5 rounded-xl border border-blue-200 p-4"><h3 className="font-black">ใบสมัคร: {selectedEntry.school_name}</h3><p className="mt-1 text-xs text-slate-600">ตรวจรูปที่บันทึกแล้ว หรือแนบ/เปลี่ยนรูปเพิ่มเติมโดยไม่ต้องลงทะเบียนใหม่</p><AthletePhotoManager entryId={selectedEntry.id} athletes={selectedEntry.players.map(p=>({full_name:p.full_name,student_code:p.student_code}))}/><FootballStaffPhotoManager entryId={selectedEntry.id} coaches={selectedEntry.coaches||[]}/>
        <Link href={`/group-sports/basketball/print?entry=${encodeURIComponent(selectedEntry.id)}`} target="_blank" className={`${primaryButton} mt-3 inline-flex`}>พิมพ์ใบรายชื่อ / แผงรูป / บันทึก PDF ↗</Link></div>}
       {!!email&&<div className="mt-5"><div className="flex justify-between gap-2"><h3 className="font-black">ใบสมัครที่บันทึกแล้ว ({savedEntries.length})</h3><button type="button" onClick={()=>void loadEntries()} className={ghostButton}>รีเฟรช</button></div><div className="mt-2 space-y-2">{savedEntries.map(x=><div key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm"><div><strong>{x.school_name}</strong><p className="text-xs text-slate-500">{x.athlete_count} คน · รับข้อมูลแล้ว ตรวจตัวจริงที่สนาม</p></div><div className="flex gap-2"><button disabled={busy} onClick={()=>void loadRoster(x.id)} className={ghostButton}>ดูรายชื่อ / แนบรูป / แก้ไข</button><Link target="_blank" href={`/group-sports/basketball/print?entry=${encodeURIComponent(x.id)}`} className={ghostButton}>พิมพ์ PDF</Link></div></div>)}</div>
+       {!isAdmin&&savedEntries.map(x=><SchoolLateRosterAppend key={`append:${x.id}`} entryId={x.id} onSaved={()=>{void loadEntries();}}/>)}
        {!savedEntries.length&&<p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-500">ยังไม่มีใบสมัครในรายการนี้</p>}
       </div>}
     </section>}
