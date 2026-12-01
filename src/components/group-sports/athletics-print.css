@@ -33,3 +33,17 @@
 @media print{
  .ath-school-event-header{writing-mode:vertical-rl;transform:rotate(180deg);height:33mm;min-height:33mm;white-space:normal;text-align:left!important}
 }
+
+/* v33.57.8 – field worksheet uses a landscape A4 page for three attempts. */
+.ath-field-heat-sheet{page:athleticsHeatField}
+.ath-field-heat-sheet .ath-field-result-table{font-size:8pt}
+.ath-field-heat-sheet .ath-field-result-table td{height:14mm}
+.ath-field-result-table th:nth-child(1){width:6%}
+.ath-field-result-table th:nth-child(2){width:8%}
+.ath-field-result-table th:nth-child(3){width:21%}
+.ath-field-result-table th:nth-child(4){width:17%}
+.ath-field-result-table th:nth-child(n+5):nth-child(-n+7){width:8%}
+.ath-field-result-table th:nth-child(8){width:8%}
+.ath-field-result-table th:nth-child(9){width:6%}
+.ath-field-result-table th:nth-child(10){width:10%}
+@page athleticsHeatField{size:A4 landscape;margin:10mm}

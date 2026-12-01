@@ -40,10 +40,11 @@ export async function sportsConfirm(message: string): Promise<boolean> {
     ensureStyles();
     const result = await Swal.fire({
       title, text,
-      ...(danger ? { icon: 'warning' as const, iconColor: '#b91c1c' } : {
-        imageUrl: '/images/group-sports/phulangka-dialog-symbol.webp',
-        imageWidth: 120, imageAlt: 'สัญลักษณ์ภูลังกาเกมส์ ครั้งที่ 30',
-      }),
+      // Always display the Phulangka Games identity. Severity is conveyed by
+      // the title and confirm-button color rather than a generic ! symbol.
+      imageUrl: '/images/group-sports/phulangka-dialog-symbol.webp',
+      imageWidth: 120,
+      imageAlt: 'สัญลักษณ์ภูลังกาเกมส์ ครั้งที่ 30',
       showCancelButton: true, confirmButtonText: 'ยืนยัน', cancelButtonText: 'ยกเลิก',
       reverseButtons: true, focusCancel: true, focusConfirm: false,
       allowOutsideClick: false, allowEscapeKey: true, returnFocus: true,

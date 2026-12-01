@@ -19,6 +19,9 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type Reac
 import { supabase } from "@/lib/supabase";
 import { boxingDivision } from "@/lib/group-sports/boxing-config";
 import { downloadRosterTemplate, readRosterExcel, supportsIndividualBatch, ATHLETE_NAME_PREFIXES, ROV_PLAY_POSITIONS, type ImportedAthlete } from "@/lib/group-sports/roster-excel";
+// v33.57.6-athletics-relay-shared-roster
+import AthleticsRelayRosterPicker from "@/components/group-sports/AthleticsRelayRosterPicker";
+import { isAthleticsRelayEvent, splitAthleteFullName, duplicateRelayMembers, type RelayCandidate } from "@/lib/group-sports/athletics-relay-roster";
 
 // Load heavyweight menus only when rendered, not on the public landing page.
 const menuLoading = () => <div role="status" className="rounded-xl border border-blue-100 bg-white p-5 text-sm text-slate-600">กำลังเปิดเมนู...</div>;
@@ -477,6 +480,7 @@ export default function GroupSportsDashboard() {
 
   const [coaches,setCoaches] = useState<Coach[]>([{name:"",phone:""}]);
   const [players,setPlayers] = useState<AthleteInput[]>([blankPlayer()]);
+  const [relaySourceIds,setRelaySourceIds] = useState<Array<string|null>>([]);
   const [exportingEntries,setExportingEntries] = useState(false);
   const [photoFiles,setPhotoFiles] = useState<Record<number,File>>({});
   const [rosterImportBusy,setRosterImportBusy] = useState(false);
@@ -493,6 +497,10 @@ export default function GroupSportsDashboard() {
   const [demoRosters,setDemoRosters] = useState<Record<string,AthleteInput[]>>({});
   const [schoolFilter,setSchoolFilter] = useState("");
   const [eventFilter,setEventFilter] = useState("");
+  const [athSearchSchool,setAthSearchSchool]=useState("");
+  const [athSearchEvent,setAthSearchEvent]=useState("");
+  const [athAppliedSearch,setAthAppliedSearch]=useState<{school:string;event:string}|null>(null);
+  const [athSearchPage,setAthSearchPage]=useState(1);
   const [registrationScope, setRegistrationScope] = useState<RegistrationSport | null>(null);
   const [registrationEmbed, setRegistrationEmbed] = useState(false);
   const [listSport, setListSport] = useState<RegistrationSport | "">("");
@@ -508,6 +516,7 @@ export default function GroupSportsDashboard() {
   const [rosterUserId,setRosterUserId]=useState("");
   const activeRegistrationSport = registrationSport(registrationScope);
   const chosenEvent = events.find(e => e.id === eventChoice);
+  const chosenIsAthleticsRelay = isAthleticsRelayEvent(chosenEvent);
   const showPhotoInput = allowsRegistrationPhotos(chosenEvent);
   useEffect(()=>{auditRevision.current++;setRosterAudit([]);},[players,eventChoice,registrationScope]);
   const rosterAdmin = isDemo || roles.some(r => (r.role==="super_admin" && (!r.competition_id || r.competition_id===competition?.id)) || (r.role==="competition_admin" && r.competition_id===competition?.id));
@@ -521,6 +530,18 @@ export default function GroupSportsDashboard() {
     : schools.filter((school) => roles.some((role) => role.role === "school_manager" && role.school_id === school.id && (!role.competition_id || role.competition_id===competition?.id))),[rosterAdmin,schools,roles,competition?.id]);
 
   const selectedSchoolId=editEntry?.school_id || formSchoolId || (entrySchools.length===1?entrySchools[0].id:"");
+  // Prefill ONLY a school the authenticated operator can manage. Never trust URL for permission.
+  useEffect(()=>{
+    if(!registrationEmbed||registrationScope!=='athletics'||formSchoolId||!entrySchools.length)return;
+    const requested=new URLSearchParams(window.location.search).get('relay_school');
+    if(requested&&entrySchools.some(s=>s.id===requested))setFormSchoolId(requested);
+  },[registrationEmbed,registrationScope,formSchoolId,entrySchools]);
+  // Only the embedded athletics registration list is on-demand. Other sports and result forms retain their existing loading behavior.
+  const lazyAthEntries=registrationEmbed && registrationScope==="athletics" && tab==="entries";
+  const normalizeSchoolSearch=(value:string)=>value.normalize("NFC").trim().toLowerCase().replace(/\s+/g,"");
+  const athSchoolQuery=athAppliedSearch ? normalizeSchoolSearch(athAppliedSearch.school) : "";
+  const athSchoolIds=athAppliedSearch ? entrySchools.filter(s=>!athSchoolQuery || normalizeSchoolSearch(s.name).includes(athSchoolQuery)).map(s=>s.id).sort().join(",") : "";
+  const athEventIds=athAppliedSearch ? events.filter(e=>eventRegistrationSport(e)==="athletics" && e.competition_id===competition?.id && (!athAppliedSearch.event || e.id===athAppliedSearch.event)).map(e=>e.id).sort().join(",") : "";
   const formSchoolName=entrySchools.find(s=>s.id===selectedSchoolId)?.name || "";
   const division=boxingDivision(chosenEvent?.event_code);
 
@@ -754,18 +775,18 @@ export default function GroupSportsDashboard() {
   // Only load identifiable registration data on the registration screen or
   // when a result official opens the individual-result form. Keep the old RLS,
   // paging and counting rules; do not change any write RPCs.
-  const needsEntryData = tab === "entries" || (tab === "standings" && formOpen && canRecordResults);
+  const needsEntryData = (tab === "entries" && (!lazyAthEntries || (canManageSchool && !!athAppliedSearch))) || (tab === "standings" && formOpen && canRecordResults);
   const canReadEntryData = Boolean(rosterUserId) && (isAdmin || roles.length > 0);
   const entryCompetitionId = competition?.id || "";
   const roleSignature=roles.map(r=>`${r.role}:${r.school_id||""}:${r.competition_id||""}`).sort().join("|");
   const requestedEntryKey = needsEntryData && canReadEntryData && entryCompetitionId && !isDemo
-    ? `${rosterUserId}:${entryCompetitionId}:${isAdmin}:${roleSignature}:${tab}:${entryReload}` : "";
+    ? `${rosterUserId}:${entryCompetitionId}:${isAdmin}:${roleSignature}:${tab}:${entryReload}:${lazyAthEntries ? `${athSchoolIds}:${athEventIds}` : "all"}` : "";
   const entryWaiting=Boolean(requestedEntryKey && entryLoadKey!==requestedEntryKey);
   useEffect(()=>{
     setEntryLoadError("");
     if (!requestedEntryKey || loading) {
       setEntryLoadKey("");
-      if (!isDemo && !canReadEntryData) setEntries([]);
+      if (!isDemo && (!canReadEntryData || lazyAthEntries)) setEntries([]);
       return;
     }
     let cancelled=false;
@@ -773,8 +794,14 @@ export default function GroupSportsDashboard() {
     void (async()=>{
       try {
         const entryRows:Entry[]=[];
+        // No match in the authorized schools/events means no database request, never an unfiltered fallback.
+        if(lazyAthEntries && (!athSchoolIds || !athEventIds)){
+          setEntries([]);setEntryLoadKey(requestedEntryKey);return;
+        }
         for(let offset=0;;offset+=500){
-          const q=await supabase.from("sports_entries").select("*").eq("competition_id",entryCompetitionId).order("id").range(offset,offset+499).abortSignal(controller.signal);
+          let query=supabase.from("sports_entries").select("*").eq("competition_id",entryCompetitionId);
+          if(lazyAthEntries) query=query.in("school_id",athSchoolIds.split(",")).in("event_id",athEventIds.split(","));
+          const q=await query.order("id").range(offset,offset+499).abortSignal(controller.signal);
           if(cancelled)return;
           if(q.error)throw new Error("อ่านใบสมัครไม่ครบ: "+q.error.message);
           const rows=(q.data||[]) as Entry[];entryRows.push(...rows);if(rows.length<500)break;
@@ -799,7 +826,7 @@ export default function GroupSportsDashboard() {
       }
     })();
     return()=>{cancelled=true;controller.abort();};
-  },[requestedEntryKey,entryCompetitionId,loading,isDemo,canReadEntryData]);
+  },[requestedEntryKey,entryCompetitionId,loading,isDemo,canReadEntryData,lazyAthEntries,athSchoolIds,athEventIds]);
   const entryLoadPanel = <section className="rounded-xl border border-blue-200 bg-white p-5 text-sm" role="status">{entryLoadError ? <><p className="text-red-800">{entryLoadError}</p><button type="button" className="mt-2 rounded-lg bg-blue-700 px-3 py-2 font-bold text-white" onClick={()=>{setEntryLoadError("");setEntryReload(v=>v+1);}}>ลองโหลดอีกครั้ง</button></> : "กำลังโหลดใบสมัครและจำนวนรายชื่อนักกีฬา..."}</section>;
   const refreshEntryButton = !isDemo && canReadEntryData && <button type="button" disabled={busy||formOpen||entryWaiting||Boolean(detail)} onClick={()=>{setEntryLoadError("");setEntryReload(v=>v+1);}} className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-800 disabled:opacity-50">โหลดใบสมัครล่าสุด</button>;
 
@@ -879,7 +906,18 @@ export default function GroupSportsDashboard() {
   const scopedSchoolEntries = useMemo(()=>registrationScope ? schoolEntries.filter(entry => registrationEventIds.has(entry.event_id)) : schoolEntries,[registrationScope,schoolEntries,registrationEventIds]);
   const listEvents = useMemo(()=>listSport && !registrationScope ? registrationEvents.filter(e=>eventRegistrationSport(e)===listSport) : registrationEvents,[listSport,registrationScope,registrationEvents]);
   const listEventIds = useMemo(()=>new Set(listEvents.map(e=>e.id)),[listEvents]);
-  const registrationRows = useMemo(()=>scopedSchoolEntries.filter(e=>listEventIds.has(e.event_id)&&(!schoolFilter||e.school_id===schoolFilter)&&(!eventFilter||e.event_id===eventFilter)),[scopedSchoolEntries,listEventIds,schoolFilter,eventFilter]);
+  const registrationRows = useMemo(()=>{
+    if(lazyAthEntries){
+      if(!athAppliedSearch || entryWaiting || entryLoadError || (!isDemo && !requestedEntryKey)) return [];
+      const schoolIds=new Set(athSchoolIds.split(","));const eventIds=new Set(athEventIds.split(","));
+      return scopedSchoolEntries.filter(e=>schoolIds.has(e.school_id)&&eventIds.has(e.event_id));
+    }
+    return scopedSchoolEntries.filter(e=>listEventIds.has(e.event_id)&&(!schoolFilter||e.school_id===schoolFilter)&&(!eventFilter||e.event_id===eventFilter));
+  },[lazyAthEntries,athAppliedSearch,entryWaiting,entryLoadError,isDemo,requestedEntryKey,athSchoolIds,athEventIds,scopedSchoolEntries,listEventIds,schoolFilter,eventFilter]);
+  const athPageSize=15;
+  const athPageCount=Math.max(1,Math.ceil(registrationRows.length/athPageSize));
+  const athCurrentPage=Math.min(athSearchPage,athPageCount);
+  const visibleAthRows=lazyAthEntries ? registrationRows.slice((athCurrentPage-1)*athPageSize,athCurrentPage*athPageSize) : registrationRows;
   const receivedEntries = useMemo(()=>scopedSchoolEntries.filter((entry) => ["submitted", "approved", "rejected"].includes(entry.status)).length,[scopedSchoolEntries]);
 
   useEffect(() => {
@@ -904,7 +942,7 @@ export default function GroupSportsDashboard() {
       mutationObserver?.disconnect();
       window.removeEventListener("resize", sendHeight);
     };
-  }, [registrationEmbed, loading, formOpen, registrationRows.length, detail, rosterError, notice, error]);
+  }, [registrationEmbed, loading, formOpen, registrationRows.length, athCurrentPage, detail, rosterError, notice, error]);
 
   const schoolById = useMemo(() => new Map(schools.map((school) => [school.id, school])), [schools]);
   const eventById = useMemo(() => new Map(events.map((event) => [event.id, event])), [events]);
@@ -1127,6 +1165,12 @@ export default function GroupSportsDashboard() {
     const missingName = players.findIndex(player => !player.full_name.trim());
     if (missingName !== -1) return showRegistrationError(`นักกีฬาคนที่ ${missingName + 1}: กรุณากรอกชื่อ–สกุล`);
     if (athletes.some(a=>!a.full_name)) return showRegistrationError("กรุณากรอกชื่อผู้เล่นทุกแถว");
+    if(chosenIsAthleticsRelay&&!editEntry){
+      if(athletes.length!==4)return showRegistrationError("ทีมวิ่งผลัดต้องมีนักกีฬา 4 คน");
+      if(duplicateRelayMembers(players))return showRegistrationError("มีนักกีฬาหรือรหัสนักเรียนซ้ำในทีมผลัด กรุณาเลือกสมาชิกไม่ซ้ำกัน");
+      const chosenIds=relaySourceIds.filter((x):x is string=>!!x);
+      if(new Set(chosenIds).size!==chosenIds.length)return showRegistrationError("เลือกสมาชิกจากทะเบียนซ้ำกันในทีมเดียว");
+    }
     if (isRov(sportEvent) && (athletes.length<5 || athletes.length>7)) return showRegistrationError("RoV ต้องมีผู้เล่นหลัก 5 คน และสามารถเพิ่มตัวสำรองได้อีกไม่เกิน 2 คน (ไม่บังคับ)");
     if (isRov(sportEvent)) {
       const missingIgn = athletes.findIndex(a => !(a.ign || "").trim());
@@ -1183,6 +1227,16 @@ export default function GroupSportsDashboard() {
         const records = result.data as {id:string;entry_name:string}[];
         if (!Array.isArray(records) || records.length !== athletes.length) throw new Error("ผลการนำเข้าจากฐานข้อมูลไม่ครบ กรุณาตรวจสอบใบสมัคร");
         batchSaved = records.map(row=>({...payload,id:row.id,entry_name:row.entry_name,assistant_coach:assistant,coaches:normalizedCoaches,athlete_count:1} as Entry));
+      } else if (chosenIsAthleticsRelay && !editEntry) {
+        // SQL 079: resolve selected source athletes again server-side.
+        // Team registration and shared IDs are saved in one database transaction.
+        const result = await supabase.rpc("sports_ath_register_relay_shared_v1", {
+          p_event: eventId, p_school: schoolId, p_coaches: normalizedCoaches,
+          p_players: athletes.map((a,i)=>({...a,source_athlete_id:relaySourceIds[i]||null})),
+        });
+        if (result.error) throw new Error(result.error.message);
+        id = result.data as string;
+        if (!id) throw new Error("ฐานข้อมูลไม่ส่งรหัสใบสมัครกลับมา กรุณาตรวจสอบก่อนบันทึกซ้ำ");
       } else {
         const result = await supabase.rpc(editEntry && !rosterAdmin ? "sports_school_edit_roster_v1" : "sports_register_roster",{p_entry:id||null,p_event:eventId,p_school:schoolId,p_name:entryName,p_coach:payload.coach_name,p_assistant:assistant||null,p_players:athletes,p_coaches:normalizedCoaches});
         if (result.error) throw new Error(result.error.message);
@@ -1211,14 +1265,16 @@ export default function GroupSportsDashboard() {
         }
       }
       setPhotoFiles({});
+      setRelaySourceIds([]);
       setEditEntry(null); setFormSchoolId(""); setDetail(null); setRosterFileError(""); setRosterImportPreview(null);
       if (failedPhotos.length) setError(`บันทึกใบสมัครสำเร็จ แต่ยังแนบรูปบางคนไม่ได้ (${failedPhotos.join("; ")}) กรุณาเปิด “ดูรายชื่อ” เพื่อแนบรูปอีกครั้ง`);
       setNotice(individualBatch ? `${isDemo ? "นำเข้าในโหมดสาธิต" : "รับข้อมูลลงทะเบียน"}กีฬาเดี่ยว ${batchSaved.length} คน (แยกใบสมัครรายคน) เรียบร้อยแล้ว · ตรวจตัวจริงที่สนามแข่งขัน` : isDemo ? "บันทึกการลงทะเบียนในโหมดสาธิตแล้ว" : "รับข้อมูลลงทะเบียนแล้ว · ตรวจตัวนักกีฬาและหลักฐานที่สนามแข่งขันในวันแข่งขันจริง");
       setFormOpen(false);
+      if(lazyAthEntries && athAppliedSearch && !isDemo)setEntryReload(v=>v+1);
     } catch (err) {
       const reason = err instanceof Error ? err.message : "ลงทะเบียนไม่สำเร็จ";
       const help = /PGRST202|Could not find the function|schema cache/i.test(reason)
-        ? "ตรวจสอบว่าได้ติดตั้ง SQL Migration 0015 และรีโหลด Schema Cache ของ Supabase แล้ว"
+        ? chosenIsAthleticsRelay ? "ฟังก์ชันทีมผลัดยังไม่พร้อม กรุณาติดตั้ง SQL 079 ก่อน" : "ตรวจสอบว่าได้ติดตั้ง SQL Migration 0015 และรีโหลด Schema Cache ของ Supabase แล้ว"
         : /permission denied|ไม่มีสิทธิ์|not authorized|JWT/i.test(reason)
         ? "ตรวจสอบสิทธิ์บัญชีโรงเรียนและเข้าสู่ระบบอีกครั้ง"
         : /duplicate key|23505/i.test(reason)
@@ -1242,11 +1298,23 @@ export default function GroupSportsDashboard() {
     if (duplicateNames(input.map(p=>p.full_name)).length) warnings.push("มีชื่อซ้ำในฟอร์ม โปรดตรวจสอบว่าเป็นคนเดียวกันหรือไม่");
     const codes=input.map(p=>p.student_code?.trim()).filter(Boolean);
     if (new Set(codes).size!==codes.length) warnings.push("มีรหัสนักเรียนซ้ำในฟอร์ม");
-    const candidates=schoolEntries.filter(e=>e.school_id===schoolId && e.id!==editEntry?.id && !["withdrawn","cancelled"].includes(e.status));
-    const byId=new Map(candidates.map(e=>[e.id,e]));
+    let candidates=schoolEntries.filter(e=>e.school_id===schoolId && e.id!==editEntry?.id && !["withdrawn","cancelled"].includes(e.status));
     const revision=++auditRevision.current;
     setAuditBusy(true);setRosterAudit([]);
     try {
+      // A filtered/hidden list is not a complete roster for the duplicate/time audit.
+      // Fetch all visible entries of ONLY the authorized school on explicit audit, across sports.
+      if(lazyAthEntries && !isDemo){
+        if(!competition?.id)throw new Error("ไม่พบข้อมูลการแข่งขัน");
+        const rows:Entry[]=[];
+        for(let offset=0;;offset+=500){
+          const q=await supabase.from("sports_entries").select("id,event_id,school_id,status").eq("competition_id",competition.id).eq("school_id",schoolId).order("id").range(offset,offset+499);
+          if(q.error)throw new Error(q.error.message);
+          const page=(q.data||[]) as Entry[];rows.push(...page);if(page.length<500)break;
+        }
+        candidates=rows.filter(e=>e.id!==editEntry?.id && !["withdrawn","cancelled"].includes(e.status));
+      }
+      const byId=new Map(candidates.map(e=>[e.id,e]));
       const known:{entry_id:string;full_name:string;student_code?:string|null}[]=[];
       if (isDemo) {
         for(const e of candidates) for(const a of demoRosters[e.id]||[]) known.push({...a,entry_id:e.id});
@@ -1355,6 +1423,7 @@ export default function GroupSportsDashboard() {
       setEntries(rows=>rows.map(row=>row.id===entry.id?{...row,event_id:moved.event_id,updated_at:moved.updated_at}:row));
       setDetail(old=>old?.entry.id===entry.id?{...old,entry:{...old.entry,event_id:moved.event_id,updated_at:moved.updated_at}}:old);
       setEventFilter("");setAthMove(null);setNotice(`เปลี่ยนรายการกรีฑาเป็น ${destination.sport_name} สำเร็จ · คงใบสมัครและรูปเดิม`);
+      if(lazyAthEntries){setDetail(null);setEntryReload(v=>v+1);}
       await loadData(true);
       window.requestAnimationFrame(()=>document.getElementById(`sports-saved-entry-${entry.id}`)?.scrollIntoView({block:"start",behavior:"smooth"}));
     } catch(err) {
@@ -1430,6 +1499,7 @@ export default function GroupSportsDashboard() {
       }
       if (edit) {
         setCoaches(staff.length ? staff : [{name:"",phone:""}]);
+        setRelaySourceIds([]);
         setEditEntry(entry);
         setEventChoice(entry.event_id);
         setPlayers(list.map(editPlayerName));
@@ -1638,14 +1708,15 @@ export default function GroupSportsDashboard() {
             if (id !== eventChoice && !editEntry) {
               setPlayers(isRov(events.find(item=>item.id===id))
                 ? Array.from({length:5},(_,i)=>({...blankPlayer(),team_role:i===0?"หัวหน้าทีม":"ตัวจริง"}))
-                : [blankPlayer()]);
+                : isAthleticsRelayEvent(events.find(item=>item.id===id)) ? Array.from({length:4},()=>blankPlayer()) : [blankPlayer()]);
+              setRelaySourceIds([]);
               setCoaches([{name:"",phone:""}]);
               setPhotoFiles({});
             }
             setEventChoice(id);
           }}><option value="" disabled>เลือกรายการแข่งขัน</option>{registrationEvents.filter(item => (!editEntry || item.id===editEntry.event_id) && !isFootball(item) && !isFutsal(item) && !isBasketball(item) && !isVolleyball(item) && !isTakraw(item) && !isTableTennis(item)).map(item => <option key={item.id} value={item.id}>{item.sport_name}{!acceptsNewEntries(item) ? ` · ${statusLabel(item.status)}` : ""}</option>)}</select></label>
           {!registrationEvents.length && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{activeRegistrationSport ? `ยังไม่พบรายการ${activeRegistrationSport.name}ในฐานข้อมูล` : "ยังไม่พบรายการแข่งขันของภูลังกาเกมส์ 2569 ในฐานข้อมูล กรุณาตรวจสอบการนำเข้ารายการแข่งขันและรหัสการแข่งขัน (slug)"}</p>}
-          <label><span className={labelClass}>โรงเรียน *</span><select name="school_id" required className={inputClass} disabled={rosterImportBusy} onChange={e=>{setFormSchoolId(e.target.value);auditRevision.current++;setRosterAudit([]);if(division)setRosterImportPreview(null);}} value={selectedSchoolId}><option value="" disabled>เลือกโรงเรียน</option>{entrySchools.filter(s=>!editEntry||s.id===editEntry.school_id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label><span className={labelClass}>โรงเรียน *</span><select name="school_id" required className={inputClass} disabled={rosterImportBusy} onChange={e=>{setFormSchoolId(e.target.value);setRelaySourceIds([]);setPlayers(current=>chosenIsAthleticsRelay?Array.from({length:4},()=>blankPlayer()):current);auditRevision.current++;setRosterAudit([]);if(division)setRosterImportPreview(null);}} value={selectedSchoolId}><option value="" disabled>เลือกโรงเรียน</option>{entrySchools.filter(s=>!editEntry||s.id===editEntry.school_id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           {chosenEvent && !editEntry && !acceptsNewEntries(chosenEvent) && <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 md:col-span-2">
             รายการนี้ยังไม่เปิดแสดงต่อโรงเรียน {rosterAdmin && <button type="button" onClick={() => { setScheduleView("events"); setTab("schedule"); setFormOpen(false); }} className="font-bold underline">ไปที่จัดการแข่งขัน → รายการแข่งขัน เพื่อเปลี่ยนสถานะเป็น “เปิดรับสมัคร”</button>}
           </div>}
@@ -1663,7 +1734,7 @@ export default function GroupSportsDashboard() {
           </div>
         </div>
         <div className="my-4 flex items-center justify-between"><strong>รายชื่อนักกีฬา · {players.filter(p=>p.full_name.trim()).length} คน {isRov(chosenEvent)?"(ตัวจริง 5 คน · ตัวสำรองเพิ่มได้ 0–2 คน ไม่บังคับ)":chosenEvent && supportsIndividualBatch(chosenEvent)?"(แยกใบสมัครคนละ 1 คน สูงสุด 100 คน/ครั้ง)":chosenEvent?.max_athletes_per_entry?`/ ${chosenEvent.max_athletes_per_entry} คน`:""}</strong>
-        <button type="button" className="rounded-lg bg-rose-50 p-2 font-bold text-red-800" disabled={isRov(chosenEvent)?players.length>=7:chosenEvent&&supportsIndividualBatch(chosenEvent)?players.length>=100:!!chosenEvent?.max_athletes_per_entry&&players.length>=chosenEvent.max_athletes_per_entry} onClick={()=>setPlayers(rows=>[...rows,{...blankPlayer(),team_role:isRov(chosenEvent)?"ตัวสำรอง":undefined}])}>＋ เพิ่มนักกีฬา</button></div>
+        <button type="button" className="rounded-lg bg-rose-50 p-2 font-bold text-red-800" disabled={chosenIsAthleticsRelay?players.length>=4:isRov(chosenEvent)?players.length>=7:chosenEvent&&supportsIndividualBatch(chosenEvent)?players.length>=100:!!chosenEvent?.max_athletes_per_entry&&players.length>=chosenEvent.max_athletes_per_entry} onClick={()=>{setPlayers(rows=>[...rows,{...blankPlayer(),team_role:isRov(chosenEvent)?"ตัวสำรอง":undefined}]);setRelaySourceIds(ids=>[...ids,null]);}}>＋ เพิ่มนักกีฬา</button></div>
         <div className="mb-4 rounded-2xl border border-rose-200 bg-gradient-to-br from-rose-50 via-white to-emerald-50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1705,6 +1776,7 @@ export default function GroupSportsDashboard() {
                 <button type="button" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600" onClick={()=>setRosterImportPreview(null)}>ยกเลิก</button>
                 <button type="button" disabled={busy} className="rounded-lg bg-red-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50" onClick={()=>{
                   setPlayers(rosterImportPreview.athletes);
+                  setRelaySourceIds([]);
                   setPhotoFiles({});
                   setRosterFileError(""); setRosterImportPreview(null);
                   setNotice("นำเข้ารายชื่อนักกีฬาในแบบฟอร์มแล้ว กรุณาตรวจสอบอีกครั้งและกดส่งข้อมูลลงทะเบียนเพื่อบันทึก");
@@ -1719,13 +1791,25 @@ export default function GroupSportsDashboard() {
           </div>}
           {chosenEvent && <p className="mt-3 text-xs text-amber-800">หมายเหตุ: โรงเรียนต้องตรวจสอบคุณสมบัตินักกีฬาให้ตรงตามประเภท {chosenEvent.gender_rule} / รุ่น {chosenEvent.level_rule} ก่อนส่งข้อมูล</p>}
         </div>
+        {chosenIsAthleticsRelay&&!editEntry&&!isDemo&&<AthleticsRelayRosterPicker
+          schoolId={selectedSchoolId} eventId={eventChoice}
+          memberNames={players.map(p=>(p.prefix||'')+p.full_name)}
+          selectedIds={relaySourceIds} disabled={busy||rosterImportBusy}
+          onChoose={(index,athlete:RelayCandidate|null)=>{
+            setRelaySourceIds(ids=>Array.from({length:Math.max(players.length,4)},(_,j)=>j===index?(athlete?.athlete_id||null):(ids[j]||null)));
+            setPlayers(rows=>rows.map((p,j)=>j===index?(athlete
+              ? {...p,...splitAthleteFullName(athlete.full_name),student_code:athlete.student_code||''}
+              : blankPlayer()):p));
+            setRosterAudit([]);setRegistrationError('');
+          }}
+        />}
         {players.map((player,i)=><div key={i} className="mb-2 rounded-xl bg-slate-50 p-3">
           <div className="grid items-end gap-3 sm:grid-cols-[auto_minmax(120px,1fr)_minmax(0,3fr)]">
             <strong className="pb-2">คนที่ {i+1}</strong>
-            <label className="text-xs">รหัสนักเรียน<input className={inputClass} value={player.student_code||""} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,student_code:e.target.value}:p))}/></label>
+            <label className="text-xs">รหัสนักเรียน<input className={inputClass} value={player.student_code||""} disabled={chosenIsAthleticsRelay&&!!relaySourceIds[i]} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,student_code:e.target.value}:p))}/></label>
             <div className="grid grid-cols-[minmax(120px,1fr)_minmax(0,2fr)] items-end gap-2">
-              <label className="text-xs">คำนำหน้าชื่อ *<select required className={inputClass} value={player.prefix||""} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,prefix:e.target.value}:p))}><option value="">เลือกคำนำหน้า</option>{namePrefixes.map(title=><option key={title}>{title}</option>)}</select></label>
-              <label className="text-xs">ชื่อ–สกุล *<input className={inputClass} required value={player.full_name||""} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,full_name:e.target.value}:p))}/></label>
+              <label className="text-xs">คำนำหน้าชื่อ *<select required className={inputClass} value={player.prefix||""} disabled={chosenIsAthleticsRelay&&!!relaySourceIds[i]} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,prefix:e.target.value}:p))}><option value="">เลือกคำนำหน้า</option>{namePrefixes.map(title=><option key={title}>{title}</option>)}</select></label>
+              <label className="text-xs">ชื่อ–สกุล *<input className={inputClass} required value={player.full_name||""} disabled={chosenIsAthleticsRelay&&!!relaySourceIds[i]} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,full_name:e.target.value}:p))}/></label>
             </div>
           </div>
           {division && <dl className="mt-3 grid gap-3 rounded-xl bg-white p-3 text-sm sm:grid-cols-3">
@@ -1756,6 +1840,7 @@ export default function GroupSportsDashboard() {
           </div>}
           <button type="button" disabled={players.length===1} className="mt-2 rounded-lg px-2 py-1 text-sm font-bold text-red-700 hover:bg-red-50" onClick={()=>{
             setPlayers(rows=>rows.filter((_,j)=>j!==i));
+            setRelaySourceIds(ids=>ids.filter((_,j)=>j!==i));
             setPhotoFiles(previous=>Object.fromEntries(Object.entries(previous).filter(([key])=>Number(key)!==i).map(([key,file])=>[Number(key)>i?Number(key)-1:Number(key),file])));
           }}>ลบ</button>
         </div>)}
@@ -1842,6 +1927,7 @@ export default function GroupSportsDashboard() {
     } finally { setExportingEntries(false); }
   }
   const openNewRegistration = () => {
+    setRelaySourceIds([]);
     setEditEntry(null); setFormSchoolId("");
     setDetail(null);
     setRosterError("");
@@ -1901,6 +1987,14 @@ export default function GroupSportsDashboard() {
   if (registrationScope === "volleyball" && tab === "entries") {
     return <main className="p-6"><Link href="/group-sports/volleyball?tab=registration" target={registrationEmbed?"_top":undefined} className="font-bold text-blue-800 underline">เปิดแบบฟอร์มวอลเลย์บอลเฉพาะกีฬา →</Link></main>;
   }
+  function clearAthSearchResults(){
+    setAthAppliedSearch(null);setAthSearchPage(1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);
+  }
+  function runAthSearch(){
+    if(busy || !canManageSchool || (!athSearchEvent && !athSearchSchool.trim()))return;
+    setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);
+    setAthSearchPage(1);setAthAppliedSearch({school:athSearchSchool.trim(),event:athSearchEvent});setEntryLoadError("");setEntryReload(v=>v+1);
+  }
   if (registrationEmbed) {
     return (
       <main className="min-h-screen bg-[#eaf5ed] p-3 text-[#07123d] sm:p-4">
@@ -1913,13 +2007,13 @@ export default function GroupSportsDashboard() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {activeRegistrationSport && <Link href={`/group-sports/${activeRegistrationSport.key}`} className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-900 hover:bg-blue-50">กลับหน้าจัดการกีฬา</Link>}
-              <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">{entryWaiting||loading?"กำลังโหลดใบสมัคร…":`รับข้อมูลแล้ว ${receivedEntries} ใบสมัคร`}</span>
+              <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">{lazyAthEntries?(loading?"กำลังโหลดข้อมูลการแข่งขัน…":"ค้นหาใบสมัครเมื่อต้องการ"):entryWaiting||loading?"กำลังโหลดใบสมัคร…":`รับข้อมูลแล้ว ${receivedEntries} ใบสมัคร`}</span>
             </div>
           </header>
 
           {loading ? (
             <section className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">กำลังโหลดข้อมูลการแข่งขันและสิทธิ์โรงเรียน...</section>
-          ) : entryWaiting ? entryLoadPanel : !canManageSchool ? (
+          ) : entryWaiting && !lazyAthEntries ? entryLoadPanel : !canManageSchool ? (
             <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
               <h2 className="text-lg font-black text-[#07123d]">เข้าสู่ระบบโรงเรียนก่อนลงทะเบียน</h2>
               <p className="mt-2 text-sm leading-6 text-amber-900">หากต้องการลงทะเบียนนักกีฬา กรุณาเข้าสู่ระบบด้วยบัญชีโรงเรียนที่ได้รับสิทธิ์ในการแข่งขันนี้</p>
@@ -1938,10 +2032,19 @@ export default function GroupSportsDashboard() {
                     <h2 className="text-lg font-black">ใบสมัครที่ส่งแล้ว · {activeRegistrationSport?.name || "ทุกประเภทกีฬา"}</h2>
                     <p className="mt-1 text-xs text-slate-500">แสดงเฉพาะใบสมัครที่บัญชีโรงเรียนนี้มีสิทธิ์เข้าถึง</p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">{refreshEntryButton}<span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800">{registrationRows.length} ใบสมัคร</span></div>
+                  <div className="flex flex-wrap items-center gap-2">{!lazyAthEntries&&refreshEntryButton}{(!lazyAthEntries || (athAppliedSearch&&!entryWaiting&&!entryLoadError))&&<span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800">{lazyAthEntries?"พบ ":""}{registrationRows.length} ใบสมัคร</span>}</div>
                 </div>
+                {lazyAthEntries&&<div className="mb-3 space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+                  <p className="text-xs text-slate-600">ระบบจะไม่โหลดใบสมัครทั้งหมดอัตโนมัติ เลือกรายการแข่งขัน หรือพิมพ์ชื่อโรงเรียนอย่างน้อยหนึ่งช่อง แล้วกดค้นหา</p>
+                  <form className="grid gap-2 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();runAthSearch();}}>
+                    <label className="text-xs font-bold text-blue-900">รายการแข่งขัน<select aria-label="ค้นหาใบสมัครตามรายการแข่งขัน" disabled={busy} className="mt-1 block min-h-10 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm text-slate-900" value={athSearchEvent} onChange={e=>{setAthSearchEvent(e.target.value);clearAthSearchResults();}}><option value="">ทุกรายการกรีฑา</option>{registrationEvents.filter(e=>e.competition_id===competition?.id).map(e=><option key={e.id} value={e.id}>{e.sport_name}</option>)}</select></label>
+                    <label className="text-xs font-bold text-blue-900">ชื่อโรงเรียน<input aria-label="ค้นหาใบสมัครตามชื่อโรงเรียน" disabled={busy} className="mt-1 block min-h-10 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm text-slate-900" type="search" placeholder="พิมพ์บางส่วน เช่น ฝายกวาง" value={athSearchSchool} onChange={e=>{setAthSearchSchool(e.target.value);clearAthSearchResults();}}/></label>
+                    <div className="flex flex-wrap gap-2 sm:col-span-2"><button type="submit" disabled={busy||(entryWaiting&&!entryLoadError)||(!athSearchEvent&&!athSearchSchool.trim())} className="rounded-lg bg-[#0755ce] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{entryWaiting&&!entryLoadError?"กำลังค้นหา…":"ค้นหาใบสมัคร"}</button><button type="button" disabled={busy} onClick={()=>{setAthSearchSchool("");setAthSearchEvent("");clearAthSearchResults();}} className="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-900 disabled:opacity-50">ล้างตัวกรอง / ซ่อนรายการ</button></div>
+                  </form>
+                </div>}
+                {lazyAthEntries&&athAppliedSearch&&entryWaiting&&entryLoadPanel}
                 <div className="divide-y divide-slate-100">
-                  {registrationRows.map(entry => (
+                  {visibleAthRows.map(entry => (
                     <article key={entry.id} id={`sports-saved-entry-${entry.id}`} className={`scroll-mt-24 py-3 ${detail?.entry.id === entry.id || (rosterTargetId === entry.id && rosterError) ? "rounded-xl bg-blue-50/60 px-3 ring-1 ring-blue-300" : ""}`}>
                       <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="min-w-0">
@@ -1970,8 +2073,12 @@ export default function GroupSportsDashboard() {
                       </section>}
                     </article>
                   ))}
-                  {!registrationRows.length && <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-600">ยังไม่มีใบสมัครของกีฬาประเภทนี้</p>}
+                  {!registrationRows.length && (!lazyAthEntries ? <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-600">ยังไม่มีใบสมัครของกีฬาประเภทนี้</p> : !athAppliedSearch ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">ยังไม่ได้ค้นหา · ใบสมัครเดิมยังอยู่ครบ</p> : !entryWaiting&&!entryLoadError ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">ไม่พบใบสมัครตามเงื่อนไขที่ค้นหา</p> : null)}
                 </div>
+                {lazyAthEntries&&athAppliedSearch&&athPageCount>1&&<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 pt-3 text-sm">
+                  <span>หน้า {athCurrentPage} / {athPageCount} · แสดง {(athCurrentPage-1)*athPageSize+1}–{Math.min(athCurrentPage*athPageSize,registrationRows.length)} จาก {registrationRows.length} ใบสมัคร</span>
+                  <div className="flex gap-2"><button type="button" disabled={busy||athCurrentPage<=1} onClick={()=>{setAthSearchPage(athCurrentPage-1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);}} className="rounded-lg border border-blue-200 px-3 py-2 font-bold text-blue-900 disabled:opacity-40">ก่อนหน้า</button><button type="button" disabled={busy||athCurrentPage>=athPageCount} onClick={()=>{setAthSearchPage(athCurrentPage+1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);}} className="rounded-lg border border-blue-200 px-3 py-2 font-bold text-blue-900 disabled:opacity-40">ถัดไป</button></div>
+                </div>}
               </section>
             </>
           )}

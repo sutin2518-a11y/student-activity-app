@@ -1,0 +1,11 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');const path=require('node:path');
+const root=path.join(__dirname,'..');
+const dashboard=fs.readFileSync(path.join(root,'src/components/group-sports/AthleticsDashboard.tsx'),'utf8');
+const lane=fs.readFileSync(path.join(root,'src/components/group-sports/AthleticsLaneImport.tsx'),'utf8');
+const sql=fs.readFileSync(path.join(root,'supabase/migrations/202612010082_sports_ath_track_lane_excel_import.sql'),'utf8');
+for(const word of ['AthleticsLaneImport','registrationCounts','registrationGaps','sports_ath_save_field_attempts_v1','session.no===\'109\'','session.kind!==\'field\''])assert(dashboard.includes(word),word);
+for(const word of ['XLSX.writeFile','xlsx','session_id','person_id','school_name','athlete_name','sports_ath_import_lanes_v1','sportsConfirm','onImported','new Set'])assert(lane.includes(word),word);
+for(const word of ['sports_ath_access(rr.event_id,\'call\')','FOR UPDATE','p.attendance<>\'pending\'','p.received_at IS NOT NULL','p.roster IS DISTINCT FROM public.sports_ath_roster','ON FUNCTION public.sports_ath_import_lanes_v1','GRANT EXECUTE','rr.kind NOT IN (\'track\',\'relay\')'])assert(sql.includes(word),word);
+console.log('PASS: v33.57.8.1 import authorization, data safety and field-result wiring checks');

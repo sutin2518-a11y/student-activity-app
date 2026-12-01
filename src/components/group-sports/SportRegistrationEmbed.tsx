@@ -33,7 +33,7 @@ export default function SportRegistrationEmbed({ sport, title, onOpenAthleticsSh
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  const src = `/group-sports?section=registration&sport=${encodeURIComponent(sport)}&embed=1`;
+  const src = `/group-sports?section=registration&sport=${encodeURIComponent(sport)}&embed=1${sport === "athletics" && savedReceipt?.schoolId ? `&relay_school=${encodeURIComponent(savedReceipt.schoolId)}` : ""}`;
 
   return (
     <section className="overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-sm">
