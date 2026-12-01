@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import type { RegistrationSport } from "@/lib/group-sports/registration-hub";
 
 type SportRegistrationEmbedProps = {
@@ -37,6 +38,7 @@ export default function SportRegistrationEmbed({ sport, title }: SportRegistrati
           <h2 className="mt-1 text-lg font-black text-[#07123d]">ลงทะเบียนนักกีฬา · {title}</h2>
           <p className="mt-1 text-xs text-slate-600">แบบฟอร์มกลางของระบบกีฬากลุ่ม · ข้อมูลใบสมัครและรายชื่อนักกีฬาใช้ฐานข้อมูลเดิม</p>
         </div>
+        {sport==='athletics'&&<Link href="/group-sports/athletics?tab=school-sheet" className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-bold text-blue-800 hover:bg-blue-100">สมัครหลายรายการ / ใบแยกประเภท →</Link>}
         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">
           ระบบบันทึกข้อมูลกลาง
         </span>

@@ -5,3 +5,31 @@
 .ath-page{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ath-page .ath-slip{min-width:0}@media(max-width:640px){.ath-page{grid-template-columns:1fr}}@media print{.ath-page{display:grid;grid-template-columns:1fr 1fr;gap:3mm;break-after:page;page-break-after:always;break-inside:avoid}.ath-page:last-child{break-after:auto;page-break-after:auto}.ath-page .ath-slip{display:block;width:auto;margin:0;break-after:auto;page-break-after:auto}}
 
 .ath-photos{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}.ath-photos>div{width:90px;text-align:center;font-size:10px;overflow-wrap:anywhere}.ath-photos img,.ath-photos span{display:flex;width:62px;height:78px;object-fit:cover;align-items:center;justify-content:center;border:1px solid #aaa;margin:auto;font-size:9px}.ath-photos small{display:block;font-size:9px}.athletics-root{background:#eaf5ed!important}@media print{.ath-photos{gap:3px;margin:3px 0}.ath-photos>div{width:25mm}.ath-photos img,.ath-photos span{width:16mm;height:20mm}.ath-photos small{font-size:7pt}.athletics-root{background:#fff!important}.ath-slip p{margin:3px 0}.ath-sign{margin:5px 0;padding:4px}}
+
+/* v33.57 School entry sheet and heat result worksheet. Print regions are separate
+   from the existing 2-slip call-room format. */
+.ath-school-print-area{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(100%);pointer-events:none}
+.ath-school-sheet,.ath-heat-sheet{box-sizing:border-box;background:#fff;color:#111;font-family:Tahoma,'Noto Sans Thai',sans-serif;font-size:10pt;break-inside:avoid;page-break-inside:avoid}
+.ath-school-sheet h2,.ath-heat-sheet h2{text-align:center;font-size:17pt;font-weight:700;margin:0 0 3mm}
+.ath-school-center{text-align:center;margin:0 0 3mm}
+.ath-school-sheet table,.ath-heat-sheet table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:9pt}
+.ath-school-sheet th,.ath-school-sheet td,.ath-heat-sheet th,.ath-heat-sheet td{border:1px solid #111;padding:2mm 1mm;text-align:center;vertical-align:middle;overflow-wrap:break-word}
+.ath-school-sheet td{height:9mm}.ath-school-sheet .ath-school-athlete-name{text-align:left}
+.ath-school-event-header{font-size:8pt;line-height:1.35}
+.ath-school-signature{text-align:right;margin:4mm 5mm 0}.ath-school-footnote{font-size:8pt;color:#444;margin-top:4mm}
+.ath-heat-sheet{page:athleticsHeat}.ath-school-sheet{page:athleticsSchool}
+.ath-heat-meta{display:grid;grid-template-columns:1fr 1fr;gap:2mm 4mm;margin:4mm 0}
+.ath-heat-sheet th:nth-child(1){width:12%}.ath-heat-sheet th:nth-child(2){width:12%}.ath-heat-sheet th:nth-child(3){width:27%}.ath-heat-sheet th:nth-child(4){width:20%}.ath-heat-sheet th:nth-child(5){width:9%}.ath-heat-sheet th:nth-child(6){width:8%}.ath-heat-sheet th:nth-child(7){width:12%}
+.ath-heat-sheet td{height:15mm}.ath-heat-left{text-align:left!important}.ath-heat-sign{margin:8mm 0;text-align:center}
+@page athleticsSchool{size:A4 portrait;margin:12mm}
+@page athleticsHeat{size:A4 portrait;margin:12mm}
+@media print{
+  body:has(.athletics-root) .ath-school-print-area{position:static!important;width:auto!important;height:auto!important;clip-path:none!important;overflow:visible!important;pointer-events:auto!important;padding:0!important;margin:0!important;max-width:none!important;display:block!important}
+  .ath-school-sheet,.ath-heat-sheet{break-after:page;page-break-after:always;margin:0!important;padding:0!important}
+  .ath-school-sheet:last-child,.ath-heat-sheet:last-child{break-after:auto;page-break-after:auto}
+  .ath-heat-print{display:block}
+  .ath-school-sheet thead,.ath-heat-sheet thead{display:table-header-group}
+}
+@media print{
+ .ath-school-event-header{writing-mode:vertical-rl;transform:rotate(180deg);height:33mm;min-height:33mm;white-space:normal;text-align:left!important}
+}
