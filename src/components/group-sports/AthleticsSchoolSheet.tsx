@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { createPortal } from 'react-dom';
 import { supabase } from '@/lib/supabase';
 import { normalizedName } from '@/lib/group-sports/registration-hub';
+import type { AthleticsRegistrationReceipt } from '@/lib/group-sports/athletics-registration-receipt';
 
 const SLUG = 'phayao-secondary-group-sports-2569';
 const control = 'rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm text-[#07123d]';
@@ -30,7 +31,13 @@ function categoryOf(e: Event) {
 function athleteKey(name: string, code: string | null) { return code?.trim() ? `code:${code.trim()}` : `name:${compactName(name)}`; }
 const thaiDate = () => new Intl.DateTimeFormat('th-TH',{dateStyle:'long',timeZone:'Asia/Bangkok'}).format(new Date());
 
-export default function AthleticsSchoolSheet() {
+type Props = {
+  onOpenStandardRegistration?: () => void;
+  onSavedAndOpenRelay?: (receipt: AthleticsRegistrationReceipt) => void;
+  onUnsavedChange?: (dirty: boolean) => void;
+};
+
+export default function AthleticsSchoolSheet({onOpenStandardRegistration,onSavedAndOpenRelay,onUnsavedChange}:Props) {
   const [competition, setCompetition] = useState('');
   const [schools, setSchools] = useState<School[]>([]);
   const [schoolId, setSchoolId] = useState('');
@@ -52,6 +59,39 @@ export default function AthleticsSchoolSheet() {
   const [coach3Name,setCoach3Name]=useState('');
   const [coach3Phone,setCoach3Phone]=useState('');
   const [selected, setSelected] = useState<string[]>([]);
+  const [chosenAthlete, setChosenAthlete] = useState('');
+  const [savedReceipt, setSavedReceipt] = useState<AthleticsRegistrationReceipt | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  const markDirty = useCallback((value: boolean) => {
+    dirtyRef.current = value;
+    setDirty(value);
+    onUnsavedChange?.(value);
+  }, [onUnsavedChange]);
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!dirtyRef.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
+  const resetDraft = (nextPrefix = 'เด็กชาย') => {
+    setPrefix(nextPrefix);
+    setChosenAthlete('');
+    setFullName('');setStudentCode('');setCoachName('');setCoachPhone('');
+    setCoach2Name('');setCoach2Phone('');setCoach3Name('');setCoach3Phone('');
+    setSelected([]);
+    markDirty(false);
+  };
+  const confirmDiscard = () => !dirtyRef.current || window.confirm('มีข้อมูลนักกีฬาหรือรายการที่ยังไม่ได้บันทึก\n\nหากออกตอนนี้ข้อมูลในฟอร์มจะหายไป ต้องการออกโดยไม่บันทึกหรือไม่?');
+  const openStandardRegistration = () => {
+    if (busy || !confirmDiscard()) return;
+    markDirty(false);
+    if (onOpenStandardRegistration) onOpenStandardRegistration();
+    else window.location.assign('/group-sports/athletics?tab=registration');
+  };
   const [portalTarget, setPortalTarget] = useState<Element | null>(null);
   const [submitSchoolIds, setSubmitSchoolIds] = useState<string[]>([]);
   const [canAdminRegister, setCanAdminRegister] = useState(false);
@@ -184,10 +224,17 @@ export default function AthleticsSchoolSheet() {
   const allowedEvents=events.filter(e=>(e.max_athletes_per_entry===1 || e.max_athletes_per_entry===null) && !/วิ่ง\s*(4\s*[x×]|ผลัด)/i.test(e.sport_name));
   const selectedGender=(prefix==='เด็กหญิง'||prefix==='นางสาว')?'หญิง':'ชาย';
   const activeIndividual = allowedEvents.filter(e=>categoryOf(e).key===group && (!e.gender_rule || !/^(ชาย|หญิง)$/.test(e.gender_rule) || e.gender_rule===selectedGender));
+  // A relay is one team entry, not a single athlete enrolled in many solo events.
+  // Show these separately so all advertised events remain visible without bypassing the team form.
+  const teamEvents = currentEvents.filter(e=>!allowedEvents.some(individual=>individual.id===e.id));
   const existingInSelected = new Set(entries.filter(e=>athletes.some(p=>p.entry_id===e.id && (studentCode.trim() && p.student_code?.trim()===studentCode.trim() || compactName(p.full_name)===compactName(activeName)))).map(e=>e.event_id));
 
   async function submit(event:FormEvent<HTMLFormElement>){
-    event.preventDefault();setNotice('');setError('');
+    event.preventDefault();
+    if (busy) return;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    const saveAndRelay = submitter?.getAttribute('data-after-save') === 'relay';
+    setNotice('');setError('');setSavedReceipt(null);
     if(!canRegister){setError('บัญชีนี้ไม่มีสิทธิ์สมัครหลายรายการให้โรงเรียนที่เลือก');return;}
     if(!fullName.trim() || !coachName.trim() || !/^\+?\d{9,15}$/.test(coachPhone.replace(/[ ()-]/g,'')) || selected.length===0){
       setError('กรอกชื่อนักกีฬา ครูผู้ควบคุม เบอร์โทรศัพท์ และเลือกรายการอย่างน้อย 1 รายการ');return;
@@ -196,6 +243,8 @@ export default function AthleticsSchoolSheet() {
     if((!!coach2Name.trim() !== !!coach2Phone.trim()) || (!!coach3Name.trim() !== !!coach3Phone.trim())) {setError('ระบุชื่อและเบอร์โทรผู้ควบคุมเพิ่มเติมเป็นคู่');return;}
     const coaches=[{name:coachName.trim(),phone:coachPhone.trim()},...([[coach2Name,coach2Phone],[coach3Name,coach3Phone]].filter(([n])=>n.trim()).map(([name,phone])=>({name:name.trim(),phone:phone.trim()})))];
     if(canAdminRegister && !window.confirm(`ยืนยันการสมัครแทน ${school?.name||'โรงเรียนที่เลือก'}\nนักกีฬา: ${activeName}\nรายการที่สมัคร: ${selected.length} รายการ\nกรุณาตรวจสอบว่าเลือกโรงเรียนถูกต้อง`)) return;
+    const submittedEvents = activeIndividual.filter(e=>selected.includes(e.id)).map(e=>e.sport_name.replace(/^กรีฑา\s*/,''));
+    const expectedCount = selected.length;
     setBusy(true);
     try {
       const result=await supabase.rpc('sports_ath_school_register_many_v1',{
@@ -205,15 +254,38 @@ export default function AthleticsSchoolSheet() {
         p_coaches:coaches,
       });
       if(result.error)throw result.error;
-      setNotice(`รับใบสมัคร ${String((result.data as {count?:number}|null)?.count??selected.length)} รายการเรียบร้อย`);
-      setSelected([]);
-      await loadSchoolData(schoolId,events);
+      const returnedCount=(result.data as {count?:number}|null)?.count;
+      // Do not announce success for an unexpected partial response; review server outcome first.
+      if(returnedCount !== expectedCount){
+        setError('เซิร์ฟเวอร์ตอบจำนวนรายการไม่ตรงกับที่เลือก กรุณาตรวจสอบใบสมัครก่อนส่งซ้ำ');
+        return;
+      }
+      const receipt:AthleticsRegistrationReceipt = {
+        schoolName:school?.name||'โรงเรียนที่เลือก',
+        athleteName:activeName,
+        eventNames:submittedEvents,
+        savedAt:new Date().toISOString(),
+      };
+      markDirty(false);
+      resetDraft(prefix);
+      setSavedReceipt(receipt);
+      setNotice(`บันทึกสำเร็จ ${expectedCount} รายการ — ${activeName}`);
+      // The relay form remains the existing team-registration form. Never submit a team implicitly.
+      if(saveAndRelay && onSavedAndOpenRelay){
+        onSavedAndOpenRelay(receipt);
+        return;
+      }
+      try {
+        await loadSchoolData(schoolId,events);
+      } catch(refreshError) {
+        setError('บันทึกใบสมัครสำเร็จแล้ว แต่การรีเฟรชใบแยกประเภทไม่สำเร็จ กรุณากดโหลดหน้าใหม่เพื่อตรวจสอบ อย่ากดบันทึกซ้ำ');
+      }
     }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
   }
   return <>
     <section className="rounded-2xl border border-blue-200 bg-white p-4 shadow-sm sm:p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="text-xl font-black text-[#07123d]">ลงหลายรายการ / ใบแยกประเภท</h2><p className="text-xs text-slate-500">ข้อมูลจริงจากใบสมัครกรีฑาที่รับเข้าระบบ</p></div>
+        <div><h2 className="text-xl font-black text-[#07123d]">ลงหลายรายการ / ใบแยกประเภท</h2><p className="text-xs text-slate-500">ข้อมูลจริงจากใบสมัครกรีฑาที่รับเข้าระบบ</p>{onOpenStandardRegistration&&<button type="button" onClick={openStandardRegistration} className="mt-2 text-sm font-bold text-blue-700 underline hover:text-blue-900">← กลับลงทะเบียนนักกีฬา (รายการเดียว / วิ่งผลัด)</button>}</div>
         <div className="flex flex-wrap items-center gap-2">
           {canRegister && !!school && <a href="#ath-school-multi-registration-form" className={`${button} inline-flex items-center justify-center`}>+ เพิ่มนักกีฬา / สมัครหลายรายการ</a>}
           <button className={button} type="button" disabled={!schoolId||!printPages.length} onClick={()=>window.print()}>พิมพ์ใบแยกประเภท</button>
@@ -221,10 +293,17 @@ export default function AthleticsSchoolSheet() {
       </div>
       {loading&&<p className="text-sm text-slate-600">กำลังตรวจสอบสิทธิ์...</p>}
       {error&&<p role="alert" className="my-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-      {notice&&<p role="status" className="my-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {savedReceipt&&<div role="status" aria-live="polite" className="my-3 rounded-xl border-2 border-emerald-400 bg-emerald-50 p-4 text-sm text-emerald-950">
+        <p className="font-black text-base">✓ บันทึกใบสมัครสำเร็จ {savedReceipt.eventNames.length} รายการ</p>
+        <p className="mt-1"><b>{savedReceipt.athleteName}</b> · {savedReceipt.schoolName}</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5">{savedReceipt.eventNames.map((name,i)=><li key={`${i}-${name}`}>{name}</li>)}</ul>
+        {onOpenStandardRegistration&&<button type="button" onClick={openStandardRegistration} className="mt-3 rounded-lg border border-emerald-600 bg-white px-3 py-2 font-bold text-emerald-900 hover:bg-emerald-100">ไปสมัครวิ่งผลัด →</button>}
+      </div>}
+      {notice&&!savedReceipt&&<p role="status" className="my-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</p>}
+      {dirty&&<p role="status" className="my-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs font-medium text-amber-900">● มีข้อมูลในฟอร์มที่ยังไม่ได้บันทึก</p>}
       {schools.length>0&&<div className="mb-4 grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-bold">โรงเรียน <select className={`${control} mt-1 w-full`} value={schoolId} onChange={e=>{requestSequence.current++;setEntries([]);setAthletes([]);setSchoolId(e.target.value);setSelected([]);}}>{schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
-        <label className="text-sm font-bold">รุ่น / เพศ สำหรับใบแยกประเภท <select className={`${control} mt-1 w-full`} value={group} onChange={e=>{const next=e.target.value;setGroup(next);setSelected([]);setPrefix(next.endsWith('|หญิง')?'เด็กหญิง':'เด็กชาย');}}>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label className="text-sm font-bold">โรงเรียน <select className={`${control} mt-1 w-full`} value={schoolId} disabled={busy} onChange={e=>{if(!confirmDiscard())return;requestSequence.current++;setEntries([]);setAthletes([]);setSchoolId(e.target.value);resetDraft(group.endsWith('|หญิง')?'เด็กหญิง':'เด็กชาย');setSavedReceipt(null);}}>{schools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label className="text-sm font-bold">รุ่น / เพศ สำหรับใบแยกประเภท <select className={`${control} mt-1 w-full`} value={group} disabled={busy} onChange={e=>{if(!confirmDiscard())return;const next=e.target.value;setGroup(next);resetDraft(next.endsWith('|หญิง')?'เด็กหญิง':'เด็กชาย');setSavedReceipt(null);}}>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
       </div>}
       {!!school&&<div className="mb-5 rounded-xl bg-blue-50 p-3 text-sm"><b>{school.name}</b> · {groupTitle} · {registeredRows.length} นักกีฬา · {currentEvents.length} รายการ
         <div className="mt-3 overflow-x-auto"><table className="min-w-[540px] w-full border-collapse text-xs"><thead><tr><th className="border border-blue-200 bg-blue-100 p-2 text-left">นักกีฬา</th>{currentEvents.map(e=><th key={e.id} className="border border-blue-200 bg-blue-100 p-2">{e.sport_name.replace(/^กรีฑา\s*/,'')}</th>)}</tr></thead><tbody>{selectedForPrint.slice(0,15).map(p=><tr key={p.key}><td className="border border-blue-100 bg-white p-2">{p.name}</td>{currentEvents.map(e=><td key={e.id} className="border border-blue-100 bg-white p-2 text-center">{p.events.has(e.id)?'✓':'—'}</td>)}</tr>)}</tbody></table></div>
@@ -238,26 +317,40 @@ export default function AthleticsSchoolSheet() {
       {canRegister&&!!school&&<form id="ath-school-multi-registration-form" onSubmit={submit} className="scroll-mt-5 rounded-xl border border-emerald-200 p-3 sm:p-4">
         <h3 className="text-base font-black">สมัครหลายรายการในครั้งเดียว</h3>
         {canAdminRegister&&<p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-950" role="note">แม่แอดมินกำลังลงทะเบียนแทน: <b>{school.name}</b> · ตรวจสอบโรงเรียนก่อนบันทึก</p>}
-        <p className="mt-1 text-xs text-slate-500">เลือกหลายรายการในรุ่น/เพศด้านบน · เฉพาะรายการที่รับ 1 คนต่อใบสมัคร · วิ่งผลัดใช้แบบฟอร์มทีมเดิม</p>
+        <p className="mt-1 text-xs text-slate-500">รุ่นนี้มีทั้งหมด {currentEvents.length} รายการ · สมัครแบบรายบุคคล {activeIndividual.length} รายการ · สมัครแบบทีม {teamEvents.length} รายการ</p>
         {existingAthletes.length>0&&<label className="mt-3 block text-sm">เลือกนักกีฬาจากใบสมัครเดิม (ถ้ามี)
-          <select className={`${control} mt-1 w-full`} defaultValue="" onChange={e=>{if(e.target.value===''){setFullName('');setStudentCode('');setSelected([]);return;}const p=existingAthletes[Number(e.target.value)];if(!p)return;const m=p.full_name.match(/^(เด็กชาย|เด็กหญิง|นาย|นางสาว)/);setPrefix(m?.[0]||'เด็กชาย');setFullName(p.full_name.replace(/^(เด็กชาย|เด็กหญิง|นาย|นางสาว)\s*/,''));setStudentCode(p.student_code||'');setSelected([]);}}><option value="">— นักกีฬาใหม่ —</option>{existingAthletes.map((p,i)=><option key={i} value={i}>{p.full_name}{p.student_code?` (${p.student_code})`:''}</option>)}</select></label>}
+          <select className={`${control} mt-1 w-full`} value={chosenAthlete} onChange={e=>{setChosenAthlete(e.target.value);markDirty(true);if(e.target.value===''){setFullName('');setStudentCode('');setSelected([]);return;}const p=existingAthletes[Number(e.target.value)];if(!p)return;const m=p.full_name.match(/^(เด็กชาย|เด็กหญิง|นาย|นางสาว)/);setPrefix(m?.[0]||'เด็กชาย');setFullName(p.full_name.replace(/^(เด็กชาย|เด็กหญิง|นาย|นางสาว)\s*/,''));setStudentCode(p.student_code||'');setSelected([]);}}><option value="">— นักกีฬาใหม่ —</option>{existingAthletes.map((p,i)=><option key={i} value={i}>{p.full_name}{p.student_code?` (${p.student_code})`:''}</option>)}</select></label>}
         <div className="mt-3 grid gap-2 sm:grid-cols-3">
-          <label className="text-sm">คำนำหน้า<select className={`${control} mt-1 w-full`} value={prefix} onChange={e=>{setPrefix(e.target.value);setSelected([]);}}>{['เด็กชาย','เด็กหญิง','นาย','นางสาว'].map(v=><option key={v}>{v}</option>)}</select></label>
-          <label className="text-sm">ชื่อ–นามสกุล<input className={`${control} mt-1 w-full`} value={fullName} maxLength={180} onChange={e=>{setFullName(e.target.value);setSelected([]);}} required/></label>
-          <label className="text-sm">รหัสนักเรียน (ถ้ามี)<input className={`${control} mt-1 w-full`} value={studentCode} maxLength={40} onChange={e=>{setStudentCode(e.target.value);setSelected([]);}}/></label>
-          <label className="text-sm">ครูผู้ควบคุมทีม<input className={`${control} mt-1 w-full`} value={coachName} maxLength={180} onChange={e=>setCoachName(e.target.value)} required/></label>
-          <label className="text-sm">โทรศัพท์ผู้ควบคุม<input className={`${control} mt-1 w-full`} type="tel" value={coachPhone} maxLength={20} onChange={e=>setCoachPhone(e.target.value)} required/></label>
+          <label className="text-sm">คำนำหน้า<select className={`${control} mt-1 w-full`} value={prefix} onChange={e=>{setPrefix(e.target.value);setSelected([]);markDirty(true);}}>{['เด็กชาย','เด็กหญิง','นาย','นางสาว'].map(v=><option key={v}>{v}</option>)}</select></label>
+          <label className="text-sm">ชื่อ–นามสกุล<input className={`${control} mt-1 w-full`} value={fullName} maxLength={180} onChange={e=>{setFullName(e.target.value);setSelected([]);markDirty(true);}} required/></label>
+          <label className="text-sm">รหัสนักเรียน (ถ้ามี)<input className={`${control} mt-1 w-full`} value={studentCode} maxLength={40} onChange={e=>{setStudentCode(e.target.value);setSelected([]);markDirty(true);}}/></label>
+          <label className="text-sm">ครูผู้ควบคุมทีม<input className={`${control} mt-1 w-full`} value={coachName} maxLength={180} onChange={e=>{setCoachName(e.target.value);markDirty(true);}} required/></label>
+          <label className="text-sm">โทรศัพท์ผู้ควบคุม<input className={`${control} mt-1 w-full`} type="tel" value={coachPhone} maxLength={20} onChange={e=>{setCoachPhone(e.target.value);markDirty(true);}} required/></label>
           <details className="sm:col-span-3 rounded-lg border border-blue-100 p-2"><summary className="cursor-pointer text-sm font-medium">เพิ่มครูผู้ควบคุมอีก 1–2 คน (ถ้ามี)</summary>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2"><label className="text-sm">ชื่อผู้ควบคุมคนที่ 2<input className={`${control} mt-1 w-full`} value={coach2Name} onChange={e=>setCoach2Name(e.target.value)}/></label>
-            <label className="text-sm">โทรศัพท์คนที่ 2<input className={`${control} mt-1 w-full`} type="tel" value={coach2Phone} onChange={e=>setCoach2Phone(e.target.value)}/></label>
-            <label className="text-sm">ชื่อผู้ควบคุมคนที่ 3<input className={`${control} mt-1 w-full`} value={coach3Name} onChange={e=>setCoach3Name(e.target.value)}/></label>
-            <label className="text-sm">โทรศัพท์คนที่ 3<input className={`${control} mt-1 w-full`} type="tel" value={coach3Phone} onChange={e=>setCoach3Phone(e.target.value)}/></label></div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2"><label className="text-sm">ชื่อผู้ควบคุมคนที่ 2<input className={`${control} mt-1 w-full`} value={coach2Name} onChange={e=>{setCoach2Name(e.target.value);markDirty(true);}}/></label>
+            <label className="text-sm">โทรศัพท์คนที่ 2<input className={`${control} mt-1 w-full`} type="tel" value={coach2Phone} onChange={e=>{setCoach2Phone(e.target.value);markDirty(true);}}/></label>
+            <label className="text-sm">ชื่อผู้ควบคุมคนที่ 3<input className={`${control} mt-1 w-full`} value={coach3Name} onChange={e=>{setCoach3Name(e.target.value);markDirty(true);}}/></label>
+            <label className="text-sm">โทรศัพท์คนที่ 3<input className={`${control} mt-1 w-full`} type="tel" value={coach3Phone} onChange={e=>{setCoach3Phone(e.target.value);markDirty(true);}}/></label></div>
           </details>
         </div>
-        <fieldset className="mt-4"><legend className="font-bold">เลือกรายการแข่งขัน</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">
-          {activeIndividual.map(e=><label key={e.id} className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${existingInSelected.has(e.id)?'bg-slate-100 text-slate-500':'border-blue-100 bg-white'}`}><input type="checkbox" className="mt-0.5" checked={selected.includes(e.id)} disabled={existingInSelected.has(e.id)||busy} onChange={ev=>setSelected(xs=>ev.target.checked?[...xs,e.id]:xs.filter(id=>id!==e.id))}/><span>{e.sport_name.replace(/^กรีฑา\s*/,'')} <small className="block text-xs text-slate-500">{existingInSelected.has(e.id)?'สมัครแล้ว':e.status}</small></span></label>)}
+        <fieldset className="mt-4"><legend className="font-bold">เลือกรายการแข่งขันประเภทบุคคล ({activeIndividual.length} รายการ)</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {activeIndividual.map(e=><label key={e.id} className={`flex items-start gap-2 rounded-lg border p-3 text-sm ${existingInSelected.has(e.id)?'bg-slate-100 text-slate-500':'border-blue-100 bg-white'}`}><input type="checkbox" className="mt-0.5" checked={selected.includes(e.id)} disabled={existingInSelected.has(e.id)||busy} onChange={ev=>{setSelected(xs=>ev.target.checked?[...xs,e.id]:xs.filter(id=>id!==e.id));markDirty(true);}}/><span>{e.sport_name.replace(/^กรีฑา\s*/,'')} <small className="block text-xs text-slate-500">{existingInSelected.has(e.id)?'สมัครแล้ว':e.status}</small></span></label>)}
         </div></fieldset>
-        <div className="mt-3 flex flex-wrap items-center gap-3"><button className={button} disabled={busy||!selected.length}>{busy?'กำลังบันทึก...':`บันทึก ${selected.length} รายการ`}</button><span className="text-xs text-slate-500">ตรวจสอบคุณสมบัติรุ่นอายุและจำนวนรายการต่อคนตามระเบียบผู้จัดก่อนกดบันทึก</span></div>
+        {teamEvents.length>0&&<section aria-label="รายการแข่งขันประเภททีม" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3">
+          <h4 className="font-bold text-amber-950">วิ่งผลัด / รายการทีม ({teamEvents.length} รายการ)</h4>
+          <p className="mt-1 text-xs text-amber-900">รายการเหล่านี้ต้องสมัครด้วยแบบฟอร์มทีม ระบุสมาชิกตามกติกา จึงไม่ใช้ช่องติ๊กสมัครนักกีฬารายบุคคล</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {teamEvents.map(e=><div key={e.id} className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm text-amber-950"><span className="font-semibold">{e.sport_name.replace(/^กรีฑา\s*/,'')}</span><small className="block text-xs text-slate-500">{e.status} · สมัครเป็นทีม</small></div>)}
+          </div>
+          {onOpenStandardRegistration
+            ? <button type="button" onClick={openStandardRegistration} className="mt-3 inline-flex rounded-lg border border-amber-400 bg-white px-3 py-2 text-sm font-bold text-blue-800 hover:bg-amber-100">ไปลงทะเบียนนักกีฬาเพื่อสมัครวิ่งผลัด →</button>
+            : <button type="button" onClick={openStandardRegistration} className="mt-3 inline-flex rounded-lg border border-amber-400 bg-white px-3 py-2 text-sm font-bold text-blue-800 hover:bg-amber-100">ไปเมนูลงทะเบียนนักกีฬาเพื่อสมัครวิ่งผลัด →</button>}
+        </section>}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button type="submit" className={button} disabled={busy||!selected.length}>{busy?'กำลังบันทึก...':`บันทึก ${selected.length} รายการ`}</button>
+          {teamEvents.length>0&&onSavedAndOpenRelay&&<button type="submit" data-after-save="relay" className="rounded-lg border border-blue-500 bg-blue-50 px-4 py-2 text-sm font-bold text-blue-800 hover:bg-blue-100 disabled:opacity-50" disabled={busy||!selected.length}>บันทึกและไปสมัครวิ่งผลัด →</button>}
+          <span className="text-xs text-slate-500">ระบบจะไปหน้าวิ่งผลัดต่อเมื่อบันทึกรายการเดี่ยวสำเร็จเท่านั้น</span>
+        </div>
       </form>}
     </section>
     {portalTarget&&school&&printPages.length>0&&createPortal(<div className="ath-print-area ath-school-print-area" aria-label="ใบแยกประเภทโรงเรียน">
