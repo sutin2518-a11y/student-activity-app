@@ -17,6 +17,7 @@ import ParadeRouteShortcut from "@/components/group-sports/ParadeRouteShortcut";
 import { uploadAthletePhoto, verifyPhotoFile } from "@/lib/group-sports/rov-photos";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type SVGProps } from "react";
 import { supabase } from "@/lib/supabase";
+import { sharedSportsCacheEnabled, readPublicSnapshot, publicResult } from "@/lib/group-sports/public-cache-client";
 import { boxingDivision } from "@/lib/group-sports/boxing-config";
 import { downloadRosterTemplate, readRosterExcel, supportsIndividualBatch, ATHLETE_NAME_PREFIXES, ROV_PLAY_POSITIONS, type ImportedAthlete } from "@/lib/group-sports/roster-excel";
 // v33.57.6-athletics-relay-shared-roster
@@ -559,15 +560,8 @@ export default function GroupSportsDashboard() {
     try {
       const { data: authData } = await supabase.auth.getUser();
       const user = authData.user;
-      // Fetch public data alongside the role lookup, rather than after it.
-      const publicRequest = Promise.all([
-        supabase.from("sports_competitions").select("*").eq("slug", SPORTS_COMPETITION_SLUG).maybeSingle(),
-        supabase.from("sports_schools").select("*").order("name"),
-        supabase.from("sports_events").select("*").order("sport_name"),
-        supabase.from("sports_matches").select("*").order("scheduled_at", { ascending: true }),
-        supabase.from("sports_medals").select("*"),
-        supabase.from("sports_event_results").select("*"),
-      ]);
+      // Anonymous viewers share only the public snapshot. If a local session exists
+      // (including an expired/failed verification), keep the original RLS path.
       // Roles are still verified before any protected menu/form is rendered.
       // Public overview does not wait for the role lookup; menu-only RPCs run on demand.
       identityTask = (async()=>{
@@ -595,6 +589,18 @@ export default function GroupSportsDashboard() {
         setCanManageCertificates(false);setCanAdminCertificates(false);setCanCentralPrint(false);setCanAthleticsDuty(false);
         setError(cause instanceof Error?cause.message:"ตรวจสอบสิทธิ์ไม่สำเร็จ กรุณาโหลดใหม่");
       });
+      const {data:localSession,error:sessionError}=await supabase.auth.getSession();
+      const cached = sharedSportsCacheEnabled && !user && !localSession.session && !sessionError
+        ? await readPublicSnapshot() : null;
+      // Fetch public data alongside the role lookup, rather than after it.
+      const publicRequest = Promise.all([
+        cached ? publicResult(cached.competition) : supabase.from("sports_competitions").select("*").eq("slug", SPORTS_COMPETITION_SLUG).maybeSingle(),
+        cached ? publicResult(cached.schools) : supabase.from("sports_schools").select("*").order("name"),
+        cached ? publicResult(cached.events) : supabase.from("sports_events").select("*").order("sport_name"),
+        cached ? publicResult(cached.matches) : supabase.from("sports_matches").select("*").order("scheduled_at", { ascending: true }),
+        cached ? publicResult(cached.medals) : supabase.from("sports_medals").select("*"),
+        supabase.from("sports_event_results").select("*"),
+      ]);
       const [competitionResult, schoolResult, eventResult, matchResult, medalResult, eventResultsResult] = await publicRequest;
 
       const publicErrors = [competitionResult.error, schoolResult.error, eventResult.error, matchResult.error, medalResult.error, eventResultsResult.error].filter(Boolean);
@@ -628,7 +634,7 @@ export default function GroupSportsDashboard() {
       setCompetition(activeCompetition);
       // Read-only public aggregates: no individual student names exposed to public overview.
       // The new RPC is optional until migration v33.11 is installed.
-      void Promise.resolve(supabase.rpc("sports_public_overview_counts", { p_comp: activeCompetition.id }))
+      void Promise.resolve(cached ? publicResult(cached.athleteCount === null ? null : {athletes:cached.athleteCount}) : supabase.rpc("sports_public_overview_counts", { p_comp: activeCompetition.id }))
         .then(({data, error}) => {
           if (!error && data && typeof data === "object" && "athletes" in data) {
             const count = Number((data as {athletes: unknown}).athletes);
@@ -638,18 +644,18 @@ export default function GroupSportsDashboard() {
       // Specialist football/RoV fixtures have independent result tables. Public RLS
       // permits only non-draft fixtures; never show unpublished scores on home.
       void Promise.all([
-        supabase.from("sports_football_matches")
+        cached ? publicResult(cached.football) : supabase.from("sports_football_matches")
           .select("id,event_id,stage,group_code,team1_name,team2_name,scheduled_date,start_time,venue_name,status,score1,score2")
           .eq("competition_id",activeCompetition.id).in("status",["published","completed"]).limit(500),
-        supabase.from("sports_esports_matches")
+        cached ? publicResult(cached.esports) : supabase.from("sports_esports_matches")
           .select("id,event_id,stage,team1_id,team2_id,scheduled_date,start_time,venue_name,match_status,score1,score2")
           .eq("competition_id",activeCompetition.id).in("match_status",["scheduled","completed"]).limit(500),
-        supabase.from("sports_esports_group_teams")
+        cached ? publicResult(cached.teams) : supabase.from("sports_esports_group_teams")
           .select("id,school_name").eq("competition_id",activeCompetition.id).limit(600),
-        supabase.rpc("sports_boxing_public",{p_comp:activeCompetition.id}),
+        cached ? publicResult(cached.boxing) : supabase.rpc("sports_boxing_public",{p_comp:activeCompetition.id}),
         // Read-only public athletics schedule. This RPC returns only published
         // sessions for public visitors and never exposes student registration data.
-        supabase.rpc("sports_ath_public",{p_comp:activeCompetition.id}),
+        cached ? publicResult(cached.athletics) : supabase.rpc("sports_ath_public",{p_comp:activeCompetition.id}),
       ]).then(([football,esports,teams,boxing,athletics])=>{
         type FootballRow = {id:string;event_id:string;stage:string;group_code:string|null;team1_name:string;team2_name:string;scheduled_date:string|null;start_time:string|null;venue_name:string|null;status:string;score1:number|null;score2:number|null};
         type EsportsRow = {id:string;event_id:string;stage:string;team1_id:string;team2_id:string;scheduled_date:string|null;start_time:string|null;venue_name:string|null;match_status:string;score1:number|null;score2:number|null};
@@ -706,7 +712,7 @@ export default function GroupSportsDashboard() {
 
       const matchIds = allMatches.filter(item=>item.competition_id===activeCompetition.id).map((item) => item.id);
       if (matchIds.length) {
-        const resultQuery = await supabase.from("sports_match_results").select("*").in("match_id", matchIds);
+        const resultQuery = cached ? publicResult(cached.matchResults) : await supabase.from("sports_match_results").select("*").in("match_id", matchIds);
         if (resultQuery.error && resultQuery.error.code !== "PGRST205") throw resultQuery.error;
         setResults((resultQuery.data || []) as MatchResult[]);
       } else {
@@ -881,7 +887,7 @@ export default function GroupSportsDashboard() {
         if(!document.hidden) void loadData(true);
       }, delay);
     };
-    const channel = supabase.channel("sports-public-results-live")
+    const channel = (!sharedSportsCacheEnabled || rosterUserId) ? supabase.channel("sports-public-results-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_event_results" }, refreshPublicResults)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_medals" }, refreshPublicResults)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_match_results" }, refreshPublicResults)
@@ -891,7 +897,7 @@ export default function GroupSportsDashboard() {
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_ath_rounds" }, refreshPublicResults)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_schedule_sessions" }, refreshPublicResults)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_school_information" }, refreshPublicResults)
-      .subscribe();
+      .subscribe() : null;
     // Polling fallback: Supabase Realtime may not be enabled for every public table.
     const pollId = window.setInterval(refreshPublicResults, 90_000);
     if (Date.now()-lastPublicLoad.current >= 90_000) refreshPublicResults();
@@ -902,9 +908,9 @@ export default function GroupSportsDashboard() {
       document.removeEventListener("visibilitychange",onVisible);
       if (liveResultsRefreshTimer.current !== null) window.clearTimeout(liveResultsRefreshTimer.current);
       liveResultsRefreshTimer.current = null;
-      void supabase.removeChannel(channel);
+      if (channel) void supabase.removeChannel(channel);
     };
-  }, [loadData, needsPublicRefresh]);
+  }, [loadData, needsPublicRefresh, rosterUserId]);
 
   // Deep link for committees returning from specialist sport pages.
   useEffect(() => {

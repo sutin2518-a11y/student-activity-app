@@ -1,6 +1,7 @@
 "use client";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { sharedSportsCacheEnabled, readPublicLiveBoard, publicResult } from "@/lib/group-sports/public-cache-client";
 import { deriveScheduledMatchPhase, type ScheduledMatchPhase } from "@/lib/group-sports/scheduled-match-phase";
 import { summarizeMatchScope } from "@/lib/group-sports/match-scope-summary";
 import GalleryPreview from "@/components/group-sports/GalleryPreview";
@@ -195,7 +196,10 @@ function SportsGamesHome({
     try {
       // The pulse RPC hashes the entire board, so a separate pulse doubles
       // server work when data changes. Read the board directly once per minute.
-      const r=await supabase.rpc("sports_live_board_v1");
+      const {data:localSession,error:sessionError}=await supabase.auth.getSession();
+      const cached=sharedSportsCacheEnabled && !localSession.session && !sessionError
+        ? await readPublicLiveBoard() : null;
+      const r=cached ? publicResult(cached.rows) : await supabase.rpc("sports_live_board_v1");
       if(revision!==requestRef.current)return;
       if(r.error||!Array.isArray(r.data)) {setBoardError(true);return;}
       setBoard(r.data as Match[]);setBoardError(false);return r.data as Match[];

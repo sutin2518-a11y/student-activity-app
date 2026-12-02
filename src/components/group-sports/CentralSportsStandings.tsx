@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import {useEffect,useMemo,useState} from 'react';
 import {supabase} from '@/lib/supabase';
+import {sharedSportsCacheEnabled, readPublicStandings} from '@/lib/group-sports/public-cache-client';
 import {groupStandings,esportsStandings,type Team,type GroupMatch,type EsGroup,type EsTeam,type EsMatch,type StandingGroup,type StandingSport} from '@/lib/group-sports/central-standings';
 
 type Event={id:string;sport_name:string;event_code?:string|null;event_type:string;status:string};
@@ -51,10 +52,13 @@ export default function CentralSportsStandings({competitionId,events,selectedEve
   if(!id||!groupSport)return;
   let cancelled=false,inFlight=false;
   async function load(){
-   if(inFlight||cancelled)return;inFlight=true;setLoading(true);
+   if(inFlight||cancelled||document.hidden)return;inFlight=true;setLoading(true);
    try{
     let result:StandingGroup[];
-    if(groupSport==='ES'){
+    const {data:session,error:sessionError}=await supabase.auth.getSession();
+    const cached=sharedSportsCacheEnabled&&!session.session&&!sessionError?await readPublicStandings(id):null;
+    if(cached){if(!Array.isArray(cached.groups))throw new Error('ข้อมูลตอบกลับไม่ถูกต้อง');result=cached.groups;}
+    else if(groupSport==='ES'){
      const [groups,teams,matches]=await Promise.all([
       pages<EsGroup>((a,b)=>supabase.from('sports_esports_groups').select('id,group_code,sort_order').eq('competition_id',competitionId).eq('event_id',id).order('id').range(a,b)),
       pages<EsTeam>((a,b)=>supabase.from('sports_esports_group_teams').select('id,group_id,school_name,seed_order').eq('competition_id',competitionId).eq('event_id',id).order('id').range(a,b)),
@@ -66,7 +70,7 @@ export default function CentralSportsStandings({competitionId,events,selectedEve
       pages<GroupMatch>((a,b)=>supabase.from('sports_football_matches').select('id,group_code,stage,status,team1_name,team2_name,score1,score2,penalty1,penalty2,volleyball_forfeit,takraw_forfeit').eq('competition_id',competitionId).eq('event_id',id).eq('stage','group').eq('status','completed').order('id').range(a,b)),
      ]);if(matches.some(m=>!m.group_code))throw new Error("พบผลที่ไม่ระบุสายการแข่งขัน กรุณาตรวจสอบหน้ากีฬา");result=groupStandings(groupSport,teams.sort((a,b)=>a.seed_order-b.seed_order),matches);
     }else return;
-    if(!cancelled){setState({key:requestKey,groups:result,at:new Date().toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'})});setFailure(null);}
+    if(!cancelled){setState({key:requestKey,groups:result,at:new Date(cached?.generatedAt||Date.now()).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'})});setFailure(null);}
    }catch(e){if(!cancelled)setFailure({key:requestKey,text:errText(e)});}finally{inFlight=false;if(!cancelled)setLoading(false);}
   }
   void load();const timer=window.setInterval(()=>{if(!document.hidden)void load();},60_000);
