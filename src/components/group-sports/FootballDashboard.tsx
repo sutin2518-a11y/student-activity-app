@@ -1,4 +1,5 @@
 "use client";
+import {RegistrationEntrySearch,useRegistrationEntrySearch,readRegistrationEntries} from "@/components/group-sports/RegistrationEntrySearch";
 import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
 import { Fragment as InlineMatchFragment } from "react";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
@@ -81,7 +82,6 @@ export default function FootballDashboard(){
  const [managerPhone,setManagerPhone]=useState("");
  const [managerPhoto,setManagerPhoto]=useState<File|undefined>();
  const [backupBusy,setBackupBusy]=useState(false);
- const [savedEntries,setSavedEntries]=useState<SavedEntry[]>([]);
  const [selectedEntry,setSelectedEntry]=useState<RosterDetails|null>(null);
  const [importPreview,setImportPreview]=useState<ImportedFootballPlayer[]|null>(null);
  const [editMatch,setEditMatch]=useState<Match|null>(null);
@@ -129,7 +129,7 @@ export default function FootballDashboard(){
   finally{setLoading(false);}
  },[]);
  useEffect(()=>{void refresh();const params=new URLSearchParams(window.location.search);if(params.get("tab")==="registration")setTab("registration");/* unified-navigation-v1: football */const requested=params.get("code") as FootballCode;if(FOOTBALL_CODES.includes(requested))setCode(requested);},[refresh]);
- useEffect(()=>{setMessage("");setError("");setSelectedEntry(null);setSavedEntries([]);setPlayers([newPlayer()]);setCoaches([newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);setImportPreview(null);setEditMatch(null);setHistory([]);},[code]);
+ useEffect(()=>{setMessage("");setError("");setSelectedEntry(null);setPlayers([newPlayer()]);setCoaches([newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);setImportPreview(null);setEditMatch(null);setHistory([]);},[code]);
  useEffect(()=>{if(eligibleSchools.length&&!eligibleSchools.some(s=>s.id===schoolId))setSchoolId(eligibleSchools[0].id);},[schoolId,eligibleSchools]);
  useEffect(()=>{
   let active=true;
@@ -143,12 +143,9 @@ export default function FootballDashboard(){
   }catch{/* fail closed; server remains authoritative */}})();
   return ()=>{active=false;};
  },[email,isAdmin,selectedEvent?.id,selectedEvent?.status,loading,matches]);
- const loadEntries=useCallback(async()=>{if(!selectedEvent?.id||!email)return;
-  const r=await supabase.rpc("sports_football_my_entries",{p_event:selectedEvent.id});
-  if(r.error){setError(r.error.message);return;}
-  setSavedEntries(Array.isArray(r.data)?r.data as SavedEntry[]:[]);
- },[selectedEvent?.id,email]);
- useEffect(()=>{if(tab==="registration")void loadEntries();},[tab,loadEntries]);
+ const registrationSearch=useRegistrationEntrySearch(selectedEvent?.id||"",eligibleSchools,tab==="registration"&&!!email,true,true);
+ const savedEntries=registrationSearch.visible;
+ const loadEntries=async()=>{registrationSearch.refresh();};
  const standings=useMemo(()=>groupCodes.map(group=>({group,rows:makeStandings(eventTeams,eventMatches,group)})),[groupCodes.join("|"),teams,matches,selectedEvent?.id]);
  // Group qualification suggestions appear only when every group match has a result.
  const allGroupDone=eventMatches.filter(m=>m.stage==="group").every(m=>m.status==="completed");
@@ -196,7 +193,7 @@ export default function FootballDashboard(){
   setCoaches(details.coaches?.length?details.coaches.map(c=>({name:c.name,phone:c.phone})):[newCoach()]);
   setManagerName(details.coaches?.[0]?.manager_name||"");setManagerPhone(details.coaches?.[0]?.manager_phone||"");setManagerPhoto(undefined);setImportPreview(null);setTab("registration");
  }catch(e){setError(errorText(e));}finally{setBusy(false);}}
- async function register(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy||!selectedEvent||!schoolId||!canRegister)return;
+ async function register(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy||!selectedEvent||!schoolId||!canRegister||!eligibleSchools.some(s=>s.id===schoolId))return;
   if(!players.length||players.length>20){setError("ระบุรายชื่อนักกีฬา 1–20 คน");return;}
   if(!selectedEntry&&savedEntries.some(x=>x.school_id===schoolId)){setError("โรงเรียนนี้มีใบสมัครแล้ว กรุณาเปิดใบสมัครเดิมเพื่อแก้ไขหรือแนบรูป");return;}
   if(importPreview){setError("กรุณากด ใช้รายชื่อในฟอร์ม หลังตรวจ Excel ก่อนส่งใบสมัคร");return;}
@@ -209,6 +206,9 @@ export default function FootballDashboard(){
   if(selectedEntry&&selectedEntry.school_id!==schoolId){setError("ไม่สามารถเปลี่ยนโรงเรียนของใบสมัครเดิมได้");return;}
   if((managerPhoto||players.some(p=>p.photo)||coaches.some(c=>c.photo))&&!(await sportsConfirm("ตรวจสอบว่ารูปที่เลือกตรงกับชื่อของนักกีฬาและเจ้าหน้าที่แต่ละคนแล้ว ใช่หรือไม่?")))return;
   setBusy(true);setError("");try{
+    if(!eligibleSchools.some(s=>s.id===schoolId))throw new Error("ไม่มีสิทธิ์โรงเรียนนี้");
+    const existing=await readRegistrationEntries(selectedEvent.id,eligibleSchools,[schoolId],{excludeWithdrawn:true});
+    if(existing.length>1||(!selectedEntry&&existing.length)||(selectedEntry&&(existing.length!==1||existing[0].id!==selectedEntry.id)))throw new Error("ข้อมูลใบสมัครเปลี่ยนไป กรุณาค้นหาและเปิดใบสมัครเดิม");
     const roster=players.map(p=>({full_name:p.prefix+p.name.trim(),student_code:p.student_code.trim()||null,birth_date:p.birth_date,jersey_number:p.jersey_number,player_role:p.player_role,player_note:p.player_note}));
     const staffData=coaches.map((c,i)=>({name:c.name.trim(),phone:c.phone.trim(),...(i===0?{manager_name:managerName.trim(),manager_phone:managerPhone.trim()}:{})}));
     const result=selectedEntry&&!isAdmin?await supabase.rpc("sports_school_edit_team_v1",{p_entry:selectedEntry.id,p_event:selectedEvent.id,p_school:schoolId,p_players:roster,p_coaches:staffData,p_sport:"football"}):await supabase.rpc("sports_football_register_v3333",{p_entry:selectedEntry?.id||null,p_event:selectedEvent.id,p_school:schoolId,p_players:roster,p_coaches:staffData});
@@ -401,9 +401,9 @@ export default function FootballDashboard(){
       </fieldset></form>}
       {selectedEntry&&<div className="mt-5 rounded-xl border border-rose-200 p-4"><h3 className="font-black">ใบสมัคร: {selectedEntry.school_name}</h3><p className="mt-1 text-xs text-slate-600">แนบรูปนักกีฬาได้หลังบันทึกใบสมัคร โดยไม่ต้องลงทะเบียนใหม่</p><FootballSavedPhotos disabled={busy||backupBusy} key={selectedEntry.id} roster={{...selectedEntry,code}}/>
        <Link href={`/group-sports/football/print?entry=${encodeURIComponent(selectedEntry.id)}`} target="_blank" className={`${redButton} mt-3 inline-flex`}>พิมพ์ใบรายชื่อ / แผงรูป / บันทึก PDF ↗</Link></div>}
-      {!!email&&<div className="mt-5"><div className="flex justify-between gap-2"><h3 className="font-black">ใบสมัครที่บันทึกแล้ว ({savedEntries.length})</h3><button type="button" disabled={busy||backupBusy} onClick={()=>void loadEntries()} className={ghostButton}>รีเฟรช</button></div><div className="mt-2 space-y-2">{savedEntries.map(x=><div key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm"><div><strong>{x.school_name}</strong><p className="text-xs text-slate-500">{x.athlete_count} คน · รับข้อมูลแล้ว ตรวจตัวจริงที่สนาม</p></div><div className="flex gap-2"><button disabled={busy||backupBusy} onClick={()=>void loadRoster(x.id)} className={ghostButton}>ดูรายชื่อ / แนบรูป / แก้ไข</button><Link target="_blank" href={`/group-sports/football/print?entry=${encodeURIComponent(x.id)}`} className={ghostButton}>พิมพ์ PDF</Link></div></div>)}</div>
+      {!!email&&<div className="mt-5"><RegistrationEntrySearch search={registrationSearch} busy={busy}/><div className="mt-2 space-y-2">{savedEntries.map(x=><div key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm"><div><strong>{x.school_name}</strong><p className="text-xs text-slate-500">{x.athlete_count} คน · รับข้อมูลแล้ว ตรวจตัวจริงที่สนาม</p></div><div className="flex gap-2"><button disabled={busy||backupBusy} onClick={()=>void loadRoster(x.id)} className={ghostButton}>ดูรายชื่อ / แนบรูป / แก้ไข</button><Link target="_blank" href={`/group-sports/football/print?entry=${encodeURIComponent(x.id)}`} className={ghostButton}>พิมพ์ PDF</Link></div></div>)}</div>
        {!isAdmin&&savedEntries.map(x=><SchoolLateRosterAppend key={`append:${x.id}`} entryId={x.id} onSaved={()=>{void loadEntries();}}/>)}
-       {!savedEntries.length&&<p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-500">ยังไม่มีใบสมัครในรายการนี้</p>}
+       
       </div>}
     </section>}
     {tab==="rules"&&<section className={panel}><h2 className="text-lg font-black">ระเบียบการแข่งขันและแบบฟอร์ม</h2><p className="mt-2 text-sm leading-7 text-slate-600">ระบบแสดงระเบียบต้นฉบับเป็นเอกสารให้โรงเรียนอ่าน ไม่ใช้กติกาการเปลี่ยนตัว อายุที่เคยสังกัด หรือประวัติผู้เล่นมาตรวจสอบหรือบล็อกการสมัครอัตโนมัติ</p>

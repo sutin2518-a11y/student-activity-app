@@ -499,7 +499,7 @@ export default function GroupSportsDashboard() {
   const [eventFilter,setEventFilter] = useState("");
   const [athSearchSchool,setAthSearchSchool]=useState("");
   const [athSearchEvent,setAthSearchEvent]=useState("");
-  const [athAppliedSearch,setAthAppliedSearch]=useState<{school:string;event:string}|null>(null);
+  const [athAppliedSearch,setAthAppliedSearch]=useState<{school:string;event:string;sport:RegistrationSport|null}|null>(null);
   const [athSearchPage,setAthSearchPage]=useState(1);
   const [registrationScope, setRegistrationScope] = useState<RegistrationSport | null>(null);
   const [registrationEmbed, setRegistrationEmbed] = useState(false);
@@ -536,12 +536,13 @@ export default function GroupSportsDashboard() {
     const requested=new URLSearchParams(window.location.search).get('relay_school');
     if(requested&&entrySchools.some(s=>s.id===requested))setFormSchoolId(requested);
   },[registrationEmbed,registrationScope,formSchoolId,entrySchools]);
-  // Only the embedded athletics registration list is on-demand. Other sports and result forms retain their existing loading behavior.
-  const lazyAthEntries=registrationEmbed && registrationScope==="athletics" && tab==="entries";
+  // All registration lists are on-demand; result forms retain their existing loading behavior.
+  const lazyAthEntries=tab==="entries";
   const normalizeSchoolSearch=(value:string)=>value.normalize("NFC").trim().toLowerCase().replace(/\s+/g,"");
   const athSchoolQuery=athAppliedSearch ? normalizeSchoolSearch(athAppliedSearch.school) : "";
   const athSchoolIds=athAppliedSearch ? entrySchools.filter(s=>!athSchoolQuery || normalizeSchoolSearch(s.name).includes(athSchoolQuery)).map(s=>s.id).sort().join(",") : "";
-  const athEventIds=athAppliedSearch ? events.filter(e=>eventRegistrationSport(e)==="athletics" && e.competition_id===competition?.id && (!athAppliedSearch.event || e.id===athAppliedSearch.event)).map(e=>e.id).sort().join(",") : "";
+  const athEventIds=athAppliedSearch ? events.filter(e=>(!athAppliedSearch.sport || eventRegistrationSport(e)===athAppliedSearch.sport) && e.competition_id===competition?.id && (!athAppliedSearch.event || e.id===athAppliedSearch.event)).map(e=>e.id).sort().join(",") : "";
+  useEffect(()=>{setAthAppliedSearch(null);setAthSearchPage(1);setAthSearchSchool("");setAthSearchEvent("");},[tab,registrationScope]);
   const formSchoolName=entrySchools.find(s=>s.id===selectedSchoolId)?.name || "";
   const division=boxingDivision(chosenEvent?.event_code);
 
@@ -1956,7 +1957,7 @@ export default function GroupSportsDashboard() {
     else if (key === "program") { setScheduleView("schedule"); setTab("schedule"); }
     else if (key === "general") { setSchoolInfoSection("submission"); setTab("school_info"); }
     else if (key === "sports") { setScheduleView("schedule"); setTab("schedule"); }
-    else if (key === "register") { setRegistrationScope(null); setListSport("");setEventFilter("");setDetail(null);setTab("entries"); }
+    else if (key === "register") { setRegistrationScope(null); setListSport("");setEventFilter("");clearAthSearchResults();setTab("entries"); }
     else if (key === "about") { setTab("about"); }
     else { setTab(key as TabKey); }
     setError("");
@@ -1991,9 +1992,9 @@ export default function GroupSportsDashboard() {
     setAthAppliedSearch(null);setAthSearchPage(1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);
   }
   function runAthSearch(){
-    if(busy || !canManageSchool || (!athSearchEvent && !athSearchSchool.trim()))return;
+    if(busy || !canManageSchool || (!athSearchEvent && !athSearchSchool.trim() && !(registrationScope || listSport)))return;
     setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);
-    setAthSearchPage(1);setAthAppliedSearch({school:athSearchSchool.trim(),event:athSearchEvent});setEntryLoadError("");setEntryReload(v=>v+1);
+    setAthSearchPage(1);setAthAppliedSearch({school:athSearchSchool.trim(),event:athSearchEvent,sport:registrationScope||listSport||null});setEntryLoadError("");setEntryReload(v=>v+1);
   }
   if (registrationEmbed) {
     return (
@@ -2006,7 +2007,7 @@ export default function GroupSportsDashboard() {
               <p className="mt-1 text-xs text-slate-600">บันทึกใบสมัครผ่านระบบกลางเดิม · ตรวจสอบรายชื่อและเอกสารที่สนามแข่งขันจริง</p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {activeRegistrationSport && <Link href={`/group-sports/${activeRegistrationSport.key}`} className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-900 hover:bg-blue-50">กลับหน้าจัดการกีฬา</Link>}
+              {activeRegistrationSport && <a href={`/group-sports/${activeRegistrationSport.key}`} target="_top" className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-900 hover:bg-blue-50">กลับหน้าจัดการกีฬา</a>}
               <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">{lazyAthEntries?(loading?"กำลังโหลดข้อมูลการแข่งขัน…":"ค้นหาใบสมัครเมื่อต้องการ"):entryWaiting||loading?"กำลังโหลดใบสมัคร…":`รับข้อมูลแล้ว ${receivedEntries} ใบสมัคร`}</span>
             </div>
           </header>
@@ -2017,7 +2018,7 @@ export default function GroupSportsDashboard() {
             <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm">
               <h2 className="text-lg font-black text-[#07123d]">เข้าสู่ระบบโรงเรียนก่อนลงทะเบียน</h2>
               <p className="mt-2 text-sm leading-6 text-amber-900">หากต้องการลงทะเบียนนักกีฬา กรุณาเข้าสู่ระบบด้วยบัญชีโรงเรียนที่ได้รับสิทธิ์ในการแข่งขันนี้</p>
-              <Link href="/group-sports/login" className="mt-4 inline-flex rounded-xl bg-[#0755ce] px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800">เข้าสู่ระบบโรงเรียน →</Link>
+              <a href={registrationScope === "athletics" ? "/group-sports/login?return=athletics-registration" : "/group-sports/login"} target="_top" className="mt-4 inline-flex rounded-xl bg-[#0755ce] px-4 py-2.5 text-sm font-bold text-white hover:bg-blue-800">เข้าสู่ระบบโรงเรียน →</a>
             </section>
           ) : (
             <>
@@ -2035,11 +2036,11 @@ export default function GroupSportsDashboard() {
                   <div className="flex flex-wrap items-center gap-2">{!lazyAthEntries&&refreshEntryButton}{(!lazyAthEntries || (athAppliedSearch&&!entryWaiting&&!entryLoadError))&&<span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-800">{lazyAthEntries?"พบ ":""}{registrationRows.length} ใบสมัคร</span>}</div>
                 </div>
                 {lazyAthEntries&&<div className="mb-3 space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
-                  <p className="text-xs text-slate-600">ระบบจะไม่โหลดใบสมัครทั้งหมดอัตโนมัติ เลือกรายการแข่งขัน หรือพิมพ์ชื่อโรงเรียนอย่างน้อยหนึ่งช่อง แล้วกดค้นหา</p>
+                  <p className="text-xs text-slate-600">ระบบจะไม่โหลดใบสมัครทั้งหมดอัตโนมัติ เลือกประเภทกีฬา รายการแข่งขัน หรือพิมพ์ชื่อโรงเรียน แล้วกดค้นหา</p>
                   <form className="grid gap-2 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();runAthSearch();}}>
-                    <label className="text-xs font-bold text-blue-900">รายการแข่งขัน<select aria-label="ค้นหาใบสมัครตามรายการแข่งขัน" disabled={busy} className="mt-1 block min-h-10 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm text-slate-900" value={athSearchEvent} onChange={e=>{setAthSearchEvent(e.target.value);clearAthSearchResults();}}><option value="">ทุกรายการกรีฑา</option>{registrationEvents.filter(e=>e.competition_id===competition?.id).map(e=><option key={e.id} value={e.id}>{e.sport_name}</option>)}</select></label>
+                    <label className="text-xs font-bold text-blue-900">รายการแข่งขัน<select aria-label="ค้นหาใบสมัครตามรายการแข่งขัน" disabled={busy} className="mt-1 block min-h-10 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm text-slate-900" value={athSearchEvent} onChange={e=>{setAthSearchEvent(e.target.value);clearAthSearchResults();}}><option value="">ทุกรายการ{activeRegistrationSport?.name || "แข่งขัน"}</option>{registrationEvents.filter(e=>e.competition_id===competition?.id).map(e=><option key={e.id} value={e.id}>{e.sport_name}</option>)}</select></label>
                     <label className="text-xs font-bold text-blue-900">ชื่อโรงเรียน<input aria-label="ค้นหาใบสมัครตามชื่อโรงเรียน" disabled={busy} className="mt-1 block min-h-10 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm text-slate-900" type="search" placeholder="พิมพ์บางส่วน เช่น ฝายกวาง" value={athSearchSchool} onChange={e=>{setAthSearchSchool(e.target.value);clearAthSearchResults();}}/></label>
-                    <div className="flex flex-wrap gap-2 sm:col-span-2"><button type="submit" disabled={busy||(entryWaiting&&!entryLoadError)||(!athSearchEvent&&!athSearchSchool.trim())} className="rounded-lg bg-[#0755ce] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{entryWaiting&&!entryLoadError?"กำลังค้นหา…":"ค้นหาใบสมัคร"}</button><button type="button" disabled={busy} onClick={()=>{setAthSearchSchool("");setAthSearchEvent("");clearAthSearchResults();}} className="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-900 disabled:opacity-50">ล้างตัวกรอง / ซ่อนรายการ</button></div>
+                    <div className="flex flex-wrap gap-2 sm:col-span-2"><button type="submit" disabled={busy||(entryWaiting&&!entryLoadError)||(!athSearchEvent&&!athSearchSchool.trim()&&!(registrationScope||listSport))} className="rounded-lg bg-[#0755ce] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{entryWaiting&&!entryLoadError?"กำลังค้นหา…":"ค้นหาใบสมัคร"}</button><button type="button" disabled={busy} onClick={()=>{setAthSearchSchool("");setAthSearchEvent("");clearAthSearchResults();}} className="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-900 disabled:opacity-50">ล้างตัวกรอง / ซ่อนรายการ</button></div>
                   </form>
                 </div>}
                 {lazyAthEntries&&athAppliedSearch&&entryWaiting&&entryLoadPanel}
@@ -2153,7 +2154,7 @@ export default function GroupSportsDashboard() {
                     if (item.key === "entries") {
                       // The main registration menu opens the sport hub; keep any active form intact on repeated clicks.
                       if (tab !== "entries" || registrationScope) {
-                        setRegistrationScope(null);setListSport("");setEventFilter("");setFormOpen(false);setDetail(null);
+                        setRegistrationScope(null);setListSport("");setEventFilter("");setFormOpen(false);clearAthSearchResults();
                       }
                     } else {
                       setFormOpen(false);
@@ -2340,11 +2341,11 @@ export default function GroupSportsDashboard() {
         {isDemo && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"><strong>โหมดสาธิต:</strong> ข้อมูลโรงเรียน รายการแข่งขัน และผลการแข่งขันที่แสดงเป็นข้อมูลสมมติ การเพิ่มหรือแก้ไขในโหมดนี้จะอยู่เฉพาะหน้าจอและไม่บันทึกลง Supabase กรุณาติดตั้ง SQL Migration ก่อนใช้งานจริง</div>}
         {notice && <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>}
         {error && <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</div>}
-        {!loading && !entryWaiting && renderForm()}
+        {!loading && (!entryWaiting || lazyAthEntries) && renderForm()}
 
         {loading && !(tab === "overview" && publicReady) && tab !== "about" ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-sm text-slate-500 shadow-sm">กำลังโหลดข้อมูลการแข่งขัน...</div>
-        ) : entryWaiting ? entryLoadPanel : (
+        ) : entryWaiting && !lazyAthEntries ? entryLoadPanel : (
           <>
             {tab === "accounts" && (canManageAccounts ? <SchoolAccountsManager /> : (
               <section className="rounded-[28px] border border-slate-200 bg-white p-6 shadow-sm">
@@ -2419,37 +2420,40 @@ export default function GroupSportsDashboard() {
                 <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                   <div><h2 className="text-xl font-black text-slate-900">{activeRegistrationSport ? `ใบสมัคร · ${activeRegistrationSport.name}` : "ศูนย์ลงทะเบียนนักกีฬา"}</h2><p className="mt-1 text-sm text-slate-500">รับข้อมูลลงทะเบียนทันทีหลังส่งสำเร็จ · ตรวจตัวนักกีฬาและเอกสารหลักฐานที่สนามในวันแข่งขันจริง</p></div>
                   <div className="flex flex-wrap items-center gap-2">
-                    {refreshEntryButton}
+                    {athAppliedSearch&&refreshEntryButton}
                     {!formOpen && canManageSchool && (registrationScope || events.some(e=>!eventRegistrationSport(e))) && <button type="button" onClick={openNewRegistration} className="rounded-xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-red-800">＋ ลงทะเบียนรายการใหม่</button>}
                     {!isDemo && canManageSchool && !registrationScope && <button type="button" disabled={exportingEntries} onClick={()=>void exportRegistrations()} className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{exportingEntries ? "กำลังเตรียม Excel…" : rosterAdmin ? "ดาวน์โหลด Excel ทุกโรงเรียน" : "ดาวน์โหลด Excel ของโรงเรียน"}</button>}
                     {canManageAccounts && !registrationScope && <Link href="/group-sports/reset" className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-sm font-bold text-red-900 hover:bg-rose-100">รีเซตข้อมูลจริง (ระวัง)</Link>}
-                    <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">รับข้อมูลแล้ว {receivedEntries} / {scopedSchoolEntries.length}</span>
+                    <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">ค้นหาใบสมัครเมื่อต้องการ</span>
                   </div>
                 </div>
                 {activeRegistrationSport ? <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm font-bold text-blue-900"><span>{activeRegistrationSport.icon} {activeRegistrationSport.name} · แสดงเฉพาะรายการแข่งขันและใบสมัครประเภทนี้</span><div className="flex flex-wrap gap-3"><Link href={`/group-sports/${activeRegistrationSport.key}`} className="rounded-lg bg-[#0755ce] px-3 py-2 text-white">กลับระบบกีฬา</Link><a href="/group-sports?section=registration" className="rounded-lg border border-blue-200 bg-white px-3 py-2">เลือกกีฬาอื่น</a></div></div> : <>
                   <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5" aria-label="เลือกประเภทกีฬาที่ต้องการลงทะเบียน">
                     {REGISTRATION_SPORTS.map(sport=>{
                       const sportEvents=events.filter(e=>eventRegistrationSport(e)===sport.key);
-                      const ids=new Set(sportEvents.map(e=>e.id));
-                      const mine=schoolEntries.filter(e=>ids.has(e.event_id)&&(!schoolFilter||e.school_id===schoolFilter)&&!["withdrawn","cancelled"].includes(e.status));
                       return <a key={sport.key} href={registrationHref(sport)} className="flex min-w-0 flex-col gap-3 rounded-2xl border border-blue-200 bg-white p-4 shadow-sm transition hover:border-blue-500 hover:shadow-md focus-visible:outline-2 focus-visible:outline-blue-600">
                         <div className="flex items-center gap-3"><span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-xl text-2xl" style={{backgroundColor:sport.color}}>{sport.icon}</span><div className="min-w-0"><h3 className="font-black text-[#07123d]">{sport.name}</h3><p className="text-xs text-slate-600">{sportEvents.length} รายการแข่งขัน</p></div></div>
-                        {canManageSchool?<p className="text-xs text-slate-600">{mine.length} ใบสมัคร · {mine.reduce((n,e)=>n+(e.athlete_count||0),0)} รายชื่อ</p>:<p className="text-xs text-slate-600">เข้าสู่ระบบเพื่อดูใบสมัคร</p>}
+                        <p className="text-xs text-slate-600">{canManageSchool?"ค้นหาใบสมัครเมื่อต้องการ":"เข้าสู่ระบบเพื่อดูใบสมัคร"}</p>
                         <span className="mt-auto flex min-h-11 w-full items-center justify-center rounded-lg px-2 text-center text-sm font-bold" style={{backgroundColor:"#0755ce",color:"#fff"}}>ลงทะเบียนนักกีฬา →</span>
                       </a>;
                     })}
                   </div>
-                  <p className="mb-4 text-xs text-slate-600">ยอดรายชื่อจากใบสมัครกลางที่บัญชีนี้อ่านได้ ตามโรงเรียนที่เลือก (นับซ้ำได้หากคนเดียวสมัครหลายรายการ)</p>
+                  <p className="mb-4 text-xs text-slate-600">เลือกกีฬาเพื่อลงทะเบียน หรือค้นหาใบสมัครด้านล่าง ระบบไม่โหลดทะเบียนทั้งหมดเมื่อเปิดหน้า</p>
                 </>}
                 {canManageSchool && registrationCountsNote && <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{registrationCountsNote} · ตัวเลขอาจไม่ครบ</p>}
                 {!canManageSchool && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">หากต้องการลงทะเบียนนักกีฬา กรุณาเข้าสู่ระบบด้วยบัญชีโรงเรียนที่มีสิทธิ์การแข่งขันนี้ <Link href="/group-sports/login" className="font-bold underline">เข้าสู่ระบบโรงเรียน</Link></div>}
-                <div className={`mb-4 grid gap-2 ${registrationScope?"sm:grid-cols-2":"sm:grid-cols-3"}`}>
-                  {!registrationScope && <select aria-label="ประเภทกีฬา" className="rounded-lg border p-2" value={listSport} onChange={e=>{setListSport(e.target.value as RegistrationSport|"");setEventFilter("");setDetail(null);}}><option value="">ทุกประเภทกีฬา</option>{REGISTRATION_SPORTS.map(s=><option key={s.key} value={s.key}>{s.name}</option>)}</select>}
-                  <select aria-label="โรงเรียน" className="rounded-lg border p-2" value={schoolFilter} onChange={e=>setSchoolFilter(e.target.value)}><option value="">ทุกโรงเรียนที่ดูแล</option>{entrySchools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
-                  <select aria-label="รายการแข่งขัน" className="rounded-lg border p-2" value={eventFilter} onChange={e=>setEventFilter(e.target.value)}><option value="">{activeRegistrationSport ? `ทุกรายการ${activeRegistrationSport.name}` : "ทุกรายการแข่งขัน"}</option>{listEvents.map(e=><option key={e.id} value={e.id}>{e.sport_name}</option>)}</select>
-                </div>
-                {canManageSchool && <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-slate-600">พบ {registrationRows.length} ใบสมัครตามตัวกรอง</p><button type="button" disabled={busy||!registrationRows.length||registrationRows.length>50} onClick={()=>void printFilteredRosters()} className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-800 disabled:opacity-50">พิมพ์บัญชีรายชื่อตามตัวกรอง</button>{registrationRows.length>50&&<p className="w-full text-xs text-slate-500">กรองให้เหลือไม่เกิน 50 ใบสมัครต่อการพิมพ์หนึ่งครั้ง</p>}</div>}
-                {registrationRows.map(entry=><article key={entry.id} id={`sports-saved-entry-${entry.id}`} className={`scroll-mt-24 border-t py-3 ${detail?.entry.id === entry.id || (rosterTargetId === entry.id && rosterError) ? "rounded-xl bg-blue-50/60 px-3 ring-1 ring-blue-300" : ""}`}>
+                {canManageSchool&&<div className="mb-3 space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+                  <p className="text-xs text-slate-600">ระบบจะไม่โหลดใบสมัครทั้งหมดอัตโนมัติ เลือกประเภทกีฬา รายการแข่งขัน หรือพิมพ์ชื่อโรงเรียน แล้วกดค้นหา</p>
+                  <form className="grid gap-2 sm:grid-cols-3" onSubmit={e=>{e.preventDefault();runAthSearch();}}>
+                    {!registrationScope&&<label className="text-xs font-bold text-blue-900">ประเภทกีฬา<select className="mt-1 block min-h-10 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm" value={listSport} disabled={busy} onChange={e=>{setListSport(e.target.value as RegistrationSport|"");setAthSearchEvent("");clearAthSearchResults();}}><option value="">ทุกประเภทกีฬา</option>{REGISTRATION_SPORTS.map(s=><option key={s.key} value={s.key}>{s.name}</option>)}</select></label>}
+                    <label className="text-xs font-bold text-blue-900">รายการแข่งขัน<select aria-label="ค้นหาใบสมัครตามรายการแข่งขัน" disabled={busy} className="mt-1 block min-h-10 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm text-slate-900" value={athSearchEvent} onChange={e=>{setAthSearchEvent(e.target.value);clearAthSearchResults();}}><option value="">ทุกรายการ{activeRegistrationSport?.name || "แข่งขัน"}</option>{listEvents.filter(e=>e.competition_id===competition?.id).map(e=><option key={e.id} value={e.id}>{e.sport_name}</option>)}</select></label>
+                    <label className="text-xs font-bold text-blue-900">ชื่อโรงเรียน<input aria-label="ค้นหาใบสมัครตามชื่อโรงเรียน" disabled={busy} className="mt-1 block min-h-10 w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm text-slate-900" type="search" placeholder="พิมพ์บางส่วน เช่น ฝายกวาง" value={athSearchSchool} onChange={e=>{setAthSearchSchool(e.target.value);clearAthSearchResults();}}/></label>
+                    <div className="flex flex-wrap gap-2 sm:col-span-3"><button type="submit" disabled={busy||(entryWaiting&&!entryLoadError)||(!athSearchEvent&&!athSearchSchool.trim()&&!(registrationScope||listSport))} className="rounded-lg bg-[#0755ce] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{entryWaiting&&!entryLoadError?"กำลังค้นหา…":"ค้นหาใบสมัคร"}</button><button type="button" disabled={busy} onClick={()=>{setAthSearchSchool("");setAthSearchEvent("");setListSport("");clearAthSearchResults();}} className="rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-bold text-blue-900 disabled:opacity-50">ล้างตัวกรอง / ซ่อนรายการ</button></div>
+                  </form>
+                </div>}
+                {lazyAthEntries&&athAppliedSearch&&entryWaiting&&entryLoadPanel}
+                {canManageSchool && athAppliedSearch && !entryWaiting && !entryLoadError && <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-slate-600">พบ {registrationRows.length} ใบสมัครตามตัวกรอง</p><button type="button" disabled={busy||!registrationRows.length||registrationRows.length>50} onClick={()=>void printFilteredRosters()} className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-800 disabled:opacity-50">พิมพ์บัญชีรายชื่อตามตัวกรอง</button>{registrationRows.length>50&&<p className="w-full text-xs text-slate-500">กรองให้เหลือไม่เกิน 50 ใบสมัครต่อการพิมพ์หนึ่งครั้ง</p>}</div>}
+                {visibleAthRows.map(entry=><article key={entry.id} id={`sports-saved-entry-${entry.id}`} className={`scroll-mt-24 border-t py-3 ${detail?.entry.id === entry.id || (rosterTargetId === entry.id && rosterError) ? "rounded-xl bg-blue-50/60 px-3 ring-1 ring-blue-300" : ""}`}>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                   <div><strong>{schoolById.get(entry.school_id)?.name} · {entry.entry_name}</strong><p className="text-sm">{eventById.get(entry.event_id)?.sport_name} · {entry.coach_name||"ไม่ระบุครูผู้ควบคุม"} · {entry.athlete_count} คน</p>
                     <p className="text-sm font-bold text-emerald-800">{statusLabel(entry.status)}</p></div>
@@ -2486,7 +2490,11 @@ export default function GroupSportsDashboard() {
                       </div>}
                   </section>}
                 </article>)}
-                {!registrationRows.length && <p className="rounded-xl bg-slate-50 p-5">ยังไม่มีใบสมัครตามเงื่อนไขนี้</p>}
+                {canManageSchool&&!registrationRows.length && (!athAppliedSearch ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">ยังไม่ได้ค้นหา · ใบสมัครเดิมยังอยู่ครบ</p> : !entryWaiting&&!entryLoadError ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">ไม่พบใบสมัครตามเงื่อนไขที่ค้นหา</p> : null)}
+                {lazyAthEntries&&athAppliedSearch&&athPageCount>1&&<div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 pt-3 text-sm">
+                  <span>หน้า {athCurrentPage} / {athPageCount} · แสดง {(athCurrentPage-1)*athPageSize+1}–{Math.min(athCurrentPage*athPageSize,registrationRows.length)} จาก {registrationRows.length} ใบสมัคร</span>
+                  <div className="flex gap-2"><button type="button" disabled={busy||athCurrentPage<=1} onClick={()=>{setAthSearchPage(athCurrentPage-1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);}} className="rounded-lg border border-blue-200 px-3 py-2 font-bold text-blue-900 disabled:opacity-40">ก่อนหน้า</button><button type="button" disabled={busy||athCurrentPage>=athPageCount} onClick={()=>{setAthSearchPage(athCurrentPage+1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);}} className="rounded-lg border border-blue-200 px-3 py-2 font-bold text-blue-900 disabled:opacity-40">ถัดไป</button></div>
+                </div>}
               </section>
             )}
 

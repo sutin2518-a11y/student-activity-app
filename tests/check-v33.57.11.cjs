@@ -9,19 +9,19 @@ check('TSX syntax',()=>{
  const r=ts.transpileModule(source,{fileName:'GroupSportsDashboard.tsx',compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.ESNext},reportDiagnostics:true});
  assert.equal((r.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error).length,0);
 });
-check('athletics embed only; no initial search',()=>{
- assert(source.includes('registrationEmbed && registrationScope==="athletics" && tab==="entries"'));
- assert(source.includes('useState<{school:string;event:string}|null>(null)'));
+check('registration tabs; no initial search (extended by v33.57.12)',()=>{
+ assert(source.includes('const lazyAthEntries=tab==="entries"'));
+ assert(source.includes('useState<{school:string;event:string;sport:RegistrationSport|null}|null>(null)'));
  assert(source.includes('(!lazyAthEntries || (canManageSchool && !!athAppliedSearch))'));
  assert(source.includes('if (!requestedEntryKey || loading)'));
 });
-const block=source.slice(source.indexOf('  const normalizeSchoolSearch='),source.indexOf('  const formSchoolName='));
+const block=source.slice(source.indexOf('  const normalizeSchoolSearch='),source.indexOf('  useEffect(()=>{setAthAppliedSearch(null);'));
 assert(block.includes('const athEventIds='));
 const js=ts.transpileModule(block+'\nreturn {schoolIds:athSchoolIds,eventIds:athEventIds};',{compilerOptions:{target:ts.ScriptTarget.ES2020}}).outputText;
 const compute=new Function('athAppliedSearch','entrySchools','events','competition','eventRegistrationSport',js);
 const schools=[{id:'a',name:'โรงเรียนฝายกวางวิทยาคม'},{id:'b',name:'โรงเรียนภูซางวิทยาคม'}];
 const events=[{id:'101',competition_id:'c',sport:'athletics'},{id:'102',competition_id:'c',sport:'athletics'},{id:'f',competition_id:'c',sport:'football'},{id:'old',competition_id:'old',sport:'athletics'}];
-function plan(search,allowed=schools){return compute(search,allowed,events,{id:'c'},e=>e.sport);}
+function plan(search,allowed=schools){return compute(search?{...search,sport:"athletics"}:null,allowed,events,{id:'c'},e=>e.sport);}
 check('no search returns no IDs',()=>assert.deepEqual(plan(null),{schoolIds:'',eventIds:''}));
 check('event-only search is restricted to allowed schools and selected event',()=>assert.deepEqual(plan({school:'',event:'101'}),{schoolIds:'a,b',eventIds:'101'}));
 check('partial school search handles whitespace',()=>assert.deepEqual(plan({school:' ฝาย กวาง ',event:''}),{schoolIds:'a',eventIds:'101,102'}));

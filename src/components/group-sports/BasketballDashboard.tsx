@@ -1,4 +1,5 @@
 "use client";
+import {RegistrationEntrySearch,useRegistrationEntrySearch,readRegistrationEntries} from "@/components/group-sports/RegistrationEntrySearch";
 import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
 import { Fragment as InlineMatchFragment } from "react";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
@@ -81,7 +82,6 @@ export default function BasketballDashboard(){
  const [managerName,setManagerName]=useState("");
  const [managerPhone,setManagerPhone]=useState("");
  const [managerPhoto,setManagerPhoto]=useState<File|undefined>();
- const [savedEntries,setSavedEntries]=useState<SavedEntry[]>([]);
  const [selectedEntry,setSelectedEntry]=useState<RosterDetails|null>(null);
  const [importPreview,setImportPreview]=useState<ImportedBasketballPlayer[]|null>(null);
  const [editMatch,setEditMatch]=useState<Match|null>(null);
@@ -129,14 +129,11 @@ export default function BasketballDashboard(){
  },[]);
  useEffect(()=>{void refresh(); const params=new URLSearchParams(window.location.search); const requested=params.get("code"); if(BASKETBALL_CODES.includes(requested as BasketballCode))setCode(requested as BasketballCode);if(params.get("tab")==="registration")setTab("registration");},[refresh]);
  useEffect(()=>{const timer=window.setInterval(()=>{if(!document.hidden && !editMatch && tab!=="registration")void refresh();},45000);return()=>window.clearInterval(timer);},[refresh,editMatch,tab]);
- useEffect(()=>{setMessage("");setError("");setSelectedEntry(null);setSavedEntries([]);setPlayers(Array.from({length:7},newPlayer));setCoaches([newCoach(),newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);setImportPreview(null);setEditMatch(null);setHistory([]);},[code]);
+ useEffect(()=>{setMessage("");setError("");setSelectedEntry(null);setPlayers(Array.from({length:7},newPlayer));setCoaches([newCoach(),newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);setImportPreview(null);setEditMatch(null);setHistory([]);},[code]);
  useEffect(()=>{if(eligibleSchools.length&&!eligibleSchools.some(s=>s.id===schoolId))setSchoolId(eligibleSchools[0].id);},[schoolId,eligibleSchools]);
- const loadEntries=useCallback(async()=>{if(!selectedEvent?.id||!email)return;
-  const r=await supabase.rpc("sports_basketball_my_entries",{p_event:selectedEvent.id});
-  if(r.error){setError(r.error.message);return;}
-  setSavedEntries(Array.isArray(r.data)?r.data as SavedEntry[]:[]);
- },[selectedEvent?.id,email]);
- useEffect(()=>{if(tab==="registration")void loadEntries();},[tab,loadEntries]);
+ const registrationSearch=useRegistrationEntrySearch(selectedEvent?.id||"",eligibleSchools,tab==="registration"&&!!email,true,true);
+ const savedEntries=registrationSearch.visible;
+ const loadEntries=async()=>{registrationSearch.refresh();};
  const standings=useMemo(()=>groupCodes.map(group=>({group,rows:makeStandings(eventTeams,eventMatches,group)})),[groupCodes.join("|"),teams,matches,selectedEvent?.id]);
  // Group qualification suggestions appear only when every group match has a result.
  const groupMatches=eventMatches.filter(m=>m.stage==="group");
@@ -185,7 +182,7 @@ export default function BasketballDashboard(){
   setCoaches(Array.from({length:2},(_,i)=>({name:details.coaches?.[i]?.name||"",phone:details.coaches?.[i]?.phone||""})));
   setManagerName(details.coaches?.[0]?.manager_name||"");setManagerPhone(details.coaches?.[0]?.manager_phone||"");setManagerPhoto(undefined);setImportPreview(null);setTab("registration");
  }catch(e){setError(errorText(e));}finally{setBusy(false);}}
- async function register(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy||!selectedEvent||!schoolId||!canRegister)return;
+ async function register(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy||!selectedEvent||!schoolId||!canRegister||!eligibleSchools.some(s=>s.id===schoolId))return;
   const submittedPlayers=players.filter((p,i)=>i<7||hasPlayerData(p));
   if(submittedPlayers.length<7 || submittedPlayers.length>12){setError("ต้องลงทะเบียนนักกีฬา 7–12 คนต่อทีม");return;}
   if(importPreview){setError("กรุณากด ใช้รายชื่อในฟอร์ม หลังตรวจ Excel ก่อนส่งใบสมัคร");return;}
@@ -197,9 +194,7 @@ export default function BasketballDashboard(){
    if(!selectedEntry&&savedEntries.some(x=>x.school_id===schoolId)){setError("โรงเรียนนี้มีใบสมัครแล้ว กรุณาเปิดใบสมัครเดิมเพื่อแก้ไข");return;}
    if((players.some(p=>p.photo)||coaches.some(c=>c.photo)||managerPhoto)&&!(await sportsConfirm("ยืนยันว่ารูปที่เลือกตรงกับชื่อของแต่ละคนก่อนส่งใบสมัคร?")))return;
    setBusy(true);setError("");try{
-    const current=await supabase.rpc("sports_basketball_my_entries",{p_event:selectedEvent.id});
-    if(current.error||!Array.isArray(current.data))throw new Error(current.error?.message||"ตรวจใบสมัครเดิมไม่สำเร็จ");
-    const existing=(current.data as SavedEntry[]).filter(x=>x.school_id===schoolId);
+    const existing=await readRegistrationEntries(selectedEvent.id,eligibleSchools,[schoolId],{excludeWithdrawn:true});
     if(existing.length>1||(!selectedEntry&&existing.length)||(selectedEntry&&(existing.length!==1||existing[0].id!==selectedEntry.id)))throw new Error("ข้อมูลใบสมัครเปลี่ยนไป กรุณารีเฟรชและเปิดใบสมัครเดิม");
     const roster=submittedPlayers.map(p=>({full_name:p.prefix+p.name.trim(),student_code:p.student_code.trim()||null,grade_level:p.grade_level||null,birth_date:p.birth_date||null,jersey_number:p.jersey_number,player_role:p.player_role,player_note:p.player_note}));
     const staff=coaches.map((c,i)=>({name:c.name.trim(),phone:c.phone.trim(),...(i===0?{manager_name:managerName.trim(),manager_phone:managerPhone.trim()}: {})}));
@@ -357,9 +352,9 @@ export default function BasketballDashboard(){
       </fieldset></form>}
       {selectedEntry&&!busy&&<div className="mt-5 rounded-xl border border-blue-200 p-4"><h3 className="font-black">ใบสมัคร: {selectedEntry.school_name}</h3><p className="mt-1 text-xs text-slate-600">ตรวจรูปที่บันทึกแล้ว หรือแนบ/เปลี่ยนรูปเพิ่มเติมโดยไม่ต้องลงทะเบียนใหม่</p><AthletePhotoManager entryId={selectedEntry.id} athletes={selectedEntry.players.map(p=>({full_name:p.full_name,student_code:p.student_code}))}/><FootballStaffPhotoManager entryId={selectedEntry.id} coaches={selectedEntry.coaches||[]}/>
        <Link href={`/group-sports/basketball/print?entry=${encodeURIComponent(selectedEntry.id)}`} target="_blank" className={`${primaryButton} mt-3 inline-flex`}>พิมพ์ใบรายชื่อ / แผงรูป / บันทึก PDF ↗</Link></div>}
-      {!!email&&<div className="mt-5"><div className="flex justify-between gap-2"><h3 className="font-black">ใบสมัครที่บันทึกแล้ว ({savedEntries.length})</h3><button type="button" onClick={()=>void loadEntries()} className={ghostButton}>รีเฟรช</button></div><div className="mt-2 space-y-2">{savedEntries.map(x=><div key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm"><div><strong>{x.school_name}</strong><p className="text-xs text-slate-500">{x.athlete_count} คน · รับข้อมูลแล้ว ตรวจตัวจริงที่สนาม</p></div><div className="flex gap-2"><button disabled={busy} onClick={()=>void loadRoster(x.id)} className={ghostButton}>ดูรายชื่อ / แนบรูป / แก้ไข</button><Link target="_blank" href={`/group-sports/basketball/print?entry=${encodeURIComponent(x.id)}`} className={ghostButton}>พิมพ์ PDF</Link></div></div>)}</div>
+      {!!email&&<div className="mt-5"><RegistrationEntrySearch search={registrationSearch} busy={busy}/><div className="mt-2 space-y-2">{savedEntries.map(x=><div key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm"><div><strong>{x.school_name}</strong><p className="text-xs text-slate-500">{x.athlete_count} คน · รับข้อมูลแล้ว ตรวจตัวจริงที่สนาม</p></div><div className="flex gap-2"><button disabled={busy} onClick={()=>void loadRoster(x.id)} className={ghostButton}>ดูรายชื่อ / แนบรูป / แก้ไข</button><Link target="_blank" href={`/group-sports/basketball/print?entry=${encodeURIComponent(x.id)}`} className={ghostButton}>พิมพ์ PDF</Link></div></div>)}</div>
        {!isAdmin&&savedEntries.map(x=><SchoolLateRosterAppend key={`append:${x.id}`} entryId={x.id} onSaved={()=>{void loadEntries();}}/>)}
-       {!savedEntries.length&&<p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-500">ยังไม่มีใบสมัครในรายการนี้</p>}
+       
       </div>}
     </section>}
     {tab==="rules"&&<section className={panel}><h2 className="text-lg font-black">ระเบียบการแข่งขันและแบบฟอร์ม</h2><p className="mt-2 text-sm leading-7 text-slate-600">4 ควอเตอร์ ควอเตอร์ละ 8 นาที (รอบรอง/ชิงชายไม่จำกัดอายุ 10 นาทีแบบหยุดเวลา) · พัก 2/5/2 นาที · ชนะ 2 แพ้ 0 · ต่อเวลาครั้งละ 5 นาที · นักกีฬา 7–12 คน เจ้าหน้าที่ 3 คน · ยืนยันรายชื่อผู้เล่น 5 คนแรกก่อนแข่ง 15 นาที</p>

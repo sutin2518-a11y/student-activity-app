@@ -1,4 +1,5 @@
 "use client";
+import {RegistrationEntrySearch,useRegistrationEntrySearch,readRegistrationEntries} from "@/components/group-sports/RegistrationEntrySearch";
 import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
 import { Fragment as InlineMatchFragment } from "react";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
@@ -83,7 +84,6 @@ export default function FutsalDashboard(){
  const [controllerName,setControllerName]=useState("");
  const [controllerPhone,setControllerPhone]=useState("");
  const [controllerPhoto,setControllerPhoto]=useState<File|undefined>();
- const [savedEntries,setSavedEntries]=useState<SavedEntry[]>([]);
  const [selectedEntry,setSelectedEntry]=useState<RosterDetails|null>(null);
  const [importPreview,setImportPreview]=useState<ImportedFutsalPlayer[]|null>(null);
  const [editMatch,setEditMatch]=useState<Match|null>(null);
@@ -131,14 +131,11 @@ export default function FutsalDashboard(){
  },[]);
  useEffect(()=>{void refresh(); const params=new URLSearchParams(window.location.search); const requested=params.get("code"); if(FUTSAL_CODES.includes(requested as FutsalCode))setCode(requested as FutsalCode);if(params.get("tab")==="registration")setTab("registration");},[refresh]);
  useEffect(()=>{const timer=window.setInterval(()=>{if(!document.hidden && !editMatch && tab!=="registration")void refresh();},45000);return()=>window.clearInterval(timer);},[refresh,editMatch,tab]);
- useEffect(()=>{setMessage("");setError("");setSelectedEntry(null);setSavedEntries([]);setPlayers(Array.from({length:10},newPlayer));setCoaches([newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);setControllerName("");setControllerPhone("");setControllerPhoto(undefined);setImportPreview(null);setEditMatch(null);setHistory([]);},[code]);
+ useEffect(()=>{setMessage("");setError("");setSelectedEntry(null);setPlayers(Array.from({length:10},newPlayer));setCoaches([newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);setControllerName("");setControllerPhone("");setControllerPhoto(undefined);setImportPreview(null);setEditMatch(null);setHistory([]);},[code]);
  useEffect(()=>{if(eligibleSchools.length&&!eligibleSchools.some(s=>s.id===schoolId))setSchoolId(eligibleSchools[0].id);},[schoolId,eligibleSchools]);
- const loadEntries=useCallback(async()=>{if(!selectedEvent?.id||!email)return;
-  const r=await supabase.rpc("sports_futsal_my_entries",{p_event:selectedEvent.id});
-  if(r.error){setError(r.error.message);return;}
-  setSavedEntries(Array.isArray(r.data)?r.data as SavedEntry[]:[]);
- },[selectedEvent?.id,email]);
- useEffect(()=>{if(tab==="registration")void loadEntries();},[tab,loadEntries]);
+ const registrationSearch=useRegistrationEntrySearch(selectedEvent?.id||"",eligibleSchools,tab==="registration"&&!!email,true,true);
+ const savedEntries=registrationSearch.visible;
+ const loadEntries=async()=>{registrationSearch.refresh();};
  const standings=useMemo(()=>groupCodes.map(group=>({group,rows:makeStandings(eventTeams,eventMatches,group)})),[groupCodes.join("|"),teams,matches,selectedEvent?.id]);
  // Group qualification suggestions appear only when every group match has a result.
  const groupMatches=eventMatches.filter(m=>m.stage==="group");
@@ -187,7 +184,7 @@ export default function FutsalDashboard(){
   setCoaches(details.coaches?.length?details.coaches.map(c=>({name:c.name,phone:c.phone})):[newCoach()]);
   setManagerName(details.coaches?.[0]?.manager_name||"");setManagerPhone(details.coaches?.[0]?.manager_phone||"");setManagerPhoto(undefined);setControllerName(details.coaches?.[0]?.controller_name||"");setControllerPhone(details.coaches?.[0]?.controller_phone||"");setControllerPhoto(undefined);setImportPreview(null);setTab("registration");
  }catch(e){setError(errorText(e));}finally{setBusy(false);}}
- async function register(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy||!selectedEvent||!schoolId||!canRegister)return;
+ async function register(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy||!selectedEvent||!schoolId||!canRegister||!eligibleSchools.some(s=>s.id===schoolId))return;
   if(players.length<10 || players.length>14){setError("ต้องลงทะเบียนนักกีฬา 10–14 คนต่อทีม");return;}
   if(code==="GS3-FS-15M" && players.some(p=>p.birth_date && p.birth_date<"2011-01-01")){setError("รุ่น 15 ปี ชาย ต้องเกิดตั้งแต่ พ.ศ. 2554 เป็นต้นไป");return;}
   if(importPreview){setError("กรุณากด ใช้รายชื่อในฟอร์ม หลังตรวจ Excel ก่อนส่งใบสมัคร");return;}
@@ -202,9 +199,7 @@ export default function FutsalDashboard(){
   if(!selectedEntry&&savedEntries.some(x=>x.school_id===schoolId)){setError("โรงเรียนนี้มีใบสมัครแล้ว กรุณาเปิดใบสมัครเดิมเพื่อแก้ไข");return;}
   if((players.some(p=>p.photo)||coaches.some(c=>c.photo)||managerPhoto||controllerPhoto)&&!(await sportsConfirm("ตรวจสอบแล้วว่ารูปที่เลือกตรงกับชื่อและหมายเลขของแต่ละคน ใช่หรือไม่?")))return;
   setBusy(true);setError("");try{
-    const current=await supabase.rpc("sports_futsal_my_entries",{p_event:selectedEvent.id});
-    if(current.error||!Array.isArray(current.data))throw new Error(current.error?.message||"ตรวจใบสมัครเดิมไม่สำเร็จ");
-    const existing=(current.data as SavedEntry[]).filter(x=>x.school_id===schoolId);
+    const existing=await readRegistrationEntries(selectedEvent.id,eligibleSchools,[schoolId],{excludeWithdrawn:true});
     if(existing.length>1||(!selectedEntry&&existing.length)|| (selectedEntry&&(existing.length!==1||existing[0].id!==selectedEntry.id)))throw new Error("ข้อมูลใบสมัครเปลี่ยนไป กรุณารีเฟรชและเปิดใบสมัครเดิม");
     const roster=players.map(p=>({full_name:p.prefix+p.name.trim(),student_code:p.student_code.trim()||null,grade_level:p.grade_level||null,birth_date:p.birth_date,jersey_number:p.jersey_number,player_role:p.player_role,player_note:p.player_note}));
     const staffData=coaches.map((c,i)=>({name:c.name.trim(),phone:c.phone.trim(),...(i===0?{manager_name:managerName.trim(),manager_phone:managerPhone.trim(),controller_name:controllerName.trim(),controller_phone:controllerPhone.trim()}: {})}));
@@ -360,9 +355,9 @@ export default function FutsalDashboard(){
       </fieldset></form>}
       {selectedEntry&&!busy&&<div className="mt-5 rounded-xl border border-blue-200 p-4"><h3 className="font-black">ใบสมัคร: {selectedEntry.school_name}</h3><p className="mt-1 text-xs text-slate-600">ตรวจรูปที่บันทึกแล้ว หรือแนบ/เปลี่ยนรูปเพิ่มเติมโดยไม่ต้องลงทะเบียนใหม่</p><AthletePhotoManager entryId={selectedEntry.id} athletes={selectedEntry.players.map(p=>({full_name:p.full_name,student_code:p.student_code}))}/><FutsalStaffPhotoManager entryId={selectedEntry.id} coaches={selectedEntry.coaches||[]}/>
        <Link href={`/group-sports/futsal/print?entry=${encodeURIComponent(selectedEntry.id)}`} target="_blank" className={`${primaryButton} mt-3 inline-flex`}>พิมพ์ใบรายชื่อ / แผงรูป / บันทึก PDF ↗</Link></div>}
-      {!!email&&<div className="mt-5"><div className="flex justify-between gap-2"><h3 className="font-black">ใบสมัครที่บันทึกแล้ว ({savedEntries.length})</h3><button type="button" disabled={busy} onClick={()=>void loadEntries()} className={ghostButton}>รีเฟรช</button></div><div className="mt-2 space-y-2">{savedEntries.map(x=><div key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm"><div><strong>{x.school_name}</strong><p className="text-xs text-slate-500">{x.athlete_count} คน · รับข้อมูลแล้ว ตรวจตัวจริงที่สนาม</p></div><div className="flex gap-2"><button disabled={busy} onClick={()=>void loadRoster(x.id)} className={ghostButton}>ดูรายชื่อ / แนบรูป / แก้ไข</button><Link target="_blank" href={`/group-sports/futsal/print?entry=${encodeURIComponent(x.id)}`} className={ghostButton}>พิมพ์ PDF</Link></div></div>)}</div>
+      {!!email&&<div className="mt-5"><RegistrationEntrySearch search={registrationSearch} busy={busy}/><div className="mt-2 space-y-2">{savedEntries.map(x=><div key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 p-3 text-sm"><div><strong>{x.school_name}</strong><p className="text-xs text-slate-500">{x.athlete_count} คน · รับข้อมูลแล้ว ตรวจตัวจริงที่สนาม</p></div><div className="flex gap-2"><button disabled={busy} onClick={()=>void loadRoster(x.id)} className={ghostButton}>ดูรายชื่อ / แนบรูป / แก้ไข</button><Link target="_blank" href={`/group-sports/futsal/print?entry=${encodeURIComponent(x.id)}`} className={ghostButton}>พิมพ์ PDF</Link></div></div>)}</div>
        {!isAdmin&&savedEntries.map(x=><SchoolLateRosterAppend key={`append:${x.id}`} entryId={x.id} onSaved={()=>{void loadEntries();}}/>)}
-       {!savedEntries.length&&<p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-500">ยังไม่มีใบสมัครในรายการนี้</p>}
+       
       </div>}
     </section>}
     {tab==="rules"&&<section className={panel}><h2 className="text-lg font-black">ระเบียบการแข่งขันและแบบฟอร์ม</h2><p className="mt-2 text-sm leading-7 text-slate-600">ครึ่งละ 20 นาที พัก 5 นาที เปลี่ยนตัวได้ตลอดเวลา · รอบแบ่งกลุ่มชนะ 3 แพ้ 0 · เสมอยิงจุดโทษ 3 คน · ชายหนึ่งคนเล่นได้ทีมเดียว · ตรวจบัตรประชาชนจริงทุกแมตช์ และใบเหลือง/แดงตามระเบียบ</p>
