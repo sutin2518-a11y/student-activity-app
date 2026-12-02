@@ -57,7 +57,7 @@ export default function AthleticsRelayRosterPicker({schoolId,eventId,memberNames
           return !takenNames.has(normalizedAthleteIdentity(x.full_name));
         });
         return <label key={i} className="rounded-lg border border-blue-200 bg-white p-2 text-xs font-semibold text-slate-800">
-          <span>สมาชิกคนที่ {i+1}</span>
+          <span>{i<4?"ตัวจริง":"ตัวสำรอง"} คนที่ {i+1}</span>
           <select className="mt-1 block w-full rounded-md border border-blue-200 bg-white px-2 py-2 text-sm" value={current} disabled={!!disabled||loading||!schoolId||!eventId}
             onChange={e=>onChoose(i,rows.find(r=>r.athlete_id===e.target.value)??null)}>
             <option value="">+ เพิ่มนักกีฬาใหม่ / กรอกด้วยตนเอง</option>
@@ -68,6 +68,6 @@ export default function AthleticsRelayRosterPicker({schoolId,eventId,memberNames
         </label>;
       })}
     </div>
-    <p className="mt-2 text-xs text-amber-800">หากไม่มีรหัสนักเรียน กรุณาตรวจสอบตัวบุคคลก่อนเลือกคนชื่อซ้ำ · สมาชิกทีม 4 คนต้องไม่ซ้ำกัน</p>
+    <p className="mt-2 text-xs text-amber-800">หากไม่มีรหัสนักเรียน กรุณาตรวจสอบตัวบุคคลก่อนเลือกคนชื่อซ้ำ · สมาชิกทีม 4–6 คนต้องไม่ซ้ำกัน</p>
   </div>;
 }

@@ -1166,8 +1166,9 @@ export default function GroupSportsDashboard() {
     const missingName = players.findIndex(player => !player.full_name.trim());
     if (missingName !== -1) return showRegistrationError(`นักกีฬาคนที่ ${missingName + 1}: กรุณากรอกชื่อ–สกุล`);
     if (athletes.some(a=>!a.full_name)) return showRegistrationError("กรุณากรอกชื่อผู้เล่นทุกแถว");
-    if(chosenIsAthleticsRelay&&!editEntry){
-      if(athletes.length!==4)return showRegistrationError("ทีมวิ่งผลัดต้องมีนักกีฬา 4 คน");
+    if(chosenIsAthleticsRelay){
+      if(editEntry)return showRegistrationError("ใช้เมนูเพิ่มตัวสำรองหรือแก้ไขครูโดยเฉพาะ");
+      if(athletes.length<4||athletes.length>6)return showRegistrationError("วิ่งผลัดตัวจริง 4 คน สำรองได้ 0–2 คน");
       if(duplicateRelayMembers(players))return showRegistrationError("มีนักกีฬาหรือรหัสนักเรียนซ้ำในทีมผลัด กรุณาเลือกสมาชิกไม่ซ้ำกัน");
       const chosenIds=relaySourceIds.filter((x):x is string=>!!x);
       if(new Set(chosenIds).size!==chosenIds.length)return showRegistrationError("เลือกสมาชิกจากทะเบียนซ้ำกันในทีมเดียว");
@@ -1400,7 +1401,9 @@ export default function GroupSportsDashboard() {
     if(!source || source.status!=="registration") return [];
     const relay=isAthleticsRelay(source);
     const n=entry.athlete_count;
-    if(n!==(relay?4:1)) return [];
+    // Missing counts must not be treated as valid roster sizes.
+    if(typeof n!=="number" || !Number.isInteger(n)) return [];
+    if(relay?(n<4||n>6):n!==1) return [];
     return events.filter(ev=>ev.id!==source.id && ev.competition_id===entry.competition_id &&
       ev.event_type==="athletics" && ev.event_code?.startsWith("GS3-AT-") && ev.status==="registration" &&
       ev.gender_rule===source.gender_rule && isAthleticsRelay(ev)===relay &&
@@ -1444,7 +1447,7 @@ export default function GroupSportsDashboard() {
       <p>รายการเดิม: <strong>{eventById.get(entry.event_id)?.sport_name}</strong> · {entry.athlete_count} คน</p>
       <label className="block font-bold">รายการใหม่<select disabled={busy} className="mt-1 block w-full rounded-lg border border-blue-300 bg-white p-2" value={move.to} onChange={e=>setAthMove({...move,to:e.target.value,confirmed:false,error:""})}><option value="">เลือกรายการกรีฑาที่ถูกต้อง</option>{options.map(ev=><option key={ev.id} value={ev.id}>{ev.sport_name}</option>)}</select></label>
       {options.length>0 && <p className="text-xs text-blue-800">พบ {options.length} รายการที่ตรงเพศและประเภทเดี่ยว/ผลัด · ระบบจะตรวจเงื่อนไขการแข่งขันซ้ำก่อนบันทึก</p>}
-      {!options.length && <div className="rounded-lg bg-amber-50 p-2 text-amber-900">{eventById.get(entry.event_id)?.status!=="registration" ? "รายการเดิมไม่ได้อยู่ในสถานะเปิดรับสมัคร จึงไม่สามารถย้ายได้" : entry.athlete_count!==(eventById.get(entry.event_id) && isAthleticsRelay(eventById.get(entry.event_id)!)?4:1) ? "จำนวนผู้เล่นในใบสมัครไม่ตรงกับประเภทเดี่ยว/ผลัด กรุณาตรวจรายชื่อ" : "ไม่พบรายการที่ยังเปิดรับสมัครและตรงเพศ ประเภทเดี่ยว/ผลัด และโควตา กรุณาตรวจสถานะรายการและโควตาโดยไม่เปลี่ยนข้อมูลรับสมัคร"}</div>}
+      {!options.length && <div className="rounded-lg bg-amber-50 p-2 text-amber-900">{eventById.get(entry.event_id)?.status!=="registration" ? "รายการเดิมไม่ได้อยู่ในสถานะเปิดรับสมัคร จึงไม่สามารถย้ายได้" : (eventById.get(entry.event_id) && isAthleticsRelay(eventById.get(entry.event_id)!) ? (Number(entry.athlete_count)<4||Number(entry.athlete_count)>6) : entry.athlete_count!==1) ? "จำนวนผู้เล่นในใบสมัครไม่ตรงกับประเภทเดี่ยว/ผลัด กรุณาตรวจรายชื่อ" : "ไม่พบรายการที่ยังเปิดรับสมัครและตรงเพศ ประเภทเดี่ยว/ผลัด และโควตา กรุณาตรวจสถานะรายการและโควตาโดยไม่เปลี่ยนข้อมูลรับสมัคร"}</div>}
       {!move.updatedAt && <p className="text-amber-900">กรุณารีเฟรชหน้าเว็บก่อนเปลี่ยนรายการ</p>}
       <label className="block font-bold">เหตุผลการแก้ไข<textarea disabled={busy} className="mt-1 block w-full rounded-lg border border-blue-300 bg-white p-2" rows={2} maxLength={1000} value={move.reason} onChange={e=>setAthMove({...move,reason:e.target.value})} placeholder="เช่น ลงรุ่นอายุผิด ตรวจเอกสารแล้ว"/></label>
       <label className="flex items-start gap-2"><input type="checkbox" disabled={busy} checked={move.confirmed} onChange={e=>setAthMove({...move,confirmed:e.target.checked})}/>ตรวจสอบอายุ เพศ คุณสมบัติ โควตา และระเบียบรายการใหม่แล้ว (ระบบไม่มีข้อมูลวันเกิดครบทุกใบสมัคร)</label>
@@ -1459,7 +1462,7 @@ export default function GroupSportsDashboard() {
       eventById.get(entry.event_id)?.status === "registration" && ["approved","submitted","rejected"].includes(entry.status);
   }
   function renderSchoolEntryActions(entry: Entry) {
-    if(!schoolCanEditEntry(entry))return null;
+    if(isAthleticsRelayEvent(eventById.get(entry.event_id))||!schoolCanEditEntry(entry))return null;
     const ev=eventById.get(entry.event_id);
     const sport=isFootball(ev)?"football":isFutsal(ev)?"futsal":isBasketball(ev)?"basketball":isVolleyball(ev)?"volleyball":isTakraw(ev)?"takraw":isTableTennis(ev)?"table-tennis":null;
     const cls="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-bold text-blue-900 hover:bg-blue-50 disabled:opacity-50";
@@ -1734,8 +1737,8 @@ export default function GroupSportsDashboard() {
             <button type="button" className="rounded-lg bg-rose-50 p-2 font-bold text-red-800" disabled={isTakraw(chosenEvent)&&coaches.length>=3} onClick={()=>setCoaches(rows=>[...rows,{name:"",phone:""}])}>＋ เพิ่มครูผู้ควบคุมทีม</button>
           </div>
         </div>
-        <div className="my-4 flex items-center justify-between"><strong>รายชื่อนักกีฬา · {players.filter(p=>p.full_name.trim()).length} คน {isRov(chosenEvent)?"(ตัวจริง 5 คน · ตัวสำรองเพิ่มได้ 0–2 คน ไม่บังคับ)":chosenEvent && supportsIndividualBatch(chosenEvent)?"(แยกใบสมัครคนละ 1 คน สูงสุด 100 คน/ครั้ง)":chosenEvent?.max_athletes_per_entry?`/ ${chosenEvent.max_athletes_per_entry} คน`:""}</strong>
-        <button type="button" className="rounded-lg bg-rose-50 p-2 font-bold text-red-800" disabled={chosenIsAthleticsRelay?players.length>=4:isRov(chosenEvent)?players.length>=7:chosenEvent&&supportsIndividualBatch(chosenEvent)?players.length>=100:!!chosenEvent?.max_athletes_per_entry&&players.length>=chosenEvent.max_athletes_per_entry} onClick={()=>{setPlayers(rows=>[...rows,{...blankPlayer(),team_role:isRov(chosenEvent)?"ตัวสำรอง":undefined}]);setRelaySourceIds(ids=>[...ids,null]);}}>＋ เพิ่มนักกีฬา</button></div>
+        <div className="my-4 flex items-center justify-between"><strong>รายชื่อนักกีฬา · {players.filter(p=>p.full_name.trim()).length} คน {chosenIsAthleticsRelay?"(ตัวจริง 4 คน · สำรอง 0–2 คน ไม่บังคับ)":isRov(chosenEvent)?"(ตัวจริง 5 คน · ตัวสำรองเพิ่มได้ 0–2 คน ไม่บังคับ)":chosenEvent && supportsIndividualBatch(chosenEvent)?"(แยกใบสมัครคนละ 1 คน สูงสุด 100 คน/ครั้ง)":chosenEvent?.max_athletes_per_entry?`/ ${chosenEvent.max_athletes_per_entry} คน`:""}</strong>
+        <button type="button" className="rounded-lg bg-rose-50 p-2 font-bold text-red-800" disabled={chosenIsAthleticsRelay?players.length>=Math.min(6,chosenEvent?.max_athletes_per_entry??4):isRov(chosenEvent)?players.length>=7:chosenEvent&&supportsIndividualBatch(chosenEvent)?players.length>=100:!!chosenEvent?.max_athletes_per_entry&&players.length>=chosenEvent.max_athletes_per_entry} onClick={()=>{setPlayers(rows=>[...rows,{...blankPlayer(),team_role:isRov(chosenEvent)?"ตัวสำรอง":undefined}]);setRelaySourceIds(ids=>[...ids,null]);}}>＋ เพิ่มนักกีฬา</button></div>
         <div className="mb-4 rounded-2xl border border-rose-200 bg-gradient-to-br from-rose-50 via-white to-emerald-50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1806,7 +1809,7 @@ export default function GroupSportsDashboard() {
         />}
         {players.map((player,i)=><div key={i} className="mb-2 rounded-xl bg-slate-50 p-3">
           <div className="grid items-end gap-3 sm:grid-cols-[auto_minmax(120px,1fr)_minmax(0,3fr)]">
-            <strong className="pb-2">คนที่ {i+1}</strong>
+            <strong className="pb-2">{chosenIsAthleticsRelay?(i<4?"ตัวจริง ":"ตัวสำรอง "):"คนที่ "}{i+1}</strong>
             <label className="text-xs">รหัสนักเรียน<input className={inputClass} value={player.student_code||""} disabled={chosenIsAthleticsRelay&&!!relaySourceIds[i]} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,student_code:e.target.value}:p))}/></label>
             <div className="grid grid-cols-[minmax(120px,1fr)_minmax(0,2fr)] items-end gap-2">
               <label className="text-xs">คำนำหน้าชื่อ *<select required className={inputClass} value={player.prefix||""} disabled={chosenIsAthleticsRelay&&!!relaySourceIds[i]} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,prefix:e.target.value}:p))}><option value="">เลือกคำนำหน้า</option>{namePrefixes.map(title=><option key={title}>{title}</option>)}</select></label>
@@ -1839,7 +1842,7 @@ export default function GroupSportsDashboard() {
             {photoFiles[i] && <span className="text-xs text-emerald-800">เลือกแล้ว: {photoFiles[i].name} (จะอัปโหลดหลังบันทึกใบสมัคร)</span>}
             {photoFiles[i] && <button type="button" className="text-xs font-bold text-red-700 underline" onClick={()=>setPhotoFiles(previous=>{ const next = {...previous}; delete next[i]; return next; })}>นำรูปออก</button>}
           </div>}
-          <button type="button" disabled={players.length===1} className="mt-2 rounded-lg px-2 py-1 text-sm font-bold text-red-700 hover:bg-red-50" onClick={()=>{
+          <button type="button" disabled={players.length===1||(chosenIsAthleticsRelay&&i<4)} className="mt-2 rounded-lg px-2 py-1 text-sm font-bold text-red-700 hover:bg-red-50" onClick={()=>{
             setPlayers(rows=>rows.filter((_,j)=>j!==i));
             setRelaySourceIds(ids=>ids.filter((_,j)=>j!==i));
             setPhotoFiles(previous=>Object.fromEntries(Object.entries(previous).filter(([key])=>Number(key)!==i).map(([key,file])=>[Number(key)>i?Number(key)-1:Number(key),file])));
@@ -2055,13 +2058,14 @@ export default function GroupSportsDashboard() {
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {renderAthleticsMoveButton(entry)}
+                    {!isDemo && canManageSchool && isAthleticsRelayEvent(eventById.get(entry.event_id)) && ["approved","submitted"].includes(entry.status) && Number(entry.athlete_count)>=4 && Number(entry.athlete_count)<6 && <a href={`/group-sports/athletics/relay-reserves?entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">เพิ่มตัวสำรองวิ่งผลัด</a>}
                     {canManageAccounts && eventById.get(entry.event_id)?.event_type==="athletics" && <a href={`/group-sports/athletics/coaches?school=${encodeURIComponent(entry.school_id)}&entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">แก้ไขครูผู้ควบคุม</a>}
                     {renderSchoolEntryActions(entry)}
                     <button type="button" disabled={busy} aria-expanded={detail?.entry.id === entry.id} onClick={() => {if(detail?.entry.id===entry.id){setDetail(null);setRosterTargetId(null);}else void openRoster(entry);}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:bg-blue-50 disabled:opacity-50">{detail?.entry.id===entry.id ? "ปิดรายชื่อ" : busy && rosterTargetId===entry.id ? "กำลังดึงรายชื่อ..." : "ดูรายชื่อ"}</button>
                         {!isDemo && <Link href={`/group-sports/print?entry=${encodeURIComponent(entry.id)}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#0755ce] px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">พิมพ์ใบสมัคร</Link>}
                       </div>
                       </div>
-                      {!isDemo && canManageSchool && !rosterAdmin && <SchoolLateRosterAppend entryId={entry.id} onSaved={()=>setEntryReload(v=>v+1)}/>}
+                      {!isDemo && canManageSchool && !rosterAdmin && !isAthleticsRelayEvent(eventById.get(entry.event_id)) && <SchoolLateRosterAppend entryId={entry.id} onSaved={()=>setEntryReload(v=>v+1)}/>}
                   {renderAthleticsMovePanel(entry)}
                   {rosterTargetId === entry.id && rosterError && <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{rosterError}<button type="button" onClick={()=>{setRosterError("");setRosterTargetId(null);}} className="ml-3 font-bold underline">ปิดข้อความ</button></div>}
                       {detail?.entry.id === entry.id && <section id={`sports-saved-roster-response-${entry.id}`} className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
@@ -2460,6 +2464,7 @@ export default function GroupSportsDashboard() {
                     <p className="text-sm font-bold text-emerald-800">{statusLabel(entry.status)}</p></div>
                   <div className="flex flex-wrap items-center gap-3">
                     {renderAthleticsMoveButton(entry)}
+                    {!isDemo && canManageSchool && isAthleticsRelayEvent(eventById.get(entry.event_id)) && ["approved","submitted"].includes(entry.status) && Number(entry.athlete_count)>=4 && Number(entry.athlete_count)<6 && <a href={`/group-sports/athletics/relay-reserves?entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">เพิ่มตัวสำรองวิ่งผลัด</a>}
                     {canManageAccounts && eventById.get(entry.event_id)?.event_type==="athletics" && <a href={`/group-sports/athletics/coaches?school=${encodeURIComponent(entry.school_id)}&entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">แก้ไขครูผู้ควบคุม</a>}
                     {renderSchoolEntryActions(entry)}
                     <button type="button" disabled={busy} aria-expanded={detail?.entry.id === entry.id} onClick={()=>{if(detail?.entry.id===entry.id){setDetail(null);setRosterTargetId(null);}else void openRoster(entry);}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:border-rose-200 hover:bg-rose-50 disabled:opacity-50">{busy && rosterTargetId===entry.id ? "กำลังดึงรายชื่อ..." : detail?.entry.id===entry.id ? "ปิดรายชื่อ" : "ดูรายชื่อ"}</button>
@@ -2471,7 +2476,7 @@ export default function GroupSportsDashboard() {
                     {canManageAccounts && isVolleyball(eventById.get(entry.event_id)) && <Link href={`/group-sports/volleyball?tab=registration&code=${encodeURIComponent(eventById.get(entry.event_id)?.event_code||"")}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Admin แก้ไขใบสมัครวอลเลย์บอล</Link>}
                     {canManageAccounts && isTakraw(eventById.get(entry.event_id)) && <Link href={`/group-sports/takraw?tab=registration&code=${encodeURIComponent(eventById.get(entry.event_id)?.event_code||"")}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Admin แก้ไขใบสมัครเซปักตะกร้อ</Link>}
                     {canManageAccounts && isTableTennis(eventById.get(entry.event_id)) && <Link href={`/group-sports/table-tennis?tab=registration&code=${encodeURIComponent(eventById.get(entry.event_id)?.event_code||"")}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Admin แก้ไขใบสมัครเทเบิลเทนนิส</Link>}
-                    {canManageAccounts && !isVolleyball(eventById.get(entry.event_id)) && !isTakraw(eventById.get(entry.event_id)) && !isTableTennis(eventById.get(entry.event_id)) && <Link href={`/group-sports/admin?entry=${encodeURIComponent(entry.id)}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-100">Admin แก้ไขใบสมัคร</Link>}
+                    {canManageAccounts && !isAthleticsRelayEvent(eventById.get(entry.event_id)) && !isVolleyball(eventById.get(entry.event_id)) && !isTakraw(eventById.get(entry.event_id)) && !isTableTennis(eventById.get(entry.event_id)) && <Link href={`/group-sports/admin?entry=${encodeURIComponent(entry.id)}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-100">Admin แก้ไขใบสมัคร</Link>}
                     {canManageAccounts && <Link href={`/group-sports/reset?entry=${encodeURIComponent(entry.id)}`} className="rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-bold text-red-800 hover:bg-red-50">ลบใบสมัคร</Link>}
                   </div>
                   </div>

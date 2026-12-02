@@ -1,3 +1,4 @@
+import { isAthleticsRelayEvent } from "./athletics-relay-roster";
 /** Event-specific Excel templates for student-athlete registration.
  * The workbook contains no live/student data until the school fills it in.
  * Import validates template identity before any UI state is updated.
@@ -73,6 +74,7 @@ export async function downloadRosterTemplate(event: RosterTemplateEvent, schoolN
     ["ชื่อรายการ", event.sport_name],
     ["จำนวนนักกีฬาต่อใบสมัคร", rov ? 7 : (event.max_athletes_per_entry || "ไม่จำกัด")],
     ["วิธีนำเข้า", supportsIndividualBatch(event) ? "กีฬาเดี่ยว/กรีฑา: ระบบแยกหนึ่งนักกีฬาต่อหนึ่งใบสมัคร สูงสุด 100 รายชื่อ" : "กีฬาทีม/คู่: รายชื่อในไฟล์เดียวกันเป็นหนึ่งใบสมัคร"],
+    ["วิ่งผลัด", isAthleticsRelayEvent(event)?"ลำดับ 1–4 ตัวจริง (ต้องครบ) ลำดับ 5–6 สำรอง ไม่บังคับ":"—"],
     ["คำแนะนำ", "กรอกเฉพาะชีต 'รายชื่อนักกีฬา' ห้ามแก้ชื่อคอลัมน์หรือชีต 'ข้อมูลรายการ'"],
     ["วิธีใช้", "ดาวน์โหลดจากรายการที่ต้องการ → กรอก Excel → อัปโหลดในรายการเดิม → ตรวจสอบก่อนบันทึก"],
     ["คำนำหน้าที่รองรับ", PREFIXES.join(", ")],
@@ -150,6 +152,7 @@ export async function readRosterExcel(file: File, event: RosterTemplateEvent, sc
       if(required.some((value,i)=>asText(cells[i+4])!==asText(value)))throw new Error(`แถว ${index+1}: สังกัดโรงเรียน ประเภท หรือรุ่นน้ำหนักไม่ตรงกับรายการที่เลือก กรุณาดาวน์โหลดเทมเพลตของรายการนี้`);
     }
     const line = index + 1;
+    if(isAthleticsRelayEvent(event)&&Number(asText(cells[0]))!==imported.length+1)throw new Error(`แถว ${line}: วิ่งผลัดกรอกตัวจริง 1–4 ก่อน แล้วสำรอง 5–6 ตามลำดับ`);
     const inlinePrefix = PREFIXES.find((p) => fullName.startsWith(p));
     if (inlinePrefix) {
       if (prefix && prefix !== inlinePrefix) throw new Error(`แถว ${line}: คำนำหน้าชื่อซ้ำและไม่ตรงกัน`);
@@ -172,6 +175,7 @@ export async function readRosterExcel(file: File, event: RosterTemplateEvent, sc
     }
     imported.push(athlete);
   }
+  if(isAthleticsRelayEvent(event)&&(imported.length<4||imported.length>6))throw new Error("วิ่งผลัดต้องมีตัวจริง 4 คน สำรอง 0–2 คน");
   if (!imported.length) throw new Error("ไม่พบรายชื่อนักกีฬาในไฟล์ Excel");
   const max = division ? 1 : isRovRoster(event) ? 7 : supportsIndividualBatch(event) ? 100 : event.max_athletes_per_entry;
   if (max && imported.length > max) throw new Error(`รายการนี้รับนักกีฬาได้ไม่เกิน ${max} คน (ไฟล์มี ${imported.length} คน)`);
