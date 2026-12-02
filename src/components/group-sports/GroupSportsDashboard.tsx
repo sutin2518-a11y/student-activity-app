@@ -2055,6 +2055,7 @@ export default function GroupSportsDashboard() {
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {renderAthleticsMoveButton(entry)}
+                    {canManageAccounts && eventById.get(entry.event_id)?.event_type==="athletics" && <a href={`/group-sports/athletics/coaches?school=${encodeURIComponent(entry.school_id)}&entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">แก้ไขครูผู้ควบคุม</a>}
                     {renderSchoolEntryActions(entry)}
                     <button type="button" disabled={busy} aria-expanded={detail?.entry.id === entry.id} onClick={() => {if(detail?.entry.id===entry.id){setDetail(null);setRosterTargetId(null);}else void openRoster(entry);}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:bg-blue-50 disabled:opacity-50">{detail?.entry.id===entry.id ? "ปิดรายชื่อ" : busy && rosterTargetId===entry.id ? "กำลังดึงรายชื่อ..." : "ดูรายชื่อ"}</button>
                         {!isDemo && <Link href={`/group-sports/print?entry=${encodeURIComponent(entry.id)}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#0755ce] px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">พิมพ์ใบสมัคร</Link>}
@@ -2459,6 +2460,7 @@ export default function GroupSportsDashboard() {
                     <p className="text-sm font-bold text-emerald-800">{statusLabel(entry.status)}</p></div>
                   <div className="flex flex-wrap items-center gap-3">
                     {renderAthleticsMoveButton(entry)}
+                    {canManageAccounts && eventById.get(entry.event_id)?.event_type==="athletics" && <a href={`/group-sports/athletics/coaches?school=${encodeURIComponent(entry.school_id)}&entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">แก้ไขครูผู้ควบคุม</a>}
                     {renderSchoolEntryActions(entry)}
                     <button type="button" disabled={busy} aria-expanded={detail?.entry.id === entry.id} onClick={()=>{if(detail?.entry.id===entry.id){setDetail(null);setRosterTargetId(null);}else void openRoster(entry);}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:border-rose-200 hover:bg-rose-50 disabled:opacity-50">{busy && rosterTargetId===entry.id ? "กำลังดึงรายชื่อ..." : detail?.entry.id===entry.id ? "ปิดรายชื่อ" : "ดูรายชื่อ"}</button>
                     {!isDemo && canManageSchool && !isVolleyball(eventById.get(entry.event_id)) && allowsRegistrationPhotos(eventById.get(entry.event_id)) &&
