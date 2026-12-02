@@ -354,6 +354,9 @@ function SelectedAthletePhoto({ file }: { file: File }) {
 export default function GroupSportsDashboard() {
   const [tab, setTab] = useState<TabKey>("overview");
   const [sportsMenuOpen, setSportsMenuOpen] = useState(false);
+  const [systemMenuOpen, setSystemMenuOpen] = useState(false);
+  const [menuAccessLoading, setMenuAccessLoading] = useState(false);
+  const [menuAccessError, setMenuAccessError] = useState(false);
   const [schoolInfoMenuOpen, setSchoolInfoMenuOpen] = useState(false);
   const [schoolInfoSection, setSchoolInfoSection] = useState<SchoolInformationSection>("submission");
   const [customSchoolInfoMenus, setCustomSchoolInfoMenus] = useState<SchoolInformationMenu[]>([]);
@@ -566,25 +569,18 @@ export default function GroupSportsDashboard() {
         supabase.from("sports_event_results").select("*"),
       ]);
       // Roles are still verified before any protected menu/form is rendered.
-      // Public overview no longer waits for the four role/certificate lookups.
+      // Public overview does not wait for the role lookup; menu-only RPCs run on demand.
       identityTask = (async()=>{
         let profileRole = "";
         let roleRows: UserRole[] = [];
         if (user) {
           setUserEmail(user.app_metadata?.sports_school_account ? "บัญชีโรงเรียน" : user.email || "");
-          const [profileResult, roleResult, certificateResponse, centralResponse, athleticsAccessResponse] = await Promise.all([
+          const [profileResult, roleResult] = await Promise.all([
             supabase.from("profiles").select("role").eq("id", user.id).maybeSingle(),
             supabase.from("sports_user_roles").select("role, school_id, competition_id").eq("user_id", user.id).eq("is_active", true),
-            supabase.rpc("sports_cert_context"), supabase.rpc("sports_central_cert_my_access"),
-            supabase.rpc("sports_ath_menu_my_access_v1"),
           ]);
           profileRole = String(profileResult.data?.role || "").toLowerCase();
           roleRows = (roleResult.data || []) as UserRole[];
-          setCanCentralPrint(!centralResponse.error && centralResponse.data === true);
-          setCanAthleticsDuty(!athleticsAccessResponse.error && athleticsAccessResponse.data === true);
-          const certificateRole = (certificateResponse.data as {role?:string}|null)?.role;
-          setCanManageCertificates(!certificateResponse.error && (certificateRole === "official" || certificateRole === "admin"));
-          setCanAdminCertificates(!certificateResponse.error && certificateRole === "admin");
         } else {
           setUserEmail("");
           setCanManageCertificates(false);
@@ -731,16 +727,53 @@ export default function GroupSportsDashboard() {
     void loadData();
   }, [loadData]);
 
+  // v33.59.1: menu-only RPCs are not part of the public results polling loop.
+  // Never cache privileges across accounts or menu openings. Destination routes/RPCs
+  // still enforce permissions; the menu is only a navigation convenience.
+  useEffect(() => {
+    let active = true;
+    setCanManageCertificates(false); setCanAdminCertificates(false);
+    setCanCentralPrint(false); setCanAthleticsDuty(false);
+    setMenuAccessError(false); setMenuAccessLoading(false);
+    if (!systemMenuOpen || !rosterUserId || isDemo) return;
+    setMenuAccessLoading(true);
+    void (async () => {
+      try {
+        const { data, error } = await supabase.auth.getUser();
+        if (!active) return;
+        if (error || data.user?.id !== rosterUserId) throw new Error("session changed");
+        const [certificateResponse, centralResponse, athleticsAccessResponse] = await Promise.all([
+          supabase.rpc("sports_cert_context"), supabase.rpc("sports_central_cert_my_access"),
+          supabase.rpc("sports_ath_menu_my_access_v1"),
+        ]);
+        if (!active) return;
+        const certificateRole = (certificateResponse.data as {role?:string}|null)?.role;
+        setCanManageCertificates(!certificateResponse.error && (certificateRole === "official" || certificateRole === "admin"));
+        setCanAdminCertificates(!certificateResponse.error && certificateRole === "admin");
+        setCanCentralPrint(!centralResponse.error && centralResponse.data === true);
+        setCanAthleticsDuty(!athleticsAccessResponse.error && athleticsAccessResponse.data === true);
+        setMenuAccessError(Boolean(certificateResponse.error || centralResponse.error || athleticsAccessResponse.error));
+      } catch { if (active) setMenuAccessError(true); }
+      finally { if (active) setMenuAccessLoading(false); }
+    })();
+    return () => { active = false; };
+  }, [systemMenuOpen, rosterUserId, isDemo]);
+
   // Refresh the public menu list independently from the larger sports data load.
   // Realtime updates are supplemented by a short polling fallback.
+  const needsInformationMenus = schoolInfoMenuOpen || tab === "school_info";
   useEffect(() => {
     const competitionId = competition?.id;
     if (!competitionId || isDemo) {
       setCustomSchoolInfoMenus([]);
       return;
     }
+    if (!needsInformationMenus) return;
     let active = true;
+    let running = false;
     const refreshMenus = async () => {
+      if (!active || running || document.hidden) return;
+      running = true;
       try {
         const result = await supabase.from("sports_school_information_menus")
           .select("id,competition_id,title,description,sort_order,is_active,created_at,updated_at")
@@ -759,19 +792,22 @@ export default function GroupSportsDashboard() {
         });
       } catch {
         if (active) setCustomSchoolInfoMenus([]);
-      }
+      } finally { running = false; }
     };
     void refreshMenus();
     const channel = supabase.channel(`sports-school-information-menus-${competitionId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_school_information_menus", filter: `competition_id=eq.${competitionId}` }, () => void refreshMenus())
       .subscribe();
     const timer = window.setInterval(() => void refreshMenus(), 30000);
+    const onVisible = () => { if (!document.hidden) void refreshMenus(); };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
       active = false;
       window.clearInterval(timer);
       void supabase.removeChannel(channel);
     };
-  }, [competition?.id, isDemo]);
+  }, [competition?.id, isDemo, needsInformationMenus]);
 
   // Only load identifiable registration data on the registration screen or
   // when a result official opens the individual-result form. Keep the old RLS,
@@ -833,7 +869,9 @@ export default function GroupSportsDashboard() {
 
   // Keep the public results/medal board fresh after an official publishes placements.
   // The database transaction writes both tables together; debounce the resulting row events.
+  const needsPublicRefresh = !busy && !(tab === "entries" && formOpen) && ["overview", "schedule", "schools", "events", "entries", "matches", "standings", "medals"].includes(tab);
   useEffect(() => {
+    if (!needsPublicRefresh) return;
     const refreshPublicResults = () => {
       if (document.hidden || liveResultsRefreshTimer.current !== null) return;
       // Coalesce bursts; never restart the full query for every changed row.
@@ -856,6 +894,7 @@ export default function GroupSportsDashboard() {
       .subscribe();
     // Polling fallback: Supabase Realtime may not be enabled for every public table.
     const pollId = window.setInterval(refreshPublicResults, 90_000);
+    if (Date.now()-lastPublicLoad.current >= 90_000) refreshPublicResults();
     const onVisible=()=>{if(!document.hidden && Date.now()-lastPublicLoad.current>=90_000)refreshPublicResults();};
     document.addEventListener("visibilitychange",onVisible);
     return () => {
@@ -865,7 +904,7 @@ export default function GroupSportsDashboard() {
       liveResultsRefreshTimer.current = null;
       void supabase.removeChannel(channel);
     };
-  }, [loadData]);
+  }, [loadData, needsPublicRefresh]);
 
   // Deep link for committees returning from specialist sport pages.
   useEffect(() => {
@@ -2279,15 +2318,17 @@ export default function GroupSportsDashboard() {
             </div>
           </div>
           </nav>
-          <details ref={systemMenuRef} className="sports-games-more">
-            <summary aria-label={canAccessSystemMenu ? "เมนูระบบสำหรับผู้ได้รับสิทธิ์" : "เข้าสู่ระบบ"}
+          <details ref={systemMenuRef} className="sports-games-more" onToggle={event => setSystemMenuOpen(event.currentTarget.open)}>
+            <summary aria-label={userEmail && !isDemo ? "เมนูระบบสำหรับผู้ได้รับสิทธิ์" : "เข้าสู่ระบบ"}
               onClick={() => { setSportsMenuOpen(false); setSchoolInfoMenuOpen(false); }}>
-              {canAccessSystemMenu ? <span>เมนูระบบ</span> : <span>เข้าสู่ระบบ</span>}
+              {userEmail && !isDemo ? <span>เมนูระบบ</span> : <span>เข้าสู่ระบบ</span>}
             </summary>
             <div className="sports-games-more-list" onClick={(event) => {
               // Scrolling or clicking empty space in the panel must not close it.
               if (event.target instanceof Element && event.target.closest("a, button")) closeSystemMenu();
             }}>
+              {menuAccessLoading && <p role="status" className="px-3 py-2 text-xs text-slate-600">กำลังตรวจสอบสิทธิ์เมนู…</p>}
+              {menuAccessError && <p role="alert" className="px-3 py-2 text-xs text-red-800">ตรวจสอบสิทธิ์บางส่วนไม่สำเร็จ กรุณาปิดแล้วเปิดเมนูใหม่</p>}
               {/* unified-navigation-v1: show one primary entry per task; keep existing route guards */}
               {canAccessSystemMenu ? <>
                 {(canManageCertificates || canAdminCertificates) && <Link prefetch={false} href="/group-sports/officials/my"><span className="block text-base font-black">ศูนย์ปฏิบัติงานกรรมการกีฬา</span><span className="block text-xs font-normal">บันทึกผล · ยืนยันอันดับ · ตรวจเหรียญและเกียรติบัตร</span></Link>}
@@ -2326,6 +2367,7 @@ export default function GroupSportsDashboard() {
               </> : <>
                 <Link prefetch={false} href="/login">Admin / กรรมการ — เข้าสู่ระบบ Google</Link>
                 <Link prefetch={false} href="/group-sports/login">โรงเรียน — เข้าสู่ระบบลงทะเบียน</Link>
+                {userEmail && <button type="button" onClick={async()=>{await supabase.auth.signOut();window.location.assign("/group-sports/login");}}>ออกจากระบบ</button>}
               </>}
             </div>
           </details>

@@ -63,7 +63,7 @@ export default function AthleticsDashboard(){
  const loadBase=useCallback(async()=>{const c=await supabase.from('sports_competitions').select('id').eq('slug',SLUG).single();if(c.error)throw c.error;setComp(c.data.id);const a=await supabase.auth.getUser();setSigned(!!a.data.user);const [r,ad]=await Promise.all([supabase.rpc('sports_ath_public',{p_comp:c.data.id}),a.data.user?supabase.rpc('sports_stage3_admin',{p_comp:c.data.id}):Promise.resolve({data:false,error:null})]);if(r.error)throw r.error;setAdmin(ad.data===true&&!ad.error);setSessions((r.data||[]) as Session[]);},[]);
  const loadDetail=useCallback(async()=>{
    const n=++request.current;
-   if(!chosen){setDetails(null);setResults([]);setAward(null);setRegistrationCounts(null);setRegistrationGaps([]);return;}
+   if(!chosen || !['call','field','print'].includes(tab)){setDetails(null);setResults([]);setAward(null);setRegistrationCounts(null);setRegistrationGaps([]);return;}
    const [first,p]=await Promise.all([
      signed?supabase.rpc('sports_ath_private',{p_session:chosen}):Promise.resolve({data:null,error:null}),
      supabase.rpc('sports_ath_public_results',{p_session:chosen})
@@ -103,7 +103,16 @@ export default function AthleticsDashboard(){
  useEffect(()=>{const requested=new URLSearchParams(window.location.search).get('tab');if(requested==='registration'||requested==='school-sheet'){setTab('registration');setRegistrationView(requested==='school-sheet'?'multi':'single');}void loadBase().catch(e=>setError(errorText(e)+' · ตรวจสอบ SQL 047')).finally(()=>setLoading(false));},[loadBase]);
  useEffect(()=>{setDetails(null);setAward(null);setResults([]);setRegistrationCounts(null);setRegistrationGaps([]);setSelected([]);setEdit(null);void loadDetail().catch(e=>setError(errorText(e)));return()=>{request.current++;};},[loadDetail]);
  useEffect(()=>{if(!sessions.length)return;const code=new URLSearchParams(window.location.search).get('code');setChosen(old=>old&&sessions.some(x=>x.id===old)?old:sessions.find(x=>x.code===code)?.id||sessions[0].id);},[sessions]);
- useEffect(()=>{if(busy||edit)return;const t=window.setInterval(()=>{if(!document.hidden)void loadBase().then(loadDetail).catch(e=>setError(errorText(e)));},15000);return()=>window.clearInterval(t);},[busy,edit,loadBase,loadDetail]);
+ // v33.59.1: registration and documents do not need the field/call-room poll.
+ const automaticInFlight=useRef(false);
+ const lastAthleticsTab=useRef(tab);
+ useEffect(()=>{const previous=lastAthleticsTab.current;lastAthleticsTab.current=tab;if(busy||edit||tab==='registration'||tab==='rules')return;let active=true;
+   const refresh=async()=>{if(!active||document.hidden||automaticInFlight.current)return;automaticInFlight.current=true;try{await loadBase();if(active)await loadDetail();}catch(e){if(active)setError(errorText(e));}finally{automaticInFlight.current=false;}};
+   if(['registration','rules'].includes(previous))void refresh();
+   const t=window.setInterval(()=>void refresh(),15000);
+   const visible=()=>{if(!document.hidden)void refresh();};document.addEventListener('visibilitychange',visible);
+   return()=>{active=false;window.clearInterval(t);document.removeEventListener('visibilitychange',visible);};
+ },[busy,edit,tab,loadBase,loadDetail]);
  async function mutate(fn:()=>PromiseLike<{error:unknown}>,message:string){if(busy)return;setBusy(true);setError('');setNotice('');try{const r=await fn();if(r.error)throw r.error;setEdit(null);await loadBase();await loadDetail();setNotice(message);}catch(e){setError(errorText(e));}finally{setBusy(false);}}
  function action(a:string,p:Record<string,unknown>={},expected:string|null=null){if(!chosen)return;
    if(wrong109){setError('รายการ 109 ต้องเป็นรอบชิงชนะเลิศ กรุณาตรวจ SQL ของฐานข้อมูลก่อนดำเนินการ');return;}void mutate(()=>supabase.rpc('sports_ath_action',{p_session:chosen,p_action:a,p_payload:p,p_expected:expected}),'บันทึกสำเร็จ');}
