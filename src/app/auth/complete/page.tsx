@@ -54,6 +54,12 @@ export default function AuthCompletePage() {
         }
 
         if (!mounted) return;
+        if (sessionStorage.getItem("sports-parade-login") === "1") {
+          sessionStorage.removeItem("sports-parade-login");
+          if (!isCkwAccount) throw new Error("ขบวนพาเหรดนี้ใช้บัญชี Google Workspace โรงเรียนเชียงคำวิทยาคมเท่านั้น");
+          router.replace("/group-sports/parade");
+          return;
+        }
         if (sessionStorage.getItem("sports-gallery-login")==="1"){
           sessionStorage.removeItem("sports-gallery-login");
           router.replace("/group-sports/gallery");

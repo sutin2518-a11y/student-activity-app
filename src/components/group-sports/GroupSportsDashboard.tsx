@@ -2173,6 +2173,7 @@ export default function GroupSportsDashboard() {
                 </button>
               );
             })}
+            <button type="button" data-parade-registration-menu="v1" className="sports-games-main-item" onClick={()=>window.location.assign("/group-sports/parade")}><span className="sports-games-main-label">สมัครพาเหรด</span></button>
             <button type="button" data-gallery-main-menu="v1" className="sports-games-main-item" onClick={()=>window.location.assign("/group-sports/gallery")}><span className="sports-games-main-label">ภาพการแข่งขัน</span></button>
           </div>
 
