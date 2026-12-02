@@ -28,12 +28,13 @@ export default function SportsSchoolLoginPage() {
       const stored = await supabase.auth.setSession({access_token:json.access_token,refresh_token:json.refresh_token});
       if (stored.error || !stored.data.user) throw stored.error || new Error("บันทึกการเข้าสู่ระบบไม่สำเร็จ");
       setPassword("");
-      // Only accept the known registration return token, never an arbitrary URL.
+      // Only accept known registration return tokens, never an arbitrary URL.
       const destination = new URLSearchParams(window.location.search).get("return") === "athletics-registration"
         ? "/group-sports/athletics?tab=registration"
-        : "/group-sports";
+        : new URLSearchParams(window.location.search).get("return") === "athletics-bulk"
+          ? "/group-sports/athletics/bulk" : "/group-sports";
       // Reload at top level so the embedded registration reads the stored session.
-      if (destination === "/group-sports/athletics?tab=registration") {
+      if (destination !== "/group-sports") {
         window.location.replace(destination);
       } else {
         router.replace(destination);

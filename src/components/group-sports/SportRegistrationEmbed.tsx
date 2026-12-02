@@ -46,6 +46,7 @@ export default function SportRegistrationEmbed({ sport, title, onOpenAthleticsSh
         {sport==='athletics'&&(onOpenAthleticsSheet
           ? <button type="button" onClick={onOpenAthleticsSheet} className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-bold text-blue-800 hover:bg-blue-100">สมัครหลายรายการ / ใบแยกประเภท →</button>
           : <Link href="/group-sports/athletics?tab=school-sheet" className="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-bold text-blue-800 hover:bg-blue-100">สมัครหลายรายการ / ใบแยกประเภท →</Link>)}
+        {sport==='athletics'&&<Link href="/group-sports/athletics/bulk" className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white hover:bg-emerald-800">นำเข้า Excel กรีฑาทั้งโรงเรียน →</Link>}
         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">
           ระบบบันทึกข้อมูลกลาง
         </span>
