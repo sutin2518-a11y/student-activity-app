@@ -253,7 +253,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
             {(context.role==="official"?([{id:"record",label:"บันทึกอันดับรางวัล"}] as const):[
               ...(event.can_record?[{id:"record" as const,label:"บันทึกอันดับรางวัล"}]:[]),
               {id:"review",label:"สถานะผลรางวัล"},
-              {id:"settings",label:"ตั้งค่าและมอบหมายกรรมการ"}
+              {id:"settings",label:"ตั้งค่าแม่แบบเกียรติบัตร"}
             ] as const).map(tab=><button key={tab.id} role="tab" aria-selected={screen===tab.id} onClick={()=>setScreen(tab.id)}
               className={screen===tab.id?primary:secondary}>{tab.label}</button>)}
           </div>}
@@ -354,7 +354,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
             <section className={panel}>
               <h2 className="text-lg font-extrabold text-red-900">มอบหมายกรรมการกีฬา</h2>
               <p className="mt-2 text-sm text-slate-600">ย้ายการมอบหมายสิทธิ์ทั้งหมดไปไว้ในศูนย์กลางหนึ่งเดียว แสดงสิทธิ์บันทึกอันดับรางวัลและสิทธิ์ดูแล RoV แยกตามหน้าที่</p>
-              <Link href="/group-sports/certificates/officials" className="mt-3 inline-flex rounded-xl bg-red-800 px-4 py-3 text-sm font-bold text-white hover:bg-red-900">เปิดศูนย์มอบหมายกรรมการ →</Link>
+              <Link href="/group-sports/officials?scope=certificate" className="mt-3 inline-flex rounded-xl bg-red-800 px-4 py-3 text-sm font-bold text-white hover:bg-red-900">เปิดศูนย์มอบหมายกรรมการ →</Link>
             </section>
           </div>}
         </>}

@@ -2284,7 +2284,7 @@ export default function GroupSportsDashboard() {
             }}>
               {/* unified-navigation-v1: show one primary entry per task; keep existing route guards */}
               {canAccessSystemMenu ? <>
-                {(canManageCertificates || canAdminCertificates) && <Link prefetch={false} href="/group-sports/officials/my"><span className="block text-base font-black">ศูนย์กรรมการกีฬา</span><span className="block text-xs font-normal">บันทึกผล · ยืนยันอันดับ · ตรวจเหรียญและเกียรติบัตร</span></Link>}
+                {(canManageCertificates || canAdminCertificates) && <Link prefetch={false} href="/group-sports/officials/my"><span className="block text-base font-black">ศูนย์ปฏิบัติงานกรรมการกีฬา</span><span className="block text-xs font-normal">บันทึกผล · ยืนยันอันดับ · ตรวจเหรียญและเกียรติบัตร</span></Link>}
                 {(canManageCompetition || canAthleticsDuty) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
                   <summary className="cursor-pointer rounded-xl bg-blue-50 px-3 py-3 text-sm font-black text-blue-950">จัดการโปรแกรมการแข่งขัน</summary>
                   {canManageCompetition && <>
@@ -2307,7 +2307,7 @@ export default function GroupSportsDashboard() {
                 </details>}
                 {(canAdminCertificates || canManageAccounts) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
                   <summary className="cursor-pointer rounded-xl bg-blue-50 px-3 py-3 text-sm font-black text-blue-950">ผู้ดูแลระบบ</summary>
-                  {canAdminCertificates && <><Link prefetch={false} href="/group-sports/officials">มอบหมายกรรมการกีฬา</Link><Link prefetch={false} href="/group-sports/results/corrections">แก้ไขผลหลังประกาศ</Link></>}
+                  {canAdminCertificates && <><Link prefetch={false} href="/group-sports/officials">ศูนย์มอบหมายกรรมการกีฬา</Link><Link prefetch={false} href="/group-sports/results/corrections">แก้ไขผลหลังประกาศ</Link></>}
                   {canManageAccounts && <Link prefetch={false} href="/group-sports/information/manage">จัดการภาพและข้อความ (Admin) · เมนูข้อมูลทั่วไป</Link>}
                   <details className="mx-2 my-1 rounded-lg border border-amber-200">
                     <summary className="cursor-pointer px-3 py-2 text-xs font-bold text-amber-900">เครื่องมือขั้นสูง / TEST</summary>
