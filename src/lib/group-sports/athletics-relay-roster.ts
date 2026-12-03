@@ -8,7 +8,7 @@ export type RelayCandidate = {
 };
 
 export function isAthleticsRelayEvent(event?: {event_type?: string; sport_name?: string} | null): boolean {
-  return event?.event_type === 'athletics' && /4\s*[x×]\s*(100|300)|วิ่งผลัด/i.test(event.sport_name ?? '');
+  return event?.event_type === 'athletics' && /4\s*[x×]\s*(100|300|400)|วิ่งผลัด/i.test(event.sport_name ?? '');
 }
 
 export function splitAthleteFullName(fullName: string): { prefix: string; full_name: string } {

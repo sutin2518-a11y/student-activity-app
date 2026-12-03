@@ -1,6 +1,7 @@
 "use client";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { sharedSportsCacheEnabled, readPublicLiveBoard, publicResult } from "@/lib/group-sports/public-cache-client";
 import { deriveScheduledMatchPhase, type ScheduledMatchPhase } from "@/lib/group-sports/scheduled-match-phase";
 import { summarizeMatchScope } from "@/lib/group-sports/match-scope-summary";
 import GalleryPreview from "@/components/group-sports/GalleryPreview";
@@ -186,14 +187,19 @@ function SportsGamesHome({
   const [boardError,setBoardError]=useState(false);
   const requestRef=useRef(0);
   const boardInFlight=useRef(false);
-  const refreshBoard=useCallback(async(automatic=false)=>{
-    if(automatic && (document.hidden||boardInFlight.current))return;
+  const lastBoardAttempt=useRef(0);
+  const refreshBoard=useCallback(async()=>{
+    if(document.hidden || boardInFlight.current)return;
+    lastBoardAttempt.current=Date.now();
     const revision=++requestRef.current;
     boardInFlight.current=true;
     try {
       // The pulse RPC hashes the entire board, so a separate pulse doubles
       // server work when data changes. Read the board directly once per minute.
-      const r=await supabase.rpc("sports_live_board_v1");
+      const {data:localSession,error:sessionError}=await supabase.auth.getSession();
+      const cached=sharedSportsCacheEnabled && !localSession.session && !sessionError
+        ? await readPublicLiveBoard() : null;
+      const r=cached ? publicResult(cached.rows) : await supabase.rpc("sports_live_board_v1");
       if(revision!==requestRef.current)return;
       if(r.error||!Array.isArray(r.data)) {setBoardError(true);return;}
       setBoard(r.data as Match[]);setBoardError(false);return r.data as Match[];
@@ -212,8 +218,8 @@ function SportsGamesHome({
   },[]);
   useEffect(()=>{
     void refreshBoard();
-    const timer=window.setInterval(()=>void refreshBoard(true),60_000);
-    const visible=()=>{if(!document.hidden)void refreshBoard(true);};
+    const timer=window.setInterval(()=>void refreshBoard(),60_000);
+    const visible=()=>{if(!document.hidden && Date.now()-lastBoardAttempt.current>=60_000)void refreshBoard();};
     document.addEventListener("visibilitychange",visible);
     let authTimer:number|undefined;
     let lastUser:string|undefined;
@@ -221,10 +227,10 @@ function SportsGamesHome({
       const uid=session?.user?.id||"";
       if(event==="INITIAL_SESSION" && lastUser===undefined){lastUser=uid;return;}
       if(lastUser===uid)return;
-      lastUser=uid;setBoard(null);requestRef.current++;boardInFlight.current=false;
+      lastUser=uid;setBoard(null);requestRef.current++;boardInFlight.current=false;lastBoardAttempt.current=0;
       window.clearTimeout(authTimer);authTimer=window.setTimeout(()=>void refreshBoard(),0);
     });
-    return()=>{requestRef.current++;boardInFlight.current=false;window.clearInterval(timer);document.removeEventListener("visibilitychange",visible);window.clearTimeout(authTimer);subscription.unsubscribe();};
+    return()=>{requestRef.current++;boardInFlight.current=false;lastBoardAttempt.current=0;window.clearInterval(timer);document.removeEventListener("visibilitychange",visible);window.clearTimeout(authTimer);subscription.unsubscribe();};
   },[refreshBoard]);
   const schoolById = useMemo(() => new Map(schools.map(s => [s.id, s.name])), [schools]);
   const eventById = useMemo(() => new Map(events.map(e => [e.id, e])), [events]);

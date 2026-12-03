@@ -17,6 +17,7 @@ import ParadeRouteShortcut from "@/components/group-sports/ParadeRouteShortcut";
 import { uploadAthletePhoto, verifyPhotoFile } from "@/lib/group-sports/rov-photos";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type SVGProps } from "react";
 import { supabase } from "@/lib/supabase";
+import { sharedSportsCacheEnabled, readPublicSnapshot, publicResult } from "@/lib/group-sports/public-cache-client";
 import { boxingDivision } from "@/lib/group-sports/boxing-config";
 import { downloadRosterTemplate, readRosterExcel, supportsIndividualBatch, ATHLETE_NAME_PREFIXES, ROV_PLAY_POSITIONS, type ImportedAthlete } from "@/lib/group-sports/roster-excel";
 // v33.57.6-athletics-relay-shared-roster
@@ -354,6 +355,9 @@ function SelectedAthletePhoto({ file }: { file: File }) {
 export default function GroupSportsDashboard() {
   const [tab, setTab] = useState<TabKey>("overview");
   const [sportsMenuOpen, setSportsMenuOpen] = useState(false);
+  const [systemMenuOpen, setSystemMenuOpen] = useState(false);
+  const [menuAccessLoading, setMenuAccessLoading] = useState(false);
+  const [menuAccessError, setMenuAccessError] = useState(false);
   const [schoolInfoMenuOpen, setSchoolInfoMenuOpen] = useState(false);
   const [schoolInfoSection, setSchoolInfoSection] = useState<SchoolInformationSection>("submission");
   const [customSchoolInfoMenus, setCustomSchoolInfoMenus] = useState<SchoolInformationMenu[]>([]);
@@ -556,35 +560,21 @@ export default function GroupSportsDashboard() {
     try {
       const { data: authData } = await supabase.auth.getUser();
       const user = authData.user;
-      // Fetch public data alongside the role lookup, rather than after it.
-      const publicRequest = Promise.all([
-        supabase.from("sports_competitions").select("*").eq("slug", SPORTS_COMPETITION_SLUG).maybeSingle(),
-        supabase.from("sports_schools").select("*").order("name"),
-        supabase.from("sports_events").select("*").order("sport_name"),
-        supabase.from("sports_matches").select("*").order("scheduled_at", { ascending: true }),
-        supabase.from("sports_medals").select("*"),
-        supabase.from("sports_event_results").select("*"),
-      ]);
+      // Anonymous viewers share only the public snapshot. If a local session exists
+      // (including an expired/failed verification), keep the original RLS path.
       // Roles are still verified before any protected menu/form is rendered.
-      // Public overview no longer waits for the four role/certificate lookups.
+      // Public overview does not wait for the role lookup; menu-only RPCs run on demand.
       identityTask = (async()=>{
         let profileRole = "";
         let roleRows: UserRole[] = [];
         if (user) {
           setUserEmail(user.app_metadata?.sports_school_account ? "บัญชีโรงเรียน" : user.email || "");
-          const [profileResult, roleResult, certificateResponse, centralResponse, athleticsAccessResponse] = await Promise.all([
+          const [profileResult, roleResult] = await Promise.all([
             supabase.from("profiles").select("role").eq("id", user.id).maybeSingle(),
             supabase.from("sports_user_roles").select("role, school_id, competition_id").eq("user_id", user.id).eq("is_active", true),
-            supabase.rpc("sports_cert_context"), supabase.rpc("sports_central_cert_my_access"),
-            supabase.rpc("sports_ath_menu_my_access_v1"),
           ]);
           profileRole = String(profileResult.data?.role || "").toLowerCase();
           roleRows = (roleResult.data || []) as UserRole[];
-          setCanCentralPrint(!centralResponse.error && centralResponse.data === true);
-          setCanAthleticsDuty(!athleticsAccessResponse.error && athleticsAccessResponse.data === true);
-          const certificateRole = (certificateResponse.data as {role?:string}|null)?.role;
-          setCanManageCertificates(!certificateResponse.error && (certificateRole === "official" || certificateRole === "admin"));
-          setCanAdminCertificates(!certificateResponse.error && certificateRole === "admin");
         } else {
           setUserEmail("");
           setCanManageCertificates(false);
@@ -599,6 +589,18 @@ export default function GroupSportsDashboard() {
         setCanManageCertificates(false);setCanAdminCertificates(false);setCanCentralPrint(false);setCanAthleticsDuty(false);
         setError(cause instanceof Error?cause.message:"ตรวจสอบสิทธิ์ไม่สำเร็จ กรุณาโหลดใหม่");
       });
+      const {data:localSession,error:sessionError}=await supabase.auth.getSession();
+      const cached = sharedSportsCacheEnabled && !user && !localSession.session && !sessionError
+        ? await readPublicSnapshot() : null;
+      // Fetch public data alongside the role lookup, rather than after it.
+      const publicRequest = Promise.all([
+        cached ? publicResult(cached.competition) : supabase.from("sports_competitions").select("*").eq("slug", SPORTS_COMPETITION_SLUG).maybeSingle(),
+        cached ? publicResult(cached.schools) : supabase.from("sports_schools").select("*").order("name"),
+        cached ? publicResult(cached.events) : supabase.from("sports_events").select("*").order("sport_name"),
+        cached ? publicResult(cached.matches) : supabase.from("sports_matches").select("*").order("scheduled_at", { ascending: true }),
+        cached ? publicResult(cached.medals) : supabase.from("sports_medals").select("*"),
+        supabase.from("sports_event_results").select("*"),
+      ]);
       const [competitionResult, schoolResult, eventResult, matchResult, medalResult, eventResultsResult] = await publicRequest;
 
       const publicErrors = [competitionResult.error, schoolResult.error, eventResult.error, matchResult.error, medalResult.error, eventResultsResult.error].filter(Boolean);
@@ -632,7 +634,7 @@ export default function GroupSportsDashboard() {
       setCompetition(activeCompetition);
       // Read-only public aggregates: no individual student names exposed to public overview.
       // The new RPC is optional until migration v33.11 is installed.
-      void Promise.resolve(supabase.rpc("sports_public_overview_counts", { p_comp: activeCompetition.id }))
+      void Promise.resolve(cached ? publicResult(cached.athleteCount === null ? null : {athletes:cached.athleteCount}) : supabase.rpc("sports_public_overview_counts", { p_comp: activeCompetition.id }))
         .then(({data, error}) => {
           if (!error && data && typeof data === "object" && "athletes" in data) {
             const count = Number((data as {athletes: unknown}).athletes);
@@ -642,18 +644,18 @@ export default function GroupSportsDashboard() {
       // Specialist football/RoV fixtures have independent result tables. Public RLS
       // permits only non-draft fixtures; never show unpublished scores on home.
       void Promise.all([
-        supabase.from("sports_football_matches")
+        cached ? publicResult(cached.football) : supabase.from("sports_football_matches")
           .select("id,event_id,stage,group_code,team1_name,team2_name,scheduled_date,start_time,venue_name,status,score1,score2")
           .eq("competition_id",activeCompetition.id).in("status",["published","completed"]).limit(500),
-        supabase.from("sports_esports_matches")
+        cached ? publicResult(cached.esports) : supabase.from("sports_esports_matches")
           .select("id,event_id,stage,team1_id,team2_id,scheduled_date,start_time,venue_name,match_status,score1,score2")
           .eq("competition_id",activeCompetition.id).in("match_status",["scheduled","completed"]).limit(500),
-        supabase.from("sports_esports_group_teams")
+        cached ? publicResult(cached.teams) : supabase.from("sports_esports_group_teams")
           .select("id,school_name").eq("competition_id",activeCompetition.id).limit(600),
-        supabase.rpc("sports_boxing_public",{p_comp:activeCompetition.id}),
+        cached ? publicResult(cached.boxing) : supabase.rpc("sports_boxing_public",{p_comp:activeCompetition.id}),
         // Read-only public athletics schedule. This RPC returns only published
         // sessions for public visitors and never exposes student registration data.
-        supabase.rpc("sports_ath_public",{p_comp:activeCompetition.id}),
+        cached ? publicResult(cached.athletics) : supabase.rpc("sports_ath_public",{p_comp:activeCompetition.id}),
       ]).then(([football,esports,teams,boxing,athletics])=>{
         type FootballRow = {id:string;event_id:string;stage:string;group_code:string|null;team1_name:string;team2_name:string;scheduled_date:string|null;start_time:string|null;venue_name:string|null;status:string;score1:number|null;score2:number|null};
         type EsportsRow = {id:string;event_id:string;stage:string;team1_id:string;team2_id:string;scheduled_date:string|null;start_time:string|null;venue_name:string|null;match_status:string;score1:number|null;score2:number|null};
@@ -710,7 +712,7 @@ export default function GroupSportsDashboard() {
 
       const matchIds = allMatches.filter(item=>item.competition_id===activeCompetition.id).map((item) => item.id);
       if (matchIds.length) {
-        const resultQuery = await supabase.from("sports_match_results").select("*").in("match_id", matchIds);
+        const resultQuery = cached ? publicResult(cached.matchResults) : await supabase.from("sports_match_results").select("*").in("match_id", matchIds);
         if (resultQuery.error && resultQuery.error.code !== "PGRST205") throw resultQuery.error;
         setResults((resultQuery.data || []) as MatchResult[]);
       } else {
@@ -731,16 +733,53 @@ export default function GroupSportsDashboard() {
     void loadData();
   }, [loadData]);
 
+  // v33.59.1: menu-only RPCs are not part of the public results polling loop.
+  // Never cache privileges across accounts or menu openings. Destination routes/RPCs
+  // still enforce permissions; the menu is only a navigation convenience.
+  useEffect(() => {
+    let active = true;
+    setCanManageCertificates(false); setCanAdminCertificates(false);
+    setCanCentralPrint(false); setCanAthleticsDuty(false);
+    setMenuAccessError(false); setMenuAccessLoading(false);
+    if (!systemMenuOpen || !rosterUserId || isDemo) return;
+    setMenuAccessLoading(true);
+    void (async () => {
+      try {
+        const { data, error } = await supabase.auth.getUser();
+        if (!active) return;
+        if (error || data.user?.id !== rosterUserId) throw new Error("session changed");
+        const [certificateResponse, centralResponse, athleticsAccessResponse] = await Promise.all([
+          supabase.rpc("sports_cert_context"), supabase.rpc("sports_central_cert_my_access"),
+          supabase.rpc("sports_ath_menu_my_access_v1"),
+        ]);
+        if (!active) return;
+        const certificateRole = (certificateResponse.data as {role?:string}|null)?.role;
+        setCanManageCertificates(!certificateResponse.error && (certificateRole === "official" || certificateRole === "admin"));
+        setCanAdminCertificates(!certificateResponse.error && certificateRole === "admin");
+        setCanCentralPrint(!centralResponse.error && centralResponse.data === true);
+        setCanAthleticsDuty(!athleticsAccessResponse.error && athleticsAccessResponse.data === true);
+        setMenuAccessError(Boolean(certificateResponse.error || centralResponse.error || athleticsAccessResponse.error));
+      } catch { if (active) setMenuAccessError(true); }
+      finally { if (active) setMenuAccessLoading(false); }
+    })();
+    return () => { active = false; };
+  }, [systemMenuOpen, rosterUserId, isDemo]);
+
   // Refresh the public menu list independently from the larger sports data load.
   // Realtime updates are supplemented by a short polling fallback.
+  const needsInformationMenus = schoolInfoMenuOpen || tab === "school_info";
   useEffect(() => {
     const competitionId = competition?.id;
     if (!competitionId || isDemo) {
       setCustomSchoolInfoMenus([]);
       return;
     }
+    if (!needsInformationMenus) return;
     let active = true;
+    let running = false;
     const refreshMenus = async () => {
+      if (!active || running || document.hidden) return;
+      running = true;
       try {
         const result = await supabase.from("sports_school_information_menus")
           .select("id,competition_id,title,description,sort_order,is_active,created_at,updated_at")
@@ -759,19 +798,22 @@ export default function GroupSportsDashboard() {
         });
       } catch {
         if (active) setCustomSchoolInfoMenus([]);
-      }
+      } finally { running = false; }
     };
     void refreshMenus();
     const channel = supabase.channel(`sports-school-information-menus-${competitionId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_school_information_menus", filter: `competition_id=eq.${competitionId}` }, () => void refreshMenus())
       .subscribe();
     const timer = window.setInterval(() => void refreshMenus(), 30000);
+    const onVisible = () => { if (!document.hidden) void refreshMenus(); };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
+      document.removeEventListener("visibilitychange", onVisible);
       active = false;
       window.clearInterval(timer);
       void supabase.removeChannel(channel);
     };
-  }, [competition?.id, isDemo]);
+  }, [competition?.id, isDemo, needsInformationMenus]);
 
   // Only load identifiable registration data on the registration screen or
   // when a result official opens the individual-result form. Keep the old RLS,
@@ -833,7 +875,9 @@ export default function GroupSportsDashboard() {
 
   // Keep the public results/medal board fresh after an official publishes placements.
   // The database transaction writes both tables together; debounce the resulting row events.
+  const needsPublicRefresh = !busy && !(tab === "entries" && formOpen) && ["overview", "schedule", "schools", "events", "entries", "matches", "standings", "medals"].includes(tab);
   useEffect(() => {
+    if (!needsPublicRefresh) return;
     const refreshPublicResults = () => {
       if (document.hidden || liveResultsRefreshTimer.current !== null) return;
       // Coalesce bursts; never restart the full query for every changed row.
@@ -843,7 +887,7 @@ export default function GroupSportsDashboard() {
         if(!document.hidden) void loadData(true);
       }, delay);
     };
-    const channel = supabase.channel("sports-public-results-live")
+    const channel = (!sharedSportsCacheEnabled || rosterUserId) ? supabase.channel("sports-public-results-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_event_results" }, refreshPublicResults)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_medals" }, refreshPublicResults)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_match_results" }, refreshPublicResults)
@@ -853,9 +897,10 @@ export default function GroupSportsDashboard() {
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_ath_rounds" }, refreshPublicResults)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_schedule_sessions" }, refreshPublicResults)
       .on("postgres_changes", { event: "*", schema: "public", table: "sports_school_information" }, refreshPublicResults)
-      .subscribe();
+      .subscribe() : null;
     // Polling fallback: Supabase Realtime may not be enabled for every public table.
     const pollId = window.setInterval(refreshPublicResults, 90_000);
+    if (Date.now()-lastPublicLoad.current >= 90_000) refreshPublicResults();
     const onVisible=()=>{if(!document.hidden && Date.now()-lastPublicLoad.current>=90_000)refreshPublicResults();};
     document.addEventListener("visibilitychange",onVisible);
     return () => {
@@ -863,9 +908,9 @@ export default function GroupSportsDashboard() {
       document.removeEventListener("visibilitychange",onVisible);
       if (liveResultsRefreshTimer.current !== null) window.clearTimeout(liveResultsRefreshTimer.current);
       liveResultsRefreshTimer.current = null;
-      void supabase.removeChannel(channel);
+      if (channel) void supabase.removeChannel(channel);
     };
-  }, [loadData]);
+  }, [loadData, needsPublicRefresh, rosterUserId]);
 
   // Deep link for committees returning from specialist sport pages.
   useEffect(() => {
@@ -1166,8 +1211,9 @@ export default function GroupSportsDashboard() {
     const missingName = players.findIndex(player => !player.full_name.trim());
     if (missingName !== -1) return showRegistrationError(`นักกีฬาคนที่ ${missingName + 1}: กรุณากรอกชื่อ–สกุล`);
     if (athletes.some(a=>!a.full_name)) return showRegistrationError("กรุณากรอกชื่อผู้เล่นทุกแถว");
-    if(chosenIsAthleticsRelay&&!editEntry){
-      if(athletes.length!==4)return showRegistrationError("ทีมวิ่งผลัดต้องมีนักกีฬา 4 คน");
+    if(chosenIsAthleticsRelay){
+      if(editEntry)return showRegistrationError("ใช้เมนูเพิ่มตัวสำรองหรือแก้ไขครูโดยเฉพาะ");
+      if(athletes.length<4||athletes.length>6)return showRegistrationError("วิ่งผลัดตัวจริง 4 คน สำรองได้ 0–2 คน");
       if(duplicateRelayMembers(players))return showRegistrationError("มีนักกีฬาหรือรหัสนักเรียนซ้ำในทีมผลัด กรุณาเลือกสมาชิกไม่ซ้ำกัน");
       const chosenIds=relaySourceIds.filter((x):x is string=>!!x);
       if(new Set(chosenIds).size!==chosenIds.length)return showRegistrationError("เลือกสมาชิกจากทะเบียนซ้ำกันในทีมเดียว");
@@ -1400,7 +1446,9 @@ export default function GroupSportsDashboard() {
     if(!source || source.status!=="registration") return [];
     const relay=isAthleticsRelay(source);
     const n=entry.athlete_count;
-    if(n!==(relay?4:1)) return [];
+    // Missing counts must not be treated as valid roster sizes.
+    if(typeof n!=="number" || !Number.isInteger(n)) return [];
+    if(relay?(n<4||n>6):n!==1) return [];
     return events.filter(ev=>ev.id!==source.id && ev.competition_id===entry.competition_id &&
       ev.event_type==="athletics" && ev.event_code?.startsWith("GS3-AT-") && ev.status==="registration" &&
       ev.gender_rule===source.gender_rule && isAthleticsRelay(ev)===relay &&
@@ -1444,7 +1492,7 @@ export default function GroupSportsDashboard() {
       <p>รายการเดิม: <strong>{eventById.get(entry.event_id)?.sport_name}</strong> · {entry.athlete_count} คน</p>
       <label className="block font-bold">รายการใหม่<select disabled={busy} className="mt-1 block w-full rounded-lg border border-blue-300 bg-white p-2" value={move.to} onChange={e=>setAthMove({...move,to:e.target.value,confirmed:false,error:""})}><option value="">เลือกรายการกรีฑาที่ถูกต้อง</option>{options.map(ev=><option key={ev.id} value={ev.id}>{ev.sport_name}</option>)}</select></label>
       {options.length>0 && <p className="text-xs text-blue-800">พบ {options.length} รายการที่ตรงเพศและประเภทเดี่ยว/ผลัด · ระบบจะตรวจเงื่อนไขการแข่งขันซ้ำก่อนบันทึก</p>}
-      {!options.length && <div className="rounded-lg bg-amber-50 p-2 text-amber-900">{eventById.get(entry.event_id)?.status!=="registration" ? "รายการเดิมไม่ได้อยู่ในสถานะเปิดรับสมัคร จึงไม่สามารถย้ายได้" : entry.athlete_count!==(eventById.get(entry.event_id) && isAthleticsRelay(eventById.get(entry.event_id)!)?4:1) ? "จำนวนผู้เล่นในใบสมัครไม่ตรงกับประเภทเดี่ยว/ผลัด กรุณาตรวจรายชื่อ" : "ไม่พบรายการที่ยังเปิดรับสมัครและตรงเพศ ประเภทเดี่ยว/ผลัด และโควตา กรุณาตรวจสถานะรายการและโควตาโดยไม่เปลี่ยนข้อมูลรับสมัคร"}</div>}
+      {!options.length && <div className="rounded-lg bg-amber-50 p-2 text-amber-900">{eventById.get(entry.event_id)?.status!=="registration" ? "รายการเดิมไม่ได้อยู่ในสถานะเปิดรับสมัคร จึงไม่สามารถย้ายได้" : (eventById.get(entry.event_id) && isAthleticsRelay(eventById.get(entry.event_id)!) ? (Number(entry.athlete_count)<4||Number(entry.athlete_count)>6) : entry.athlete_count!==1) ? "จำนวนผู้เล่นในใบสมัครไม่ตรงกับประเภทเดี่ยว/ผลัด กรุณาตรวจรายชื่อ" : "ไม่พบรายการที่ยังเปิดรับสมัครและตรงเพศ ประเภทเดี่ยว/ผลัด และโควตา กรุณาตรวจสถานะรายการและโควตาโดยไม่เปลี่ยนข้อมูลรับสมัคร"}</div>}
       {!move.updatedAt && <p className="text-amber-900">กรุณารีเฟรชหน้าเว็บก่อนเปลี่ยนรายการ</p>}
       <label className="block font-bold">เหตุผลการแก้ไข<textarea disabled={busy} className="mt-1 block w-full rounded-lg border border-blue-300 bg-white p-2" rows={2} maxLength={1000} value={move.reason} onChange={e=>setAthMove({...move,reason:e.target.value})} placeholder="เช่น ลงรุ่นอายุผิด ตรวจเอกสารแล้ว"/></label>
       <label className="flex items-start gap-2"><input type="checkbox" disabled={busy} checked={move.confirmed} onChange={e=>setAthMove({...move,confirmed:e.target.checked})}/>ตรวจสอบอายุ เพศ คุณสมบัติ โควตา และระเบียบรายการใหม่แล้ว (ระบบไม่มีข้อมูลวันเกิดครบทุกใบสมัคร)</label>
@@ -1459,7 +1507,7 @@ export default function GroupSportsDashboard() {
       eventById.get(entry.event_id)?.status === "registration" && ["approved","submitted","rejected"].includes(entry.status);
   }
   function renderSchoolEntryActions(entry: Entry) {
-    if(!schoolCanEditEntry(entry))return null;
+    if(isAthleticsRelayEvent(eventById.get(entry.event_id))||!schoolCanEditEntry(entry))return null;
     const ev=eventById.get(entry.event_id);
     const sport=isFootball(ev)?"football":isFutsal(ev)?"futsal":isBasketball(ev)?"basketball":isVolleyball(ev)?"volleyball":isTakraw(ev)?"takraw":isTableTennis(ev)?"table-tennis":null;
     const cls="rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm font-bold text-blue-900 hover:bg-blue-50 disabled:opacity-50";
@@ -1734,8 +1782,8 @@ export default function GroupSportsDashboard() {
             <button type="button" className="rounded-lg bg-rose-50 p-2 font-bold text-red-800" disabled={isTakraw(chosenEvent)&&coaches.length>=3} onClick={()=>setCoaches(rows=>[...rows,{name:"",phone:""}])}>＋ เพิ่มครูผู้ควบคุมทีม</button>
           </div>
         </div>
-        <div className="my-4 flex items-center justify-between"><strong>รายชื่อนักกีฬา · {players.filter(p=>p.full_name.trim()).length} คน {isRov(chosenEvent)?"(ตัวจริง 5 คน · ตัวสำรองเพิ่มได้ 0–2 คน ไม่บังคับ)":chosenEvent && supportsIndividualBatch(chosenEvent)?"(แยกใบสมัครคนละ 1 คน สูงสุด 100 คน/ครั้ง)":chosenEvent?.max_athletes_per_entry?`/ ${chosenEvent.max_athletes_per_entry} คน`:""}</strong>
-        <button type="button" className="rounded-lg bg-rose-50 p-2 font-bold text-red-800" disabled={chosenIsAthleticsRelay?players.length>=4:isRov(chosenEvent)?players.length>=7:chosenEvent&&supportsIndividualBatch(chosenEvent)?players.length>=100:!!chosenEvent?.max_athletes_per_entry&&players.length>=chosenEvent.max_athletes_per_entry} onClick={()=>{setPlayers(rows=>[...rows,{...blankPlayer(),team_role:isRov(chosenEvent)?"ตัวสำรอง":undefined}]);setRelaySourceIds(ids=>[...ids,null]);}}>＋ เพิ่มนักกีฬา</button></div>
+        <div className="my-4 flex items-center justify-between"><strong>รายชื่อนักกีฬา · {players.filter(p=>p.full_name.trim()).length} คน {chosenIsAthleticsRelay?"(ตัวจริง 4 คน · สำรอง 0–2 คน ไม่บังคับ)":isRov(chosenEvent)?"(ตัวจริง 5 คน · ตัวสำรองเพิ่มได้ 0–2 คน ไม่บังคับ)":chosenEvent && supportsIndividualBatch(chosenEvent)?"(แยกใบสมัครคนละ 1 คน สูงสุด 100 คน/ครั้ง)":chosenEvent?.max_athletes_per_entry?`/ ${chosenEvent.max_athletes_per_entry} คน`:""}</strong>
+        <button type="button" className="rounded-lg bg-rose-50 p-2 font-bold text-red-800" disabled={chosenIsAthleticsRelay?players.length>=Math.min(6,chosenEvent?.max_athletes_per_entry??4):isRov(chosenEvent)?players.length>=7:chosenEvent&&supportsIndividualBatch(chosenEvent)?players.length>=100:!!chosenEvent?.max_athletes_per_entry&&players.length>=chosenEvent.max_athletes_per_entry} onClick={()=>{setPlayers(rows=>[...rows,{...blankPlayer(),team_role:isRov(chosenEvent)?"ตัวสำรอง":undefined}]);setRelaySourceIds(ids=>[...ids,null]);}}>＋ เพิ่มนักกีฬา</button></div>
         <div className="mb-4 rounded-2xl border border-rose-200 bg-gradient-to-br from-rose-50 via-white to-emerald-50 p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1806,7 +1854,7 @@ export default function GroupSportsDashboard() {
         />}
         {players.map((player,i)=><div key={i} className="mb-2 rounded-xl bg-slate-50 p-3">
           <div className="grid items-end gap-3 sm:grid-cols-[auto_minmax(120px,1fr)_minmax(0,3fr)]">
-            <strong className="pb-2">คนที่ {i+1}</strong>
+            <strong className="pb-2">{chosenIsAthleticsRelay?(i<4?"ตัวจริง ":"ตัวสำรอง "):"คนที่ "}{i+1}</strong>
             <label className="text-xs">รหัสนักเรียน<input className={inputClass} value={player.student_code||""} disabled={chosenIsAthleticsRelay&&!!relaySourceIds[i]} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,student_code:e.target.value}:p))}/></label>
             <div className="grid grid-cols-[minmax(120px,1fr)_minmax(0,2fr)] items-end gap-2">
               <label className="text-xs">คำนำหน้าชื่อ *<select required className={inputClass} value={player.prefix||""} disabled={chosenIsAthleticsRelay&&!!relaySourceIds[i]} onChange={e=>setPlayers(rows=>rows.map((p,j)=>j===i?{...p,prefix:e.target.value}:p))}><option value="">เลือกคำนำหน้า</option>{namePrefixes.map(title=><option key={title}>{title}</option>)}</select></label>
@@ -1839,7 +1887,7 @@ export default function GroupSportsDashboard() {
             {photoFiles[i] && <span className="text-xs text-emerald-800">เลือกแล้ว: {photoFiles[i].name} (จะอัปโหลดหลังบันทึกใบสมัคร)</span>}
             {photoFiles[i] && <button type="button" className="text-xs font-bold text-red-700 underline" onClick={()=>setPhotoFiles(previous=>{ const next = {...previous}; delete next[i]; return next; })}>นำรูปออก</button>}
           </div>}
-          <button type="button" disabled={players.length===1} className="mt-2 rounded-lg px-2 py-1 text-sm font-bold text-red-700 hover:bg-red-50" onClick={()=>{
+          <button type="button" disabled={players.length===1||(chosenIsAthleticsRelay&&i<4)} className="mt-2 rounded-lg px-2 py-1 text-sm font-bold text-red-700 hover:bg-red-50" onClick={()=>{
             setPlayers(rows=>rows.filter((_,j)=>j!==i));
             setRelaySourceIds(ids=>ids.filter((_,j)=>j!==i));
             setPhotoFiles(previous=>Object.fromEntries(Object.entries(previous).filter(([key])=>Number(key)!==i).map(([key,file])=>[Number(key)>i?Number(key)-1:Number(key),file])));
@@ -2055,12 +2103,14 @@ export default function GroupSportsDashboard() {
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {renderAthleticsMoveButton(entry)}
+                    {!isDemo && canManageSchool && isAthleticsRelayEvent(eventById.get(entry.event_id)) && ["approved","submitted"].includes(entry.status) && Number(entry.athlete_count)>=4 && Number(entry.athlete_count)<6 && <a href={`/group-sports/athletics/relay-reserves?entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">เพิ่มตัวสำรองวิ่งผลัด</a>}
+                    {canManageAccounts && eventById.get(entry.event_id)?.event_type==="athletics" && <a href={`/group-sports/athletics/coaches?school=${encodeURIComponent(entry.school_id)}&entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">แก้ไขครูผู้ควบคุม</a>}
                     {renderSchoolEntryActions(entry)}
                     <button type="button" disabled={busy} aria-expanded={detail?.entry.id === entry.id} onClick={() => {if(detail?.entry.id===entry.id){setDetail(null);setRosterTargetId(null);}else void openRoster(entry);}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:bg-blue-50 disabled:opacity-50">{detail?.entry.id===entry.id ? "ปิดรายชื่อ" : busy && rosterTargetId===entry.id ? "กำลังดึงรายชื่อ..." : "ดูรายชื่อ"}</button>
                         {!isDemo && <Link href={`/group-sports/print?entry=${encodeURIComponent(entry.id)}`} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#0755ce] px-3 py-2 text-sm font-bold text-white hover:bg-blue-800">พิมพ์ใบสมัคร</Link>}
                       </div>
                       </div>
-                      {!isDemo && canManageSchool && !rosterAdmin && <SchoolLateRosterAppend entryId={entry.id} onSaved={()=>setEntryReload(v=>v+1)}/>}
+                      {!isDemo && canManageSchool && !rosterAdmin && !isAthleticsRelayEvent(eventById.get(entry.event_id)) && <SchoolLateRosterAppend entryId={entry.id} onSaved={()=>setEntryReload(v=>v+1)}/>}
                   {renderAthleticsMovePanel(entry)}
                   {rosterTargetId === entry.id && rosterError && <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">{rosterError}<button type="button" onClick={()=>{setRosterError("");setRosterTargetId(null);}} className="ml-3 font-bold underline">ปิดข้อความ</button></div>}
                       {detail?.entry.id === entry.id && <section id={`sports-saved-roster-response-${entry.id}`} className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
@@ -2168,6 +2218,7 @@ export default function GroupSportsDashboard() {
                 </button>
               );
             })}
+            <button type="button" data-parade-registration-menu="v1" className="sports-games-main-item" onClick={()=>window.location.assign("/group-sports/parade")}><span className="sports-games-main-label">สมัครพาเหรด</span></button>
             <button type="button" data-gallery-main-menu="v1" className="sports-games-main-item" onClick={()=>window.location.assign("/group-sports/gallery")}><span className="sports-games-main-label">ภาพการแข่งขัน</span></button>
           </div>
 
@@ -2273,15 +2324,17 @@ export default function GroupSportsDashboard() {
             </div>
           </div>
           </nav>
-          <details ref={systemMenuRef} className="sports-games-more">
-            <summary aria-label={canAccessSystemMenu ? "เมนูระบบสำหรับผู้ได้รับสิทธิ์" : "เข้าสู่ระบบ"}
+          <details ref={systemMenuRef} className="sports-games-more" onToggle={event => setSystemMenuOpen(event.currentTarget.open)}>
+            <summary aria-label={userEmail && !isDemo ? "เมนูระบบสำหรับผู้ได้รับสิทธิ์" : "เข้าสู่ระบบ"}
               onClick={() => { setSportsMenuOpen(false); setSchoolInfoMenuOpen(false); }}>
-              {canAccessSystemMenu ? <span>เมนูระบบ</span> : <span>เข้าสู่ระบบ</span>}
+              {userEmail && !isDemo ? <span>เมนูระบบ</span> : <span>เข้าสู่ระบบ</span>}
             </summary>
             <div className="sports-games-more-list" onClick={(event) => {
               // Scrolling or clicking empty space in the panel must not close it.
               if (event.target instanceof Element && event.target.closest("a, button")) closeSystemMenu();
             }}>
+              {menuAccessLoading && <p role="status" className="px-3 py-2 text-xs text-slate-600">กำลังตรวจสอบสิทธิ์เมนู…</p>}
+              {menuAccessError && <p role="alert" className="px-3 py-2 text-xs text-red-800">ตรวจสอบสิทธิ์บางส่วนไม่สำเร็จ กรุณาปิดแล้วเปิดเมนูใหม่</p>}
               {/* unified-navigation-v1: show one primary entry per task; keep existing route guards */}
               {canAccessSystemMenu ? <>
                 {(canManageCertificates || canAdminCertificates) && <Link prefetch={false} href="/group-sports/officials/my"><span className="block text-base font-black">ศูนย์ปฏิบัติงานกรรมการกีฬา</span><span className="block text-xs font-normal">บันทึกผล · ยืนยันอันดับ · ตรวจเหรียญและเกียรติบัตร</span></Link>}
@@ -2320,6 +2373,7 @@ export default function GroupSportsDashboard() {
               </> : <>
                 <Link prefetch={false} href="/login">Admin / กรรมการ — เข้าสู่ระบบ Google</Link>
                 <Link prefetch={false} href="/group-sports/login">โรงเรียน — เข้าสู่ระบบลงทะเบียน</Link>
+                {userEmail && <button type="button" onClick={async()=>{await supabase.auth.signOut();window.location.assign("/group-sports/login");}}>ออกจากระบบ</button>}
               </>}
             </div>
           </details>
@@ -2459,6 +2513,8 @@ export default function GroupSportsDashboard() {
                     <p className="text-sm font-bold text-emerald-800">{statusLabel(entry.status)}</p></div>
                   <div className="flex flex-wrap items-center gap-3">
                     {renderAthleticsMoveButton(entry)}
+                    {!isDemo && canManageSchool && isAthleticsRelayEvent(eventById.get(entry.event_id)) && ["approved","submitted"].includes(entry.status) && Number(entry.athlete_count)>=4 && Number(entry.athlete_count)<6 && <a href={`/group-sports/athletics/relay-reserves?entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">เพิ่มตัวสำรองวิ่งผลัด</a>}
+                    {canManageAccounts && eventById.get(entry.event_id)?.event_type==="athletics" && <a href={`/group-sports/athletics/coaches?school=${encodeURIComponent(entry.school_id)}&entry=${encodeURIComponent(entry.id)}`} target="_top" className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-800">แก้ไขครูผู้ควบคุม</a>}
                     {renderSchoolEntryActions(entry)}
                     <button type="button" disabled={busy} aria-expanded={detail?.entry.id === entry.id} onClick={()=>{if(detail?.entry.id===entry.id){setDetail(null);setRosterTargetId(null);}else void openRoster(entry);}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:border-rose-200 hover:bg-rose-50 disabled:opacity-50">{busy && rosterTargetId===entry.id ? "กำลังดึงรายชื่อ..." : detail?.entry.id===entry.id ? "ปิดรายชื่อ" : "ดูรายชื่อ"}</button>
                     {!isDemo && canManageSchool && !isVolleyball(eventById.get(entry.event_id)) && allowsRegistrationPhotos(eventById.get(entry.event_id)) &&
@@ -2469,7 +2525,7 @@ export default function GroupSportsDashboard() {
                     {canManageAccounts && isVolleyball(eventById.get(entry.event_id)) && <Link href={`/group-sports/volleyball?tab=registration&code=${encodeURIComponent(eventById.get(entry.event_id)?.event_code||"")}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Admin แก้ไขใบสมัครวอลเลย์บอล</Link>}
                     {canManageAccounts && isTakraw(eventById.get(entry.event_id)) && <Link href={`/group-sports/takraw?tab=registration&code=${encodeURIComponent(eventById.get(entry.event_id)?.event_code||"")}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Admin แก้ไขใบสมัครเซปักตะกร้อ</Link>}
                     {canManageAccounts && isTableTennis(eventById.get(entry.event_id)) && <Link href={`/group-sports/table-tennis?tab=registration&code=${encodeURIComponent(eventById.get(entry.event_id)?.event_code||"")}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900">Admin แก้ไขใบสมัครเทเบิลเทนนิส</Link>}
-                    {canManageAccounts && !isVolleyball(eventById.get(entry.event_id)) && !isTakraw(eventById.get(entry.event_id)) && !isTableTennis(eventById.get(entry.event_id)) && <Link href={`/group-sports/admin?entry=${encodeURIComponent(entry.id)}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-100">Admin แก้ไขใบสมัคร</Link>}
+                    {canManageAccounts && !isAthleticsRelayEvent(eventById.get(entry.event_id)) && !isVolleyball(eventById.get(entry.event_id)) && !isTakraw(eventById.get(entry.event_id)) && !isTableTennis(eventById.get(entry.event_id)) && <Link href={`/group-sports/admin?entry=${encodeURIComponent(entry.id)}`} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-100">Admin แก้ไขใบสมัคร</Link>}
                     {canManageAccounts && <Link href={`/group-sports/reset?entry=${encodeURIComponent(entry.id)}`} className="rounded-lg border border-red-300 bg-white px-3 py-2 text-sm font-bold text-red-800 hover:bg-red-50">ลบใบสมัคร</Link>}
                   </div>
                   </div>

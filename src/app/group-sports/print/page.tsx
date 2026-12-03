@@ -1,5 +1,6 @@
 "use client";
 
+import { isAthleticsRelayEvent } from "@/lib/group-sports/athletics-relay-roster";
 import { boxingDivision } from "@/lib/group-sports/boxing-config";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -349,6 +350,7 @@ export default function GroupSportsPrintPage() {
                 <th className="gs-number">ที่</th>
                 <th className="gs-code">รหัสนักเรียน</th>
                 <th>คำนำหน้า ชื่อ–สกุล</th>
+                {isAthleticsRelayEvent(application.event) && <th>สถานะสมาชิก</th>}
                 {isRov && <><th>บทบาท</th><th>ชื่อในเกม (IGN)</th><th>ตำแหน่ง</th></>}
               </tr></thead>
               <tbody>{application.athletes.map((athlete, index) =>
@@ -356,6 +358,7 @@ export default function GroupSportsPrintPage() {
                   <td className="gs-number">{index + 1}</td>
                   <td>{athlete.student_code || "—"}</td>
                   <td>{athlete.full_name || "—"}</td>
+                  {isAthleticsRelayEvent(application.event) && <td>{index<4?"ตัวจริง":"ตัวสำรอง"}</td>}
                   {isRov && <><td>{athlete.team_role || "—"}</td><td>{athlete.ign || "—"}</td><td>{athlete.play_position === "Mid" ? "Midlane" : athlete.play_position || "—"}</td></>}
                 </tr>)}</tbody>
             </table>
