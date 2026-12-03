@@ -1,37 +1,10 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
-
-## Getting Started
-
-First, run the development server:
-
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
-ทดสอบระบบ 
+# v33.59.3a — ขั้นแรกของการรวมขั้นตอนกรรมการ
+ฐาน: โปรเจกต์(6).zip + v33.57.13 + v33.59.1 + v33.59.2 สำหรับไฟล์ที่แก้เท่านั้น
+- SQL 093 ให้ competition_admin / super_admin ตาม sports_stage3_admin มีสิทธิ์ประกาศอันดับในขอบเขตการแข่งขันเดิม ไม่ต้องมอบหมายตนเอง; สิทธิ์ Google ของกรรมการเดิมไม่เปลี่ยน
+- SQL ตรวจนิยามฟังก์ชันเดิมก่อนแก้ หากแตกต่างจะหยุด ไม่เขียนทับนิยามอื่น
+- ศูนย์มอบหมายเปิดที่กรรมการประจำรายการทุกกีฬาเป็นค่าเริ่มต้น แสดงสิทธิ์อันดับที่ได้รับจากทะเบียนกรรมการหรือสิทธิ์อันดับแยก (ยังต้องเข้าสู่ระบบตามเงื่อนไขเดิม)
+- ศูนย์กรรมการปรับชื่อปุ่มและข้อความสิทธิ์แม่แอดมิน ไม่เปลี่ยน routes หรือคำสั่งบันทึกผล
+- ยังไม่เพิ่ม direct award mode, ยังไม่รวมสิทธิ์ ROV / หน้าที่กรีฑา, ไม่เปลี่ยนกติกาอันดับหรือการตรวจผลเดิม ไม่แก้ข้อมูลการแข่งขันหรือ Shared Cache
+ติดตั้งบน staging หรือ local ก่อน: สำรองนิยาม sports_cert_can_record, รัน SQL 093 ใน SQL Editor ของฐานทดสอบ, คัดลอก src ทับหลังตรวจ diff, npm run build, ทดสอบด้วยบัญชีแม่แอดมิน กรรมการที่ได้รับมอบหมาย กรรมการกีฬาอื่น บัญชีโรงเรียน; ทดสอบการประกาศจริงบนฐานทดสอบเท่านั้น. ห้ามทดสอบประกาศผลสมมติใน production. หาก SQL แจ้ง STOP ให้หยุดและส่งนิยามจริงมาเปรียบเทียบ.
+ตรวจสอบนิยาม: SELECT pg_get_functiondef('public.sports_cert_can_record(uuid)'::regprocedure);
+ยังไม่ได้รัน SQL จริงหรือ Full Build จึงไม่ใช่แพตช์พร้อม production.
