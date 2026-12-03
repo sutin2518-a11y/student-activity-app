@@ -1,10 +1,7 @@
-# v33.59.3a — ขั้นแรกของการรวมขั้นตอนกรรมการ
-ฐาน: โปรเจกต์(6).zip + v33.57.13 + v33.59.1 + v33.59.2 สำหรับไฟล์ที่แก้เท่านั้น
-- SQL 093 ให้ competition_admin / super_admin ตาม sports_stage3_admin มีสิทธิ์ประกาศอันดับในขอบเขตการแข่งขันเดิม ไม่ต้องมอบหมายตนเอง; สิทธิ์ Google ของกรรมการเดิมไม่เปลี่ยน
-- SQL ตรวจนิยามฟังก์ชันเดิมก่อนแก้ หากแตกต่างจะหยุด ไม่เขียนทับนิยามอื่น
-- ศูนย์มอบหมายเปิดที่กรรมการประจำรายการทุกกีฬาเป็นค่าเริ่มต้น แสดงสิทธิ์อันดับที่ได้รับจากทะเบียนกรรมการหรือสิทธิ์อันดับแยก (ยังต้องเข้าสู่ระบบตามเงื่อนไขเดิม)
-- ศูนย์กรรมการปรับชื่อปุ่มและข้อความสิทธิ์แม่แอดมิน ไม่เปลี่ยน routes หรือคำสั่งบันทึกผล
-- ยังไม่เพิ่ม direct award mode, ยังไม่รวมสิทธิ์ ROV / หน้าที่กรีฑา, ไม่เปลี่ยนกติกาอันดับหรือการตรวจผลเดิม ไม่แก้ข้อมูลการแข่งขันหรือ Shared Cache
-ติดตั้งบน staging หรือ local ก่อน: สำรองนิยาม sports_cert_can_record, รัน SQL 093 ใน SQL Editor ของฐานทดสอบ, คัดลอก src ทับหลังตรวจ diff, npm run build, ทดสอบด้วยบัญชีแม่แอดมิน กรรมการที่ได้รับมอบหมาย กรรมการกีฬาอื่น บัญชีโรงเรียน; ทดสอบการประกาศจริงบนฐานทดสอบเท่านั้น. ห้ามทดสอบประกาศผลสมมติใน production. หาก SQL แจ้ง STOP ให้หยุดและส่งนิยามจริงมาเปรียบเทียบ.
-ตรวจสอบนิยาม: SELECT pg_get_functiondef('public.sports_cert_can_record(uuid)'::regprocedure);
-ยังไม่ได้รัน SQL จริงหรือ Full Build จึงไม่ใช่แพตช์พร้อม production.
+# v33.59.3d.2.2 — Athletics full dependency cleanup
+Replaces failed migration 098 (do not run earlier variants). Based on user CSV dated 3 Dec 2026: four active referee assignments and four audit rows for each of GS3-AT-010 and GS3-AT-014. All other inspected references were zero. Archive schema absent.
+1. Back up production DB. Use a test database first. Run the original full-schedule and all-dependency diagnostics again if data may have changed. Stop if counts differ.
+2. Copy replacement migration 098 into the project, run the entire SQL as a database administrator (one transaction). The temp table is ON COMMIT DROP; archive tables are RLS-enabled and access revoked from public/anon/authenticated. If STOP or any error occurs, do not bypass guards. All changes should roll back.
+3. Run diagnostics/verify-098-archive-readonly.sql and diagnostics/check-athletics-schedule-25nov-readonly.sql. Expected 120 overall events (if no other changes), 54 athletics, 84 sessions, 0 obsolete, 8 archived audit + 8 archived assignments. Missing/extra = 0.
+4. No frontend changes or build required. Do not rerun obsolete seed or migration 047. Archive contains personal information; keep access restricted. Do not export or share raw archive.
+Static checks only; no execution on live PostgreSQL. The replacement retains original FK/column guards, exact event identity, and verifies the full schedule again after deletion. It stops if a parent DELETE trigger is detected. Unknown dependencies may still stop migration.
