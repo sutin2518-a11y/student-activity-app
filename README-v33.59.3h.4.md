@@ -1,0 +1,11 @@
+# v33.59.3h.4 — Opening Download & SweetAlert2
+Base: v33.59.3h.3, SQL 106 already installed. Only four source files changed/added. No SQL, storage policy, new dependency or data migration. Existing sweetalert2 dependency (^11.26.25 in supplied project).
+
+## Install
+1. Back up/commit current changes locally, stop dev server. Extract and copy src and tests to project root; verify diff before build. The h.3 regression test is updated only to track the renamed success-message variable.
+2. Run `node tests/check-v33.59.3h.4.cjs` (10/10) and `node tests/check-v33.59.3h.3.cjs` (12/12, SQL 106 and helper from h.3 must exist locally), then `npm run build`, `npm run dev`.
+3. Test `/group-sports/opening/manage` with a real authorized manager and `/group-sports/school-submissions` with a school account. Click Word file, template, Excel, ZIP: hand cursor, immediate loading label, prevent repeated clicks until result, success popup after valid non-empty blob handed to browser. Browser controls disk save; cannot verify disk write. Failed downloads get error popup. A single Word API request skips full roster lookup; still requires identical authorization and scoped wordDocument validation. No performance benchmark on actual network.
+4. Test submit/resubmit with actual intended files only; no dummy production submissions. Successful upload must still pass exact path/status/revision verification. Confirm cancellation, return, manager grant/revoke, manual refresh: success popup; errors from writes/downloads: error popup. Existing confirmation gates preserved. Automatic polling every 60 seconds stays silent. Check that a school cannot access manager API or other schools' files. Deploy only after tests.
+
+## Verified
+10/10 local syntax, source assertions, mocked SweetAlert2, browser blob handoff and route access tests. 12/12 h.3 regression checks using original migration and status helper. Not a full Next.js build or actual browser/Supabase test. UI changes cover opening ceremony management and school submission pages only, not all other sports screens. Existing inline success/error notices remain for accessibility and post-popup history. No SQL rerun needed. No changes to other modules or data.

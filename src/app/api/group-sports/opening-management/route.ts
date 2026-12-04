@@ -25,9 +25,21 @@ export async function GET(request:NextRequest) {
   const access=await openingAccess(request);
   if(!access)return json({error:'บัญชีนี้ไม่มีสิทธิ์จัดการพิธีเปิด'},403);
   const {admin,competitionId,principal}=access;
-  const rows=await openingRoster(admin,competitionId);
   const url=new URL(request.url);
   const format=url.searchParams.get('format');
+  // A single Word download needs only the scoped document, not the full roster.
+  if(format==='word') {
+   const schoolId=url.searchParams.get('school');
+   if(!validUUID(schoolId))return json({error:'รหัสโรงเรียนไม่ถูกต้อง'},400);
+   const item=await wordDocument(access,schoolId);
+   if(!item)return json({error:'ยังไม่มีไฟล์ Word ของโรงเรียนนี้'},404);
+   const result=await admin.storage.from(OPENING_BUCKET).download(item.path);
+   if(result.error||!result.data)throw result.error||new Error('ไม่พบไฟล์ใน Storage');
+   const bytes=new Uint8Array(await result.data.arrayBuffer());
+   return attachment(safeDocName(item.name.replace(/\.docx$/i,''))+'.docx',
+     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',bytes);
+  }
+  const rows=await openingRoster(admin,competitionId);
   if(!format||format==='status') {
    let managers:{email:string;is_active:boolean}[]=[];
    if(principal) {
@@ -49,17 +61,6 @@ export async function GET(request:NextRequest) {
    const bytes=XLSX.write(book,{type:'buffer',bookType:'xlsx'}) as Uint8Array;
    return attachment('รายงานการส่งข้อมูลพิธีเปิด-2569.xlsx',
      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',bytes);
-  }
-  if(format==='word') {
-   const schoolId=url.searchParams.get('school');
-   if(!validUUID(schoolId))return json({error:'รหัสโรงเรียนไม่ถูกต้อง'},400);
-   const item=await wordDocument(access,schoolId);
-   if(!item)return json({error:'ยังไม่มีไฟล์ Word ของโรงเรียนนี้'},404);
-   const result=await admin.storage.from(OPENING_BUCKET).download(item.path);
-   if(result.error||!result.data)throw result.error||new Error('ไม่พบไฟล์ใน Storage');
-   const bytes=new Uint8Array(await result.data.arrayBuffer());
-   return attachment(safeDocName(item.name.replace(/\.docx$/i,''))+'.docx',
-     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',bytes);
   }
   if(format==='zip') {
    const b=url.searchParams.get('batch')||'0';
