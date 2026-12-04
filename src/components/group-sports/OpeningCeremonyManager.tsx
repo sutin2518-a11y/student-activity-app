@@ -1,8 +1,9 @@
 'use client';
 import Link from 'next/link';
-import {useCallback,useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from '@/lib/supabase';
 import {sportsConfirm} from '@/lib/group-sports/sports-dialog';
+import {openingStatusLabel} from '@/lib/group-sports/opening-status';
 
 type Status='not_submitted'|'submitted'|'accepted'|'returned';
 type School={school_id:string;school_name:string;status:Status;submitted_at:string|null;word_name:string|null;revision:number|null;review_note:string|null;has_word:boolean};
@@ -11,9 +12,9 @@ type ResponseData={principal:boolean;rows:School[];managers:Manager[];zip_batche
 const INPUT='rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100';
 const BTN='rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50 disabled:opacity-50';
 const BLUE='rounded-xl bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-50';
-function stat(s:Status) {
- const x={not_submitted:['ยังไม่ส่ง','bg-slate-100 text-slate-600'],submitted:['ส่งแล้ว','bg-emerald-100 text-emerald-700'],accepted:['ส่งแล้ว','bg-emerald-100 text-emerald-700'],returned:['ส่งคืนแก้ไข','bg-amber-100 text-amber-800']}[s];
- return <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${x[1]}`}>{x[0]}</span>;
+function stat(s:Status,revision:number|null) {
+ const x={not_submitted:['ยังไม่ส่ง','bg-slate-100 text-slate-600'],submitted:['ส่งแล้ว','bg-emerald-100 text-emerald-700'],accepted:['ส่งแล้ว','bg-emerald-100 text-emerald-700'],returned:['รอส่งใหม่','bg-amber-100 text-amber-800']}[s];
+ return <span className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${(s==='submitted'||s==='accepted')&&(revision??0)>1?'bg-blue-100 text-blue-800':x[1]}`}>{openingStatusLabel(s,revision)}</span>;
 }
 function datetime(s:string|null){return s?new Date(s).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'short',timeStyle:'short'}):'—';}
 function message(e:unknown){return e instanceof Error?e.message:'ไม่สามารถดำเนินการได้';}
@@ -31,13 +32,22 @@ export default function OpeningCeremonyManager(){
   if(!r.ok){const body=await r.json().catch(()=>({}));throw new Error(body.error||`HTTP ${r.status}`);}
   return r;
  },[]);
- const load=useCallback(async()=>{
-  setLoading(true);setError('');
-  try{const r=await authFetch('/api/group-sports/opening-management');setData(await r.json());}
-  catch(e){setError(message(e));setData(null);}
-  finally{setLoading(false);}
+ const requestSeq=useRef(0);
+ const pollPending=useRef(false);
+ const load=useCallback(async(silent=false)=>{
+  const seq=++requestSeq.current;
+  if(!silent){setLoading(true);setError('');}
+  try{const r=await authFetch('/api/group-sports/opening-management');const next=await r.json();if(seq===requestSeq.current)setData(next);}
+  catch(e){if(seq===requestSeq.current&&!silent){setError(message(e));setData(null);}}
+  finally{if(seq===requestSeq.current)setLoading(false);}
  },[authFetch]);
  useEffect(()=>{void load();},[load]);
+ useEffect(()=>{
+  if(busy||loading)return;
+  const tick=()=>{if(document.visibilityState!== 'visible'||pollPending.current)return;pollPending.current=true;void load(true).finally(()=>{pollPending.current=false;});};
+  const timer=window.setInterval(tick,60_000);window.addEventListener('focus',tick);
+  return()=>{window.clearInterval(timer);window.removeEventListener('focus',tick);};
+ },[busy,loading,load]);
  const shown=useMemo(()=>data?.rows.filter(r=>(filter==='all'||(filter==='sent'?(r.status==='submitted'||r.status==='accepted'):r.status===filter))&&r.school_name.toLowerCase().includes(search.trim().toLowerCase()))||[],[data,filter,search]);
  const count=(s:Status)=>data?.rows.filter(r=>r.status===s).length||0;
  async function saveDelegate(target:string,active:boolean){
@@ -94,15 +104,15 @@ export default function OpeningCeremonyManager(){
      <div className="flex flex-wrap gap-2"><button className={BTN} type="button" onClick={()=>void load()} disabled={busy}>↻ รีเฟรช</button><button className={BLUE} type="button" onClick={()=>void download('xlsx')} disabled={busy}>↓ รายงาน Excel</button></div>
     </div>
     <div className="mt-4 flex flex-wrap gap-2">
-     {([['all','ทั้งหมด',data.rows.length],['sent','ส่งแล้ว',count('submitted')+count('accepted')],['returned','ส่งคืน',count('returned')],['not_submitted','ยังไม่ส่ง',count('not_submitted')]] as const).map(([s,label,c])=><button type="button" key={s} onClick={()=>setFilter(s)} className={`rounded-xl border px-3 py-2 text-sm font-semibold ${filter===s?'border-blue-600 bg-blue-700 text-white':'border-slate-200 bg-slate-50 text-slate-800'}`}>{label} <strong>{c}</strong></button>)}
+     {([['all','ทั้งหมด',data.rows.length],['sent','ส่งแล้ว',count('submitted')+count('accepted')],['returned','รอส่งใหม่',count('returned')],['not_submitted','ยังไม่ส่ง',count('not_submitted')]] as const).map(([s,label,c])=><button type="button" key={s} onClick={()=>setFilter(s)} className={`rounded-xl border px-3 py-2 text-sm font-semibold ${filter===s?'border-blue-600 bg-blue-700 text-white':'border-slate-200 bg-slate-50 text-slate-800'}`}>{label} <strong>{c}</strong></button>)}
     </div>
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><input aria-label="ค้นหาชื่อโรงเรียน" className={`${INPUT} w-full max-w-sm`} placeholder="ค้นหาชื่อโรงเรียน" value={search} onChange={e=>setSearch(e.target.value)}/>
      <div className="flex flex-wrap gap-2">{Array.from({length:data.zip_batches},(_,i)=><button key={i} type="button" className={BTN} disabled={busy} onClick={()=>void download('zip',undefined,i)}>↓ ZIP Word ชุด {i+1}/{data.zip_batches}</button>)}</div>
     </div>
     <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-100 text-slate-700"><tr><th className="p-3">โรงเรียน</th><th className="p-3">สถานะ</th><th className="p-3">ส่งล่าสุด</th><th className="p-3">ไฟล์ Word</th><th className="p-3">ดำเนินการ</th></tr></thead><tbody>
-     {shown.map(r=><tr key={r.school_id} className="border-t border-slate-100 align-top"><td className="p-3 font-semibold">{r.school_name}</td><td className="p-3">{stat(r.status)}</td><td className="whitespace-nowrap p-3 text-slate-600">{datetime(r.submitted_at)}</td>
+     {shown.map(r=><tr key={r.school_id} className="border-t border-slate-100 align-top"><td className="p-3 font-semibold">{r.school_name}</td><td className="p-3">{stat(r.status,r.revision)}</td><td className="whitespace-nowrap p-3 text-slate-600">{datetime(r.submitted_at)}{r.revision!==null&&<div className="text-xs text-slate-500">ครั้งที่ {r.revision}</div>}</td>
       <td className="p-3">{r.has_word?<button type="button" className="text-left font-bold text-blue-700 hover:underline" disabled={busy} onClick={()=>void download('word',r)}>↓ {r.word_name||'ดาวน์โหลด .docx'}</button>:<span className="text-slate-400">—</span>}</td>
-      <td className="p-3">{(r.status==='submitted'||r.status==='accepted')&&r.has_word?<div className="min-w-[190px] space-y-2"><textarea className={`${INPUT} w-full`} rows={2} maxLength={2000} placeholder="เหตุผล (ส่งคืนแก้ไข / เปิดให้ส่งใหม่)" value={note[r.school_id]||''} onChange={e=>setNote(v=>({...v,[r.school_id]:e.target.value}))}/><div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className={BTN} onClick={()=>void returnDocument(r)}>ส่งคืนแก้ไข</button>{data.principal&&<button type="button" disabled={busy||r.revision===null} className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-sm font-bold text-red-800 hover:bg-red-100 disabled:opacity-50" onClick={()=>void reopenSubmission(r)}>ยกเลิกการส่ง / เปิดให้ส่งใหม่</button>}</div></div>:<span className="text-xs text-slate-500">{r.review_note||'—'}</span>}</td>
+      <td className="p-3">{(r.status==='submitted'||r.status==='accepted')&&r.has_word?<div className="min-w-[190px] space-y-2"><textarea className={`${INPUT} w-full`} rows={2} maxLength={2000} placeholder="เหตุผล (ส่งคืนแก้ไข / เปิดให้ส่งใหม่)" value={note[r.school_id]||''} onChange={e=>setNote(v=>({...v,[r.school_id]:e.target.value}))}/><div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className={BTN} onClick={()=>void returnDocument(r)}>ส่งคืนแก้ไข</button>{data.principal&&<button type="button" disabled={busy||r.revision===null} className="rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-sm font-bold text-red-800 hover:bg-red-100 disabled:opacity-50" onClick={()=>void reopenSubmission(r)}>ยกเลิกการส่ง / เปิดให้ส่งใหม่</button>}</div></div>:<span className="text-xs text-slate-500">{r.status==='returned'?(r.review_note||'—'):'—'}</span>}</td>
      </tr>)}
     </tbody></table>{shown.length===0&&<div className="p-5 text-center text-sm text-slate-500">ไม่พบรายการ</div>}</div>
     <p className="mt-3 text-xs text-slate-500">ZIP รวมเฉพาะเอกสารที่ส่งแล้ว ชุดละไม่เกิน 6 โรงเรียน · เอกสารที่ส่งคืนยังดาวน์โหลดแยกได้</p>

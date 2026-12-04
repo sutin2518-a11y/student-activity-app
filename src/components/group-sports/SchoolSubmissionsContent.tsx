@@ -5,6 +5,7 @@ import Link from "next/link";
 import OpeningManagementShortcut from "@/components/group-sports/OpeningManagementShortcut";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
+import { openingStatusLabel, isOpeningSent } from "@/lib/group-sports/opening-status";
 
 type School = { school_id: string; school_name: string; can_review: boolean };
 type SubmissionStatus = "submitted" | "accepted" | "returned";
@@ -30,6 +31,7 @@ type Progress = {
   school_name: string;
   submission_status: SubmissionStatus | "not_submitted";
   submitted_at: string | null;
+  revision: number | null;
 };
 type Filter = "all" | "sent" | "not_sent" | "returned";
 
@@ -47,9 +49,9 @@ function dateText(value: string | null | undefined): string {
   if (!value) return "—";
   return new Date(value).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "medium", timeStyle: "short" });
 }
-function Status({ status }: { status?: Progress["submission_status"] }) {
-  const cls = status === "accepted" || status === "submitted" ? "bg-emerald-100 text-emerald-800" : status === "returned" ? "bg-orange-100 text-orange-900" : "bg-slate-100 text-slate-600";
-  const name = status === "accepted" || status === "submitted" ? "ส่งแล้ว" : status === "returned" ? "ส่งคืนแก้ไข" : "ยังไม่ส่ง";
+function Status({ status, revision }: { status?: Progress["submission_status"]; revision?: number | null }) {
+  const cls = isOpeningSent(status) ? ((revision ?? 0) > 1 ? "bg-blue-100 text-blue-800" : "bg-emerald-100 text-emerald-800") : status === "returned" ? "bg-orange-100 text-orange-900" : "bg-slate-100 text-slate-600";
+  const name = openingStatusLabel(status, revision);
   return <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${cls}`}>{name}</span>;
 }
 
@@ -62,6 +64,7 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
   const [selected, setSelected] = useState("");
   const [email, setEmail] = useState("");
   const [reviewer, setReviewer] = useState(false);
+  const [schoolAccount, setSchoolAccount] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [fileKey, setFileKey] = useState(0);
   const [filter, setFilter] = useState<Filter>("all");
@@ -73,19 +76,22 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
 
   const selectedSchool = schools.find((s) => s.school_id === selected);
   const row = submissions.find((s) => s.school_id === selected);
-  const locked = busy || row?.status === "accepted";
+  const locked = busy || loading || row?.status === "accepted";
+  const canCancelOwn = schoolAccount && !reviewer && !!selectedSchool && !!row?.word_path &&
+    (row.status === "submitted" || row.status === "accepted");
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
-    setSchools([]); setSubmissions([]); setProgress([]); setReviewer(false);
+    setSchools([]); setSubmissions([]); setProgress([]); setReviewer(false); setSchoolAccount(false);
     try {
       const { data: auth, error: authError } = await supabase.auth.getUser();
       if (authError) throw authError;
       if (!auth.user) {
-        setCompetition(null); setSchools([]); setSubmissions([]); setProgress([]); setEmail(""); setSelected(""); setReviewer(false);
+        setCompetition(null); setSchools([]); setSubmissions([]); setProgress([]); setEmail(""); setSelected(""); setReviewer(false); setSchoolAccount(false);
         return;
       }
+      setSchoolAccount(auth.user.app_metadata?.sports_school_account === true);
       setEmail(auth.user.app_metadata?.sports_school_account ? "บัญชีโรงเรียน" : auth.user.email || "บัญชีที่เข้าสู่ระบบ");
       const comp = await supabase.from("sports_competitions").select("id,name").eq("slug", SLUG).maybeSingle();
       if (comp.error) throw comp.error;
@@ -95,13 +101,13 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
         supabase.rpc("sports_submission_school_list", { p_comp: comp.data.id }),
         supabase.from("sports_school_submissions").select("*").eq("competition_id", comp.data.id),
         supabase.rpc("sports_submission_reviewer", { p_comp: comp.data.id }),
-        supabase.rpc("sports_school_submission_progress", { p_comp: comp.data.id }),
+        supabase.rpc("sports_school_submission_progress_v2", { p_comp: comp.data.id }),
       ]);
       if (schoolList.error) throw schoolList.error;
       if (existing.error) throw existing.error;
       if (permission.error) throw permission.error;
       if (allProgress.error) {
-        throw new Error("ยังไม่พบฟังก์ชันสรุปสถานะโรงเรียน กรุณารัน SQL Migration 0019 ก่อนใช้งาน: " + allProgress.error.message);
+        throw new Error("โหลดสถานะโรงเรียนไม่สำเร็จ ตรวจสอบ SQL 106: " + allProgress.error.message);
       }
       const available = (schoolList.data || []) as School[];
       setSchools(available);
@@ -120,12 +126,38 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
     void load();
     const { data } = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT") {
-        setCompetition(null); setSchools([]); setSubmissions([]); setProgress([]); setEmail(""); setSelected(""); setReviewer(false);
+        setCompetition(null); setSchools([]); setSubmissions([]); setProgress([]); setEmail(""); setSelected(""); setReviewer(false); setSchoolAccount(false);
       }
     });
     return () => data.subscription.unsubscribe();
   }, [load]);
   useEffect(() => { setFile(null); setFileKey((key) => key + 1); }, [selected]);
+  useEffect(() => {
+    if (!competition || !email || busy || loading) return;
+    let active = true;
+    let pending = false;
+    const refreshProgress = async () => {
+      if (!active || pending || document.visibilityState !== "visible") return;
+      pending = true;
+      try {
+        const result = await supabase.rpc("sports_school_submission_progress_v2", { p_comp: competition.id });
+        if (active && !result.error) {
+          const latest = (result.data || []) as Progress[];
+          setProgress(latest);
+          // Refresh the selected school only when the visible database state changed; do not clear the chosen file.
+          const own = latest.find(p => p.school_id === selected);
+          if (own && (own.submission_status !== row?.status || own.revision !== row?.revision) && own.submission_status !== "not_submitted") {
+            const detail = await supabase.from("sports_school_submissions").select("*").eq("competition_id", competition.id).eq("school_id", selected).maybeSingle();
+            if (active && !detail.error && detail.data) setSubmissions(old => [...old.filter(x => x.school_id !== selected), detail.data as Submission]);
+          }
+        }
+      } finally { pending = false; }
+    };
+    const tick = () => { void refreshProgress().catch(() => {}); };
+    const timer = window.setInterval(tick, 60_000);
+    window.addEventListener("focus", tick);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", tick); };
+  }, [competition, email, busy, loading, selected, row?.status, row?.revision]);
 
   const counts = useMemo(() => ({
     all: progress.length,
@@ -160,7 +192,7 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
     if (!competition || !selectedSchool || locked) return;
     setNotice(""); setError("");
     if (!file && !row?.word_path) { setError("กรุณาดาวน์โหลดแบบฟอร์ม กรอกข้อมูลใน Word และอัปโหลดไฟล์ .docx ก่อนส่ง"); return; }
-    if (row?.status === "returned" && !file) { setError("กรรมการส่งคืนให้แก้ไข กรุณาเลือกไฟล์ Word ฉบับแก้ไขก่อนส่งใหม่"); return; }
+    if (row?.status === "returned" && !file) { setError("กรุณาเลือกไฟล์ Word ฉบับแก้ไขก่อนส่งใหม่"); return; }
     if (!file && row?.status === "submitted") { setError("ข้อมูลนี้ส่งแล้ว หากต้องการส่งฉบับปรับปรุง กรุณาเลือกไฟล์ Word ใหม่"); return; }
     if (!(await sportsConfirm(`ยืนยันส่งแบบฟอร์มข้อมูลโรงเรียน ${selectedSchool.school_name} ใช่หรือไม่?`))) return;
     setBusy(true);
@@ -176,7 +208,12 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
       }
       // Preserve legacy structured fields to avoid deleting historical submissions.
       // Existing RPC requires a contact_name; the document itself is the source of truth.
-      const result = await supabase.rpc("sports_submit_school_info", {
+      const result = schoolAccount && !reviewer && row?.status === "returned" && newPath
+        ? await supabase.rpc("sports_opening_school_resubmit_v1", {
+            p_comp: competition.id, p_school: selected, p_revision: row.revision,
+            p_word_path: newPath, p_word_name: file!.name,
+          })
+        : await supabase.rpc("sports_submit_school_info", {
         p_comp: competition.id,
         p_school: selected,
         p_expected_revision: row?.revision || 0,
@@ -192,16 +229,40 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
         p_pdf_name: row?.pdf_name || null,
       });
       if (result.error) throw result.error;
+      // RPC success alone does not prove that the new document is the current submission.
+      const check = await supabase.from("sports_school_submissions")
+        .select("status,revision,word_path").eq("competition_id", competition.id).eq("school_id", selected).maybeSingle();
+      if (check.error) throw new Error("ส่งคำขอแล้ว แต่ยังตรวจสถานะไม่ได้ กรุณารีเฟรชก่อนลองใหม่: " + check.error.message);
+      if (!check.data || check.data.word_path !== newPath || !isOpeningSent(check.data.status) || Number(check.data.revision) <= (row?.revision || 0)) {
+        throw new Error("ยังยืนยันการส่งไฟล์ใหม่ไม่ได้ กรุณารีเฟรชและตรวจสถานะก่อนส่งอีกครั้ง");
+      }
       setFile(null); setFileKey((v) => v + 1);
-      setNotice("ส่งไฟล์ Word เรียบร้อยแล้ว · กรรมการพิธีเปิดใช้เอกสารได้ทันที");
+      setNotice((row ? "ส่งไฟล์ฉบับใหม่เรียบร้อยแล้ว" : "ส่งไฟล์ Word เรียบร้อยแล้ว") + " · กรรมการพิธีเปิดใช้เอกสารได้ทันที");
       await load();
     } catch (e) {
-      // Avoid leaving an unused private file if the metadata transaction failed.
-      if (newPath) await supabase.storage.from(BUCKET).remove([newPath]);
+      // Do not delete a possibly committed file after a timeout or uncertain verification.
+      // Unlinked uploads remain private and can be reconciled separately.
       setError("ส่งไฟล์ไม่สำเร็จ: " + displayError(e));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function cancelOwnSubmission() {
+    if (busy || loading || !competition || !selectedSchool || !row || !canCancelOwn) return;
+    if (!(await sportsConfirm(`ยืนยันยกเลิกการส่งข้อมูลพิธีเปิดของ ${selectedSchool.school_name} เพื่อส่งไฟล์ใหม่? ไฟล์เดิมจะเก็บไว้ แต่ไม่นำไปรวมใน ZIP สำหรับกรรมการจนกว่าจะส่งใหม่`))) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const result = await supabase.rpc("sports_opening_school_reopen_v1", {
+        p_comp: competition.id, p_school: selectedSchool.school_id, p_revision: row.revision,
+      });
+      if (result.error) throw result.error;
+      setFile(null); setFileKey((key) => key + 1);
+      setNotice("ยกเลิกการส่งสำเร็จ · เลือกไฟล์ Word ฉบับใหม่แล้วส่งได้ทันที");
+      await load();
+    } catch (e) {
+      setError("ยกเลิกการส่งไม่สำเร็จ: " + displayError(e));
+    } finally { setBusy(false); }
   }
 
   async function download(path: string, name: string) {
@@ -223,10 +284,10 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
       {!loading && Boolean(email) && (
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-black">ภาพรวมการส่งข้อมูลโรงเรียน</h2><button className={SECONDARY} type="button" onClick={() => void load()} disabled={busy}>↻ รีเฟรชสถานะ</button></div>
           <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-            {([{ label: "โรงเรียนทั้งหมด", value: counts.all, color: "text-slate-900", filter: "all" }, { label: "ส่งแล้ว", value: counts.sent, color: "text-emerald-800", filter: "sent" }, { label: "ยังไม่ส่ง", value: counts.not_sent, color: "text-red-800", filter: "not_sent" }, { label: "ส่งคืนแก้ไข", value: counts.returned, color: "text-orange-700", filter: "returned" }] as const).map((item) => <button type="button" key={item.label} onClick={() => setFilter(item.filter)} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-red-300 hover:bg-red-50"><p className="text-xs text-slate-600">{item.label}</p><p className={`mt-1 text-2xl font-black ${item.color}`}>{item.value}</p></button>)}
+            {([{ label: "โรงเรียนทั้งหมด", value: counts.all, color: "text-slate-900", filter: "all" }, { label: "ส่งแล้ว", value: counts.sent, color: "text-emerald-800", filter: "sent" }, { label: "ยังไม่ส่ง", value: counts.not_sent, color: "text-red-800", filter: "not_sent" }, { label: "รอส่งใหม่", value: counts.returned, color: "text-orange-700", filter: "returned" }] as const).map((item) => <button type="button" key={item.label} onClick={() => setFilter(item.filter)} className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-left transition hover:border-red-300 hover:bg-red-50"><p className="text-xs text-slate-600">{item.label}</p><p className={`mt-1 text-2xl font-black ${item.color}`}>{item.value}</p></button>)}
           </div>
           {counts.all > 0 && <div className="mt-4 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-emerald-600 transition-all duration-500" style={{ width: `${Math.round((counts.sent / counts.all) * 100)}%` }}/></div>}
-          <p className="mt-2 text-xs text-slate-500">ส่งแล้ว = กรรมการพิธีเปิดใช้ไฟล์ได้ทันที · ส่งคืนแก้ไข = รอโรงเรียนส่งฉบับแก้ไข</p>
+          <p className="mt-2 text-xs text-slate-500">ส่งแล้ว = กรรมการพิธีเปิดใช้ไฟล์ได้ทันที · รอส่งใหม่ = รอโรงเรียนส่งฉบับแก้ไข</p>
         </section>
       )}
       <section className="rounded-2xl border border-red-100 bg-white p-5 shadow-sm md:p-6">
@@ -240,20 +301,21 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
       {notice && <div role="status" className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{notice}</div>}
       {loading ? <section className="rounded-2xl bg-white p-6">กำลังโหลดข้อมูลโรงเรียนและสถานะการส่ง...</section> : !email ? <section className="rounded-2xl bg-white p-6"><p className="font-bold">กรุณาเข้าสู่ระบบก่อนอัปโหลดไฟล์</p><p className="mt-1 text-sm text-slate-600">โรงเรียนใช้ Username/Password ส่วนผู้ดูแลใช้บัญชีกรรมการตามสิทธิ์เดิม</p></section> : <>
 
-        {schools.length > 0 && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-black">{reviewer ? "รับเอกสารของโรงเรียน" : "ส่งเอกสารของโรงเรียน"}</h2><Status status={row?.status}/></div>
+        {schools.length > 0 && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-black">{reviewer ? "รับเอกสารของโรงเรียน" : "ส่งเอกสารของโรงเรียน"}</h2><Status status={row?.status} revision={row?.revision}/></div>
           {reviewer ? <label className="mb-4 block text-sm font-bold">เลือกโรงเรียน<select className={`${INPUT} mt-2`} value={selected} onChange={(e) => setSelected(e.target.value)} disabled={busy}>{schools.map((s) => <option key={s.school_id} value={s.school_id}>{s.school_name}</option>)}</select></label> : <p className="mb-4 rounded-lg bg-red-50 p-3 font-semibold text-red-900">{selectedSchool?.school_name || "โรงเรียนของคุณ"}</p>}
-          {row?.review_note && <p className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">หมายเหตุผู้ตรวจ: {row.review_note}</p>}
+          {row?.status === "returned" && row.review_note && <p className="mb-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">หมายเหตุ: {row.review_note}</p>}
           <form onSubmit={submit} className="space-y-4"><label className="block text-sm font-bold">ไฟล์แบบฟอร์ม Word ของโรงเรียน (.docx) *<input key={fileKey} type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className={`${INPUT} mt-2 file:mr-3 file:rounded-lg file:border-0 file:bg-red-100 file:px-3 file:py-2 file:font-semibold file:text-red-900`} onChange={(e) => handleFile(e.target.files?.[0] || null)} disabled={locked}/></label>
             {file && <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">เลือกไฟล์แล้ว: <strong>{file.name}</strong> ({(file.size / 1024).toFixed(0)} KB)</p>}
             {row?.word_path && <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3"><div className="flex-1 text-sm"><p className="font-semibold">ไฟล์ล่าสุด: {row.word_name || "ข้อมูลโรงเรียน.docx"}</p><p className="mt-1 text-xs text-slate-600">ส่งเมื่อ {dateText(row.submitted_at)} · ครั้งที่ {row.revision}</p></div><button type="button" className={SECONDARY} onClick={() => void download(row.word_path!, row.word_name || "ข้อมูลโรงเรียน.docx")}>↓ ดู/ดาวน์โหลดไฟล์</button></div>}
             <div className="flex flex-wrap items-center gap-3"><button className={PRIMARY} disabled={locked || !file} type="submit">{busy ? "กำลังอัปโหลดและบันทึก..." : row?.status === "accepted" ? "ส่งแล้ว (เอกสารเดิม)" : row?.status === "returned" ? "↑ ส่งไฟล์ฉบับแก้ไข" : row ? "↑ ส่งไฟล์ฉบับปรับปรุง" : "↑ ส่งข้อมูลโรงเรียน"}</button><p className="text-xs text-slate-500">รับเฉพาะ .docx · ไม่เกิน 10 MB · การส่งซ้ำจะอัปเดตไฟล์ล่าสุดโดยเก็บไฟล์เดิมใน Storage ไว้</p></div>
           </form>
-          {row?.status === "accepted" && <p className="mt-3 text-xs text-slate-500">เอกสารเดิมที่เคยรับรองยังถูกล็อกไว้ หากต้องแก้ไขให้ติดต่อกรรมการพิธีเปิดเพื่อส่งคืนเอกสาร</p>}
+          {canCancelOwn && <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4"><button type="button" className={SECONDARY} disabled={busy || loading} onClick={() => void cancelOwnSubmission()}>ยกเลิกการส่ง / ส่งใหม่</button><p className="text-xs text-slate-500">ใช้เมื่อต้องการเปลี่ยนไฟล์ที่ส่งแล้ว</p></div>}
+          {row?.status === "accepted" && !canCancelOwn && <p className="mt-3 text-xs text-slate-500">เอกสารเดิมที่เคยรับรองถูกล็อกไว้ ผู้มีสิทธิ์สามารถเปิดให้ส่งใหม่จากหน้าจัดการพิธีเปิด</p>}
         </section>}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-black">ติดตามสถานะการส่งข้อมูลทุกโรงเรียน</h2><p className="mt-1 text-sm text-slate-500">ดูได้ว่าโรงเรียนใดส่งเอกสารแล้ว และโรงเรียนใดยังไม่ได้ส่ง</p></div><span className="rounded-full bg-red-50 px-3 py-1 text-sm font-bold text-red-800">แสดง {filtered.length} / {counts.all} โรงเรียน</span></div>
-          <div className="my-4 flex flex-wrap gap-2">{([{ label: "ทั้งหมด", key: "all" }, { label: "ส่งแล้ว", key: "sent" }, { label: "ยังไม่ส่ง", key: "not_sent" }, { label: "ส่งคืนแก้ไข", key: "returned" }] as const).map((o) => <button type="button" key={o.key} onClick={() => setFilter(o.key)} className={`rounded-xl border px-4 py-2 text-sm font-bold transition ${filter === o.key ? "border-red-700 bg-red-700 text-white" : "border-red-100 bg-white text-red-800 hover:bg-red-50"}`}>{o.label}</button>)}</div>
+          <div className="my-4 flex flex-wrap gap-2">{([{ label: "ทั้งหมด", key: "all" }, { label: "ส่งแล้ว", key: "sent" }, { label: "ยังไม่ส่ง", key: "not_sent" }, { label: "รอส่งใหม่", key: "returned" }] as const).map((o) => <button type="button" key={o.key} onClick={() => setFilter(o.key)} className={`rounded-xl border px-4 py-2 text-sm font-bold transition ${filter === o.key ? "border-red-700 bg-red-700 text-white" : "border-red-100 bg-white text-red-800 hover:bg-red-50"}`}>{o.label}</button>)}</div>
           <label className="block text-sm font-semibold">ค้นหาชื่อโรงเรียน<input className={`${INPUT} mt-1`} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="พิมพ์ชื่อโรงเรียนเพื่อค้นหา"/></label>
-          <div className="mt-4 max-h-[440px] overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[570px] text-left text-sm"><thead className="sticky top-0 z-10 bg-red-50 text-red-950"><tr><th className="p-3">ลำดับ</th><th className="p-3">โรงเรียน</th><th className="p-3">สถานะ</th><th className="p-3">วันที่ส่งล่าสุด</th></tr></thead><tbody>{filtered.map((p, i) => <tr key={p.school_id} className="border-t border-slate-100 hover:bg-red-50/40"><td className="p-3 text-slate-500">{i + 1}</td><td className="p-3 font-semibold">{reviewer && schools.some((s) => s.school_id === p.school_id) ? <button className="text-left text-red-800 underline underline-offset-2" type="button" onClick={() => setSelected(p.school_id)}>{p.school_name}</button> : p.school_name}</td><td className="p-3"><Status status={p.submission_status}/></td><td className="p-3 whitespace-nowrap text-slate-600">{dateText(p.submitted_at)}</td></tr>)}</tbody></table>{filtered.length === 0 && <p className="p-6 text-center text-sm text-slate-500">ไม่พบโรงเรียนตามตัวกรอง</p>}</div>
+          <div className="mt-4 max-h-[440px] overflow-auto rounded-xl border border-slate-200"><table className="w-full min-w-[570px] text-left text-sm"><thead className="sticky top-0 z-10 bg-red-50 text-red-950"><tr><th className="p-3">ลำดับ</th><th className="p-3">โรงเรียน</th><th className="p-3">สถานะ</th><th className="p-3">วันที่ส่งล่าสุด</th></tr></thead><tbody>{filtered.map((p, i) => <tr key={p.school_id} className="border-t border-slate-100 hover:bg-red-50/40"><td className="p-3 text-slate-500">{i + 1}</td><td className="p-3 font-semibold">{reviewer && schools.some((s) => s.school_id === p.school_id) ? <button className="text-left text-red-800 underline underline-offset-2" type="button" onClick={() => setSelected(p.school_id)}>{p.school_name}</button> : p.school_name}</td><td className="p-3"><Status status={p.submission_status} revision={p.revision}/></td><td className="p-3 whitespace-nowrap text-slate-600">{dateText(p.submitted_at)}</td></tr>)}</tbody></table>{filtered.length === 0 && <p className="p-6 text-center text-sm text-slate-500">ไม่พบโรงเรียนตามตัวกรอง</p>}</div>
           <p className="mt-3 text-xs text-slate-500">ตารางนี้แสดงเฉพาะชื่อโรงเรียน สถานะ และเวลาส่ง ไม่มีการเปิดเผยไฟล์ Word หรือข้อมูลภายในเอกสารของโรงเรียนอื่น</p>
         </section>
       </>}

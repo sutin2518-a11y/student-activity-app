@@ -1,5 +1,6 @@
 import {NextRequest, NextResponse} from 'next/server';
 import * as XLSX from 'xlsx';
+import {openingStatusLabel} from '@/lib/group-sports/opening-status';
 import {makeWordZip,safeDocName} from '@/lib/group-sports/opening-export';
 import {OPENING_BUCKET,openingAccess,openingRoster,userScopedClient,wordDocument} from '@/lib/group-sports/opening-server';
 import {messageOf,readBearer,validUUID} from '@/lib/group-sports/school-auth-server';
@@ -12,9 +13,6 @@ function attachment(name:string,mime:string,body:Uint8Array) {
   'Content-Type':mime,
   'Content-Disposition':`attachment; filename="opening-files"; filename*=UTF-8''${encodeURIComponent(name)}`,
  }});
-}
-function statusLabel(s:string) {
- return s==='accepted'||s==='submitted'?'ส่งแล้ว':s==='returned'?'ส่งคืนแก้ไข':'ยังไม่ส่ง';
 }
 function readyWord(r:{has_word:boolean;status:string}) {
  return r.has_word&&(r.status==='submitted'||r.status==='accepted');
@@ -42,9 +40,9 @@ export async function GET(request:NextRequest) {
   }
   if(format==='xlsx') {
    const sheet=XLSX.utils.json_to_sheet(rows.map((r,i)=>({
-    'ลำดับ':i+1,'โรงเรียน':r.school_name,'สถานะ':statusLabel(r.status),
+    'ลำดับ':i+1,'โรงเรียน':r.school_name,'สถานะ':openingStatusLabel(r.status,r.revision),
     'ส่งล่าสุด':bangkok(r.submitted_at),'ชื่อไฟล์ Word':r.word_name||'',
-    'ครั้งที่ส่ง':r.revision??'', 'หมายเหตุผู้ตรวจ':r.review_note||'',
+    'ครั้งที่ส่ง':r.revision??'', 'หมายเหตุผู้ตรวจ':r.status==='returned'?(r.review_note||''):'',
    })));
    sheet['!cols']=[{wch:7},{wch:45},{wch:19},{wch:23},{wch:46},{wch:13},{wch:45}];
    const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,sheet,'สถานะพิธีเปิด');
