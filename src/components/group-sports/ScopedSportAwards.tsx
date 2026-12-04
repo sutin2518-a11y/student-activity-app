@@ -7,7 +7,7 @@ import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 import { emptyPlacements, certificateAward, type CertificateContext, type CertificateEvent, type CertificatePlacement, type CertificateEntry, type CertificateResult } from "@/lib/group-sports/certificates";
 
 type DirectEntry = {id:string; school_name:string; entry_name:string; athletes:string[]};
-type DirectContext = {event_id:string; allowed:boolean; reason:string; entries:DirectEntry[]; counts:number[]};
+type DirectContext = {event_id:string; allowed:boolean; reason:string; entries:DirectEntry[]; counts:number[]; three_team_exception?:boolean};
 type Label = CertificatePlacement & { school: string; entry_name: string };
 type Receipt = { consistent: boolean; ranks: number; medals: number; certificates: number };
 type Preview = { event_id: string; total: number; done: number; status: string; placements: CertificatePlacement[]; labels: Label[]; receipt: Receipt | null; can_record: boolean };
@@ -118,7 +118,7 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
     mutation.current=true;setBusy(true);setDirectError("");setNotice("");
     try{
       const summary=picks.map(p=>{const en=direct?.entries.find(e=>e.id===p.entry_id);return `อันดับ ${p.rank}${p.slot===2?" ร่วม":""}: ${en?.school_name||""} ${en?.athletes.join(" / ")||en?.entry_name||""}`;}).join("\n");
-      if(!await sportsConfirm(`ยืนยันผลอย่างเป็นทางการของ ${event.sport_name}\n${summary}\nระบบจะประกาศผล เหรียญ และเกียรติบัตร โดยไม่สร้างคะแนนรายคู่`))return;
+      if(!await sportsConfirm(`ยืนยันผลอย่างเป็นทางการของ ${event.sport_name}\n${summary}${direct?.three_team_exception?"\nรับรองว่ามีผู้แข่งขันจริง 3 ทีม และผู้จัดอนุญาตให้มีอันดับ 3 เพียงทีมเดียว":""}\nระบบจะประกาศผล เหรียญ และเกียรติบัตร โดยไม่สร้างคะแนนรายคู่`))return;
       const r=await supabase.rpc("sports_direct_award_submit_v1",{p_event:event.id,p_awards:picks,p_bronze:bronze,p_confirm:true});if(r.error)throw r.error;
       const receipt=r.data as Receipt;if(!receipt?.consistent)throw new Error("ยังไม่ยืนยันความสอดคล้อง กรุณาโหลดข้อมูลล่าสุด");
       setNotice(`ประกาศอันดับโดยตรงสำเร็จ · ${receipt.medals} เหรียญ · ${receipt.certificates} เกียรติบัตร`);await load();
@@ -148,9 +148,10 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
           {direct&&!direct.allowed&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{direct.reason||"ยังไม่พร้อมบันทึกอันดับโดยตรง"}</p>}
           {direct?.allowed&&<>
             <p className="text-sm text-slate-600">ใบสมัครที่ผ่านเงื่อนไข {direct.entries.length} รายการ · ผู้ได้รับรางวัลต้องมีใบสมัครที่ผ่านเงื่อนไข ไม่ต้องรอทุกโรงเรียน</p>{role==="admin"&&<Link prefetch={false} href="/group-sports?section=registration" className="inline-block text-sm font-bold text-blue-800 underline">ตรวจสอบ/เพิ่มใบสมัครที่ขาดผ่านระบบลงทะเบียนเดิม →</Link>}
+            {direct.three_team_exception&&<p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">พบใบสมัครที่ผ่านเงื่อนไข 3 ทีมจาก 3 โรงเรียน จึงเปิดให้บันทึกอันดับ 1–3 โดยไม่มีอันดับ 3 ร่วม เฉพาะเมื่อผู้จัดยืนยันว่ามีผู้แข่งขันจริง 3 ทีมและอนุญาตให้รางวัลเช่นนี้ หากมีทีมที่ยังลงทะเบียนไม่ครบ ให้แก้ใบสมัครก่อนแล้วโหลดข้อมูลใหม่</p>}
             {direct.counts.length>1&&<label className="block text-sm font-bold">กติการางวัลที่ยืนยันแล้ว<select className="mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2" disabled={busy} value={bronze??""} onChange={e=>chooseBronze(e.target.value===""?null:Number(e.target.value))}><option value="">เลือกจำนวนอันดับ 3 ตามผลทางการ</option>{direct.counts.map(n=><option key={n} value={n}>{n===2?"อันดับ 3 ร่วม (2 เหรียญทองแดง)":n===1?"อันดับ 3 เพียง 1 คน/ทีม":"ไม่มีอันดับ 3"}</option>)}</select></label>}
             {picks.map((p,i)=><div key={`${p.rank}-${p.slot}`} className={`rounded-xl border p-3 ${p.rank===1?"border-amber-200 bg-amber-50":p.rank===2?"border-slate-200 bg-slate-50":"border-orange-200 bg-orange-50"}`}><label className="block font-bold" htmlFor={`direct-${i}`}>{p.rank===1?"🥇":p.rank===2?"🥈":"🥉"} อันดับ {p.rank}{p.slot===2?" ร่วม":""} — {awardName(p)}</label><select id={`direct-${i}`} className="mt-3 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm" disabled={busy} value={p.entry_id} onChange={e=>{setConfirmed(false);setPicks(old=>old.map((x,j)=>j===i?{...x,entry_id:e.target.value}:x));}}><option value="">เลือกโรงเรียน / ผู้แข่งขัน</option>{direct.entries.map(en=><option key={en.id} value={en.id} disabled={picks.some((x,j)=>j!==i&&x.entry_id===en.id)}>{en.school_name} — {en.athletes.join(" / ")||en.entry_name}</option>)}</select></div>)}
-            <label className="flex items-start gap-2 rounded-lg border border-blue-100 p-3 text-sm"><input type="checkbox" className="mt-1" checked={confirmed} disabled={busy||bronze===null} onChange={e=>setConfirmed(e.target.checked)}/>ข้าพเจ้ารับรองว่าการแข่งขันสิ้นสุดแล้ว รายชื่อ อันดับ และกติการางวัลตรงกับผลอย่างเป็นทางการ</label>
+            <label className="flex items-start gap-2 rounded-lg border border-blue-100 p-3 text-sm"><input type="checkbox" className="mt-1" checked={confirmed} disabled={busy||bronze===null} onChange={e=>setConfirmed(e.target.checked)}/>{direct.three_team_exception?"ข้าพเจ้ารับรองว่าการแข่งขันสิ้นสุดแล้ว มีผู้แข่งขันจริงเพียง 3 ทีม ผู้จัดรับรองให้มีอันดับ 3 เพียงทีมเดียว และรายชื่อตรงกับผลทางการ":"ข้าพเจ้ารับรองว่าการแข่งขันสิ้นสุดแล้ว รายชื่อ อันดับ และกติการางวัลตรงกับผลอย่างเป็นทางการ"}</label>
             <button type="button" className={primary} disabled={!directReady||busy||loading} onClick={()=>void publishDirect()}>{busy?"กำลังบันทึก...":"ยืนยันบันทึกอันดับรางวัล"}</button>
           </>}
         </div>:<>
