@@ -38,3 +38,9 @@
 .cert-v33-issued{font-size:10pt;display:flex;flex-direction:column;text-align:right;line-height:1.6}
 
 .cert-v33-replacement-note{margin-top:2mm!important;font-size:9pt!important;color:#7c2d12!important;font-weight:700!important}
+/* v33.59.3j: exact A4 template; font units scale with canvas for previews. */
+.official-cert-sheet{padding:0!important;overflow:hidden;color:#172554}
+.official-cert-canvas{position:relative;width:100%;aspect-ratio:297/210;container-type:inline-size;overflow:hidden;background:#fff;font-family:"Sarabun","TH Sarabun New",Tahoma,sans-serif}
+.official-cert-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.official-cert-field{position:absolute;line-height:1.2;white-space:normal;overflow-wrap:anywhere;z-index:1}
+@media print{.official-cert-sheet .official-cert-canvas{width:297mm;height:210mm}}

@@ -1,58 +1,24 @@
 "use client";
-import { useEffect, useState } from "react";
-import { qrSvgDataUri } from "@/lib/group-sports/qr-svg";
-import type { CertificateDocument } from "@/lib/group-sports/certificates";
-import { certificateAward, certificateNumber } from "@/lib/group-sports/certificates";
-import "./certificate-print.css";
+import {useRef} from 'react';
+import type { CertificateDocument } from '@/lib/group-sports/certificates';
+import { certificateAward } from '@/lib/group-sports/certificates';
+import { fieldKeys, type FieldKey, type CertificateTemplate } from '@/lib/group-sports/official-certificates';
+import './certificate-print.css';
 
-type Props = {documents: CertificateDocument[]};
-export default function CertificatePrintSheets({documents}:Props) {
-  const [qrCodes,setQrCodes] = useState<Record<string,string>>({});
-  useEffect(()=>{
-    const pairs=documents.map(doc=>{
-      const url = `${window.location.origin}/group-sports/certificates/verify/${doc.token}`;
-      try{return [doc.token,qrSvgDataUri(url)] as const;}
-      catch{return [doc.token,""] as const;}
-    });
-    setQrCodes(Object.fromEntries(pairs));
-  },[documents]);
-
-  return <div className="cert-v33-print-pages" aria-label="ต้นฉบับเกียรติบัตรสำหรับพิมพ์">
-    {documents.map(doc=><section key={doc.id} className="cert-v33-sheet">
-      <div className="cert-v33-frame">
-        <div className="cert-v33-corner cert-v33-top-left"/><div className="cert-v33-corner cert-v33-bottom-right"/>
-        <div className="cert-v33-header">
-          <div className="cert-v33-eyebrow">PHULANGKA GAMES 2026</div>
-          <div className="cert-v33-title">{doc.certificate_title || "เกียรติบัตร"}</div>
-          <div className="cert-v33-accent"/>
-          <p>การแข่งขันกีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30 ประจำปี 2569</p>
-        </div>
-        <div className="cert-v33-body">
-          <p>ขอมอบเกียรติบัตรฉบับนี้ให้ไว้เพื่อแสดงว่า</p>
-          <h2>{doc.recipient_name}</h2>
-          <p>สังกัด {doc.school_name}</p>
-          <p>ได้{doc.kind === "participation" ? "เข้าร่วมการแข่งขัน" : "รับรางวัล"} <strong>{certificateAward(doc.rank,doc.kind)}</strong></p>
-          <p>รายการ <strong>{doc.event_name}</strong></p>
-          {doc.replaces_id&&<p className="cert-v33-replacement-note">ออกฉบับใหม่แทนเลขที่ {certificateNumber(doc.replaces_id)}</p>}
-          <p className="cert-v33-role">{doc.recipient_type === "coach" ? "ครูผู้ควบคุมทีม" : "นักกีฬา"}</p>
-        </div>
-        <div className="cert-v33-bottom">
-          <div className="cert-v33-code">
-            {qrCodes[doc.token] ? <img src={qrCodes[doc.token]} alt="QR ตรวจสอบเกียรติบัตร" width="91" height="91"/> : <div className="cert-v33-qr-pending">รหัสตรวจสอบ<br/>ดูด้านล่าง</div>}
-            <div>เลขที่ {certificateNumber(doc.id)}</div>
-            <div className="cert-v33-tiny">ตรวจสอบได้ผ่าน QR Code</div>
-          </div>
-          <div className="cert-v33-sign">
-            <div className="cert-v33-sign-line">ลงชื่อ ........................................................</div>
-            <div>({doc.signer_name || "........................................................"})</div>
-            <div>{doc.signer_position || "ผู้ลงนามเกียรติบัตร"}</div>
-          </div>
-          <div className="cert-v33-issued">
-            <span>ออกเอกสารวันที่</span>
-            <span>{new Intl.DateTimeFormat("th-TH",{day:"numeric",month:"long",year:"numeric"}).format(new Date(doc.issued_at))}</span>
-          </div>
-        </div>
-      </div>
-    </section>)}
-  </div>;
+export function OfficialCertificateCanvas({doc,template,onMove}:{doc:CertificateDocument;template:CertificateTemplate;onMove?:(k:FieldKey,x:number,y:number)=>void}) {
+ const drag=useRef<{key:FieldKey;dx:number;dy:number}|null>(null);
+ const text={name:doc.recipient_name,school:doc.school_name,event:doc.event_name,award:certificateAward(doc.rank,doc.kind),number:doc.official_number||'',role:doc.recipient_type==='coach'?'ครูผู้ควบคุมทีม':'นักกีฬา'};
+ return <div className="official-cert-canvas">
+  {/* Exact uploaded background, no generated seal/signature. */}
+  {/* eslint-disable-next-line @next/next/no-img-element */}
+  <img className="official-cert-bg" src={template.image_data} alt="แม่แบบเกียรติบัตร"/>
+  {fieldKeys.map(k=>{const f=template.fields[k];return f.enabled&&<div key={k} className="official-cert-field" onPointerDown={onMove?e=>{const rect=e.currentTarget.parentElement!.getBoundingClientRect();drag.current={key:k,dx:(e.clientX-rect.left)/rect.width*100-f.x,dy:(e.clientY-rect.top)/rect.height*100-f.y};e.currentTarget.setPointerCapture(e.pointerId);}:undefined} onPointerMove={onMove?e=>{if(drag.current?.key!==k)return;const rect=e.currentTarget.parentElement!.getBoundingClientRect();onMove(k,Math.round(Math.max(0,Math.min(100-f.width,(e.clientX-rect.left)/rect.width*100-drag.current.dx))*10)/10,Math.round(Math.max(0,Math.min(99,(e.clientY-rect.top)/rect.height*100-drag.current.dy))*10)/10);}:undefined} onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}} style={{left:`${f.x}%`,top:`${f.y}%`,width:`${f.width}%`,fontSize:`${f.size/8.4189}cqw`,color:f.color,textAlign:f.align,cursor:onMove?'move':undefined,touchAction:onMove?'none':undefined,fontWeight:k==='name'||k==='award'?700:400}}>{text[k]}</div>;})}
+ </div>;
+}
+export default function CertificatePrintSheets({documents,templates}:{documents:CertificateDocument[];templates:CertificateTemplate[]}) {
+ // Fail closed: there is deliberately no PG69 fallback or generated background.
+ if(documents.some(d=>!d.official_number||!templates.some(t=>t.id===d.template_id)))return null;
+ return <div className="cert-v33-print-pages" aria-label="ต้นฉบับเกียรติบัตรสำหรับพิมพ์">
+  {documents.map(doc=><section key={doc.id} className="cert-v33-sheet official-cert-sheet"><OfficialCertificateCanvas doc={doc} template={templates.find(t=>t.id===doc.template_id)!}/></section>)}
+ </div>;
 }

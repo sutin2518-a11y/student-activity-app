@@ -826,7 +826,7 @@ export default function EsportsPage() {
           <div className="relative z-10 min-w-0 px-4 py-2 sm:px-6 lg:px-8">
             <p className="hidden text-[9px] font-extrabold tracking-[0.12em] text-amber-300 sm:block lg:text-[11px]">PHULANGKA GAMES 2026 · ARENA OF VALOR</p>
             <h1 className="text-[19px] font-black leading-tight text-white drop-shadow-md sm:mt-1 sm:text-[24px] lg:text-[29px]">ระบบจัดการแข่งขัน E-Sport</h1>
-            <p className="mt-1 max-w-[86%] text-[10px] font-semibold leading-[1.25] text-slate-100 drop-shadow-sm sm:max-w-full sm:text-[11px] lg:text-xs">กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30 · 5–7 ธันวาคม 2569</p>
+            <p className="mt-1 max-w-[86%] text-[10px] font-semibold leading-[1.25] text-slate-100 drop-shadow-sm sm:max-w-full sm:text-[11px] lg:text-xs">กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30 · 6–7 และ 9 ธันวาคม 2569 (เว้น 8 ธันวาคม)</p>
           </div>
         </div>
       </div>

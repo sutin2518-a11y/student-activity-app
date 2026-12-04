@@ -177,7 +177,7 @@ export function makePlan(data: Bundle) {
 
     rounds.forEach((pairs, roundIndex) => {
       const date =
-        roundIndex < 4 ? "2026-12-05" : "2026-12-06";
+        roundIndex < 4 ? "2026-12-06" : "2026-12-07";
 
       const session = (roundIndex % 4) + 1;
       const slot = SLOTS[session - 1];
@@ -283,7 +283,7 @@ export function makePlan(data: Bundle) {
   }
 
   const firstSession = rows.filter(
-    r => r.date === "2026-12-05" && r.session === 1
+    r => r.date === "2026-12-06" && r.session === 1
   );
 
   if (firstSession.length !== 12) {
@@ -356,7 +356,7 @@ export default function EsportsSessionSchedule({ events, groups, teams, matches,
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
             ["คู่แข่งขัน", plan.rows.length],
-            ["Session แรก", plan.rows.filter(row => row.date === "2026-12-05" && row.session === 1).length],
+            ["Session แรก", plan.rows.filter(row => row.date === "2026-12-06" && row.session === 1).length],
             ["ข้อผิดพลาด", plan.errors.length],
             ["ข้อมูลเดิมที่ต้องตรวจ", plan.warnings.length],
           ].map(([label, value]) => (
@@ -405,8 +405,8 @@ export default function EsportsSessionSchedule({ events, groups, teams, matches,
             onChange={e => setDateFilter(e.target.value)}
           >
             <option value="all">ทุกวัน</option>
-            <option value="2026-12-05">5 ธ.ค. 2569</option>
             <option value="2026-12-06">6 ธ.ค. 2569</option>
+            <option value="2026-12-07">7 ธ.ค. 2569</option>
           </select>
 
           <select

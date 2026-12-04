@@ -1,0 +1,28 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const ts = require('typescript');
+const src = fs.readFileSync('src/components/group-sports/GroupSportsDashboard.tsx','utf8');
+const config = fs.readFileSync('src/lib/group-sports/registration-hub.ts','utf8');
+let count=0;
+function check(name, fn){fn(); console.log('PASS '+name);count++;}
+const compile = s => ts.transpileModule(s,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX},reportDiagnostics:true});
+const compiled = compile(config); const mod={exports:{}};new Function('module','exports',compiled.outputText)(mod,mod.exports);
+const {REGISTRATION_SPORTS,eventRegistrationSport}=mod.exports;
+const calculation = src.slice(src.indexOf('  const filteredMedals = useMemo('),src.indexOf('  // Reuse published official medals'));
+assert.ok(calculation.includes('const medalTable'));
+const calc=new Function('medals','schools','eventById','medalSportFilter','eventRegistrationSport','useMemo',calculation+'\nreturn {filteredMedals, medalTable};');
+const schools=[{id:'a',name:'A'},{id:'b',name:'B'},{id:'c',name:'C'}];
+const events=REGISTRATION_SPORTS.map(s=>({id:s.key,event_code:`GS3-${s.prefix}-X`,sport_name:s.name,event_type:'team'}));
+const medals=events.flatMap(e=>[{id:e.id+'1',event_id:e.id,school_id:'a',medal_type:'gold'},{id:e.id+'2',event_id:e.id,school_id:'b',medal_type:'silver'}]);
+medals.push({id:'unknown',event_id:'missing',school_id:'b',medal_type:'bronze'});
+const run=(filter,ms=medals,es=events)=>calc(ms,schools,new Map(es.map(e=>[e.id,e])),filter,eventRegistrationSport,fn=>fn());
+check('TSX syntax',()=>assert.equal(compile(src).diagnostics.filter(d=>d.category===ts.DiagnosticCategory.Error).length,0));
+check('All sports default retains original totals',()=>{const r=run('all');assert.equal(r.filteredMedals,medals);assert.deepEqual(r.medalTable.map(x=>[x.school.id,x.gold,x.silver,x.bronze,x.total]),[['a',10,0,0,10],['b',0,10,1,11]]);assert.ok(src.includes('useState<RegistrationSport | "all">("all")'));});
+check('All 10 sport filters use event codes',()=>{assert.equal(REGISTRATION_SPORTS.length,10);for(const s of REGISTRATION_SPORTS){const r=run(s.key);assert.equal(r.filteredMedals.length,2);assert.ok(r.filteredMedals.every(m=>m.event_id===s.key));assert.deepEqual(r.medalTable.map(x=>x.total),[1,1]);}});
+check('Football and futsal stay separate',()=>assert.notDeepEqual(run('football').filteredMedals,run('futsal').filteredMedals));
+check('Gold then silver then bronze ranking',()=>{const ms=[['a','bronze'],['a','silver'],['b','gold'],['c','silver'],['c','silver']].map(([school_id,medal_type],i)=>({id:String(i),school_id,medal_type,event_id:'boxing'}));assert.deepEqual(run('boxing',ms).medalTable.map(x=>x.school.id),['b','c','a']);});
+check('Empty sport and zero-medal schools',()=>{assert.deepEqual(run('boxing',[]).medalTable,[]);assert.ok(run('boxing').medalTable.every(x=>x.total>0));});
+check('Refreshed data recalculates filtered totals',()=>{const added={id:'new',event_id:'boxing',school_id:'c',medal_type:'gold'};assert.equal(run('boxing',[...medals,added]).medalTable.length,3);});
+check('Unknown event kept in all only',()=>{assert.ok(run('all').filteredMedals.some(m=>m.id==='unknown'));assert.ok(!run('boxing').filteredMedals.some(m=>m.id==='unknown'));});
+check('Table and details share same filter, no fetch on filter',()=>{assert.ok(src.includes('filteredMedals.map((medal)'));assert.ok(src.includes('MedalTable rows={medalTable} showEmpty'));assert.ok(src.includes('onChange={(event) => setMedalSportFilter(event.target.value as RegistrationSport | "all")}'));assert.doesNotMatch(calculation,/supabase|fetch\(|loadData\(/);});
+console.log(`${count}/9 checks passed`);

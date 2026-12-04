@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
 import CertificatePrintSheets from "./CertificatePrintSheets";
+import {validPayload,waitForPrintAssets,printRenderedCertificates,type PrintPayload} from "@/lib/group-sports/official-certificates";
 import {
-  certificateAward, certificateNumber, emptyPlacements, resultStatusLabel,
+  certificateAward, emptyPlacements, resultStatusLabel,
   type CertificateContext, type CertificateDocument, type CertificateEntry,
   type CertificateEvent, type CertificatePlacement, type CertificateResult,
 } from "@/lib/group-sports/certificates";
@@ -48,10 +49,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
   const [personFilter,setPersonFilter]=useState("all");
   const [loadedEventId,setLoadedEventId]=useState("");
   const eventRequest=useRef(0);
-  const [signer,setSigner]=useState("");
-  const [position,setPosition]=useState("");
-  const [title,setTitle]=useState("เกียรติบัตร");
-  const [printIds,setPrintIds]=useState<number[]>([]);
+  const [printPayload,setPrintPayload]=useState<PrintPayload|null>(null);
   const printRequest=useRef(false);
 
   const loadContext=useCallback(async () => {
@@ -61,9 +59,6 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
     if(response.error) throw response.error;
     const payload=response.data as CertificateContext;
     setContext(payload);
-    setSigner(payload.settings.signer_name);
-    setPosition(payload.settings.signer_position);
-    setTitle(payload.settings.title);
     setEventId(current => { const requested=current || (typeof window!=="undefined" ? new URLSearchParams(window.location.search).get("event") : ""); return payload.events.some(e=>e.id===requested)?requested!:(payload.events[0]?.id || ""); });
     setScreen(previous=>mode==="print"?"print":payload.role==="admin"?(previous==="settings"||previous==="review"?previous: "review"):"record");
     return payload;
@@ -78,7 +73,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
     const requestsTyped = [
       canInspect ? supabase.rpc("sports_cert_event_entries",{p_event:event.id}) : Promise.resolve({data:[],error:null}),
       canInspect ? supabase.rpc("sports_cert_result_details",{p_event:event.id}) : Promise.resolve({data:null,error:null}),
-      mode==="print" ? supabase.rpc("sports_cert_my_documents",{p_event:event.id}) : Promise.resolve({data:[],error:null}),
+      mode==="print" ? supabase.rpc("sports_cert_official_my_documents",{p_event:event.id}) : Promise.resolve({data:[],error:null}),
     ] as const;
     const [a,b,c,d,f]=await Promise.all([...requestsTyped,
       canRecord && event.result_status!=="published" ? supabase.rpc("sports_award_suggestions",{p_event:event.id}) : Promise.resolve({data:null,error:null}),
@@ -153,7 +148,6 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
   const eligibleDocs=(eventReady?documents:[]).filter(doc=>(kindFilter==="all"||doc.kind===kindFilter)
     &&(personFilter==="all"||doc.recipient_type===personFilter));
   const printable=eligibleDocs.filter(doc=>selectedIds.includes(doc.id));
-  const printing=(eventReady?documents:[]).filter(doc=>printIds.includes(doc.id));
   const eventNames=context?.events.filter(e=>`${e.sport_name} ${e.event_code||""}`.toLowerCase().includes(search.toLowerCase()))||[];
   // Refresh only the currently selected school-print event; do not reset selections
   // or interrupt a print dialog. RLS/RPC continues to enforce the school's scope.
@@ -164,7 +158,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
       if(!active||running||printRequest.current||document.visibilityState!=="visible")return;
       running=true;
       try {
-        const response=await supabase.rpc("sports_cert_my_documents",{p_event:eventId});
+        const response=await supabase.rpc("sports_cert_official_my_documents",{p_event:eventId});
         if(!active||printRequest.current)return;
         if(response.error)throw response.error;
         const fresh=(response.data||[]) as CertificateDocument[];
@@ -181,17 +175,17 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
   async function startPrint(ids:number[]) {
     if(busy||printRequest.current||!eventReady||!eventId)return;
     if(ids.length===0){setError("กรุณาเลือกเกียรติบัตรอย่างน้อย 1 ฉบับ");return;}
-    printRequest.current=true;setBusy(true);setError("");setPrintIds([]);
+    printRequest.current=true;setBusy(true);setError("");setPrintPayload(null);
     try{
-      const response=await supabase.rpc("sports_cert_my_documents",{p_event:eventId});
+      const response=await supabase.rpc("sports_cert_official_print_payload",{p_event:eventId,p_ids:ids,p_central:false});
       if(response.error)throw response.error;
-      const fresh=(response.data||[]) as CertificateDocument[];
-      const valid=fresh.filter(doc=>ids.includes(doc.id));
-      setDocuments(fresh);
-      if(valid.length!==ids.length){setSelectedIds(valid.map(doc=>doc.id));throw new Error("มีเกียรติบัตรที่ถูกเพิกถอนหรือเปลี่ยนแปลง กรุณาเลือกเอกสารล่าสุดก่อนพิมพ์");}
-      setPrintIds(valid.map(doc=>doc.id));
-      window.setTimeout(()=>{try{window.print();}finally{setPrintIds([]);printRequest.current=false;setBusy(false);}},1100);
-    }catch(err){setPrintIds([]);setError(errorText(err));printRequest.current=false;setBusy(false);}
+      const payload=response.data as PrintPayload;
+      if(!validPayload(payload,ids))throw new Error("ยังไม่ได้รับเลขทางการหรือแม่แบบไม่ครบ");
+      await waitForPrintAssets(payload);
+      setPrintPayload(payload);
+      await printRenderedCertificates(ids.length);
+      setPrintPayload(null);printRequest.current=false;setBusy(false);
+    }catch(err){setPrintPayload(null);setError(errorText(err));printRequest.current=false;setBusy(false);}
   }
 
   return <main className="min-h-screen bg-[#f2f5fa] pb-12 text-slate-900">
@@ -199,6 +193,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
       <div className="mx-auto flex max-w-6xl justify-between gap-3">
         <Link href="/group-sports" className="font-bold hover:underline">← กลับหน้ากีฬากลุ่ม</Link>
         <div className="flex flex-wrap gap-4">
+          {mode==="manage"&&context?.role==="admin"&&<Link href="/group-sports/certificates/numbering" className="font-bold hover:underline">ทะเบียนเลขเกียรติบัตร</Link>}
           {mode==="manage"?<Link href="/group-sports/certificates" className="hover:underline">พิมพ์เกียรติบัตร</Link>:<Link href="/group-sports/login" className="hover:underline">เข้าสู่ระบบโรงเรียน</Link>}
           {mode==="print"&&(context?.role==="admin"||context?.role==="official")&&<Link href="/group-sports/certificates/manage" className="font-semibold hover:underline">บันทึกอันดับรางวัล</Link>}
         </div>
@@ -233,7 +228,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
           <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_2fr]">
             <label className="text-xs font-bold text-slate-600">ค้นหารายการ<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="ชื่อกีฬา / รหัสรายการ" className={`mt-1 ${input}`}/></label>
             <label className="text-xs font-bold text-slate-600">รายการแข่งขัน
-              <select className={`mt-1 ${input}`} value={eventId} disabled={busy} onChange={e=>{setLoadedEventId("");setEventId(e.target.value);setNotice("");setPrintIds([]);}}>
+              <select className={`mt-1 ${input}`} value={eventId} disabled={busy} onChange={e=>{setLoadedEventId("");setEventId(e.target.value);setNotice("");setPrintPayload(null);}}>
                 {!eventNames.some(e=>e.id===eventId)&&event&&<option value={event.id}>{event.sport_name}</option>}
                 {eventNames.map(e=><option key={e.id} value={e.id}>{e.sport_name}</option>)}
               </select>
@@ -322,11 +317,11 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
               {eligibleDocs.map(doc=><label key={doc.id} className="flex cursor-pointer flex-wrap items-center gap-3 border-b border-slate-100 px-3 py-3 text-sm last:border-b-0 hover:bg-rose-50">
                 <input type="checkbox" checked={selectedIds.includes(doc.id)} onChange={e=>setSelectedIds(current=>e.target.checked?[...current,doc.id]:current.filter(id=>id!==doc.id))} className="size-4 accent-red-800"/>
                 <div className="min-w-0 flex-1"><div className="font-semibold">{doc.recipient_name} <span className="ml-2 text-xs font-normal text-slate-500">{doc.recipient_type==="coach"?"ครูผู้ควบคุม":"นักกีฬา"}</span></div>
-                  <div className="text-xs text-slate-500">{doc.school_name} · {certificateAward(doc.rank,doc.kind)} · {certificateNumber(doc.id)}</div></div>
+                  <div className="text-xs text-slate-500">{doc.school_name} · {certificateAward(doc.rank,doc.kind)} · {doc.official_number}</div></div>
                 <button className={secondary} disabled={busy} onClick={e=>{e.preventDefault();void startPrint([doc.id]);}}>พิมพ์ใบนี้</button>
               </label>)}
-            </div>:<p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">ยังไม่มีเกียรติบัตรในเงื่อนไขนี้ — รอกรรมการบันทึกอันดับ หรือผู้ดูแลเปิดเกียรติบัตรเข้าร่วม แล้วกดโหลดข้อมูลล่าสุด</p>}
-            <p className="mt-3 text-xs text-slate-500">เมื่อเปิดหน้าพิมพ์ ให้เลือกกระดาษ A4 แนวนอน แล้วเลือก “บันทึกเป็น PDF” หรือพิมพ์กระดาษจริง · เกียรติบัตรมีเลขที่และ QR สำหรับตรวจสอบ</p>
+            </div>:<p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">ยังไม่มีเกียรติบัตรพร้อมพิมพ์ในเงื่อนไขนี้ — รอผลการแข่งขันและเลขที่จาก สพม.พะเยา แล้วกดโหลดข้อมูลล่าสุด</p>}
+            <p className="mt-3 text-xs text-slate-500">เมื่อเปิดหน้าพิมพ์ ให้เลือกกระดาษ A4 แนวนอน แล้วเลือก “บันทึกเป็น PDF” หรือพิมพ์กระดาษจริง · แสดงเฉพาะใบที่ได้รับเลขจาก สพม.พะเยา</p>
           </section>}
           {mode==="manage"&&screen==="settings"&&context.role==="admin"&&<div className="space-y-4">
             <section className={panel}>
@@ -342,14 +337,9 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
               <p className="mt-3 text-xs text-amber-800">โปรดเปิดหลังการแข่งขันจริง เพื่อไม่ให้นักกีฬาที่เพิ่งสมัครได้รับเกียรติบัตรก่อนเข้าร่วม</p>
             </section>
             <section className={panel}>
-              <h2 className="text-lg font-extrabold text-red-900">ตั้งค่าแม่แบบเกียรติบัตร</h2>
-              <p className="mt-1 text-xs text-slate-500">ค่านี้ใช้กับเอกสารที่ออกใหม่เท่านั้น เพื่อรักษาข้อมูลและลายเซ็นของเกียรติบัตรที่ออกไปแล้ว</p>
-              <form className="mt-4 grid gap-3" onSubmit={e=>{e.preventDefault();void mutate(()=>supabase.rpc("sports_cert_save_settings",{p_comp:context.competition_id,p_signer:signer,p_position:position,p_title:title}),"บันทึกแม่แบบแล้ว");}}>
-                <label className="text-xs font-bold text-slate-700">หัวเกียรติบัตร<input className={`mt-1 ${input}`} value={title} maxLength={120} onChange={e=>setTitle(e.target.value)} required/></label>
-                <label className="text-xs font-bold text-slate-700">ชื่อผู้ลงนาม<input className={`mt-1 ${input}`} value={signer} maxLength={200} onChange={e=>setSigner(e.target.value)} placeholder="ชื่อ–สกุลผู้ลงนาม"/></label>
-                <label className="text-xs font-bold text-slate-700">ตำแหน่งผู้ลงนาม<input className={`mt-1 ${input}`} value={position} maxLength={250} onChange={e=>setPosition(e.target.value)} placeholder="ตำแหน่ง / หน่วยงาน"/></label>
-                <div><button className={primary} disabled={busy}>บันทึกข้อมูลแม่แบบ</button></div>
-              </form>
+              <h2 className="text-lg font-extrabold text-red-900">ทะเบียนเลขและแม่แบบทางการ</h2>
+              <Link href="/group-sports/certificates/numbering" className={primary}>จัดสรรเลข สพม. / อัปโหลดแม่แบบ</Link>
+              <p className="mt-3 text-sm text-slate-600">ใช้แม่แบบสำเร็จรูปที่มีผู้ลงนามและตราสัญลักษณ์อยู่แล้ว ไม่ใช้เลขภายในหรือข้อมูลผู้ลงนามเดิมบนหน้าพิมพ์</p>
             </section>
             <section className={panel}>
               <h2 className="text-lg font-extrabold text-red-900">มอบหมายกรรมการกีฬา</h2>
@@ -361,6 +351,6 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
       </>}
       <div className="pt-3 text-xs text-slate-500">{mode==="print"?"โรงเรียนพิมพ์ได้เฉพาะเอกสารที่ออกแล้วตามสิทธิ์บัญชีของตนเอง":"กรรมการบันทึกอันดับรางวัลตามรายการที่ได้รับมอบหมาย · ไม่ต้องอนุมัติซ้ำ · ไม่แก้คะแนนรายคู่"}</div>
     </div>
-    {mode==="print"&&<CertificatePrintSheets documents={printing}/>}
+    {mode==="print"&&<CertificatePrintSheets documents={printPayload?.documents||[]} templates={printPayload?.templates||[]}/>}
   </main>;
 }

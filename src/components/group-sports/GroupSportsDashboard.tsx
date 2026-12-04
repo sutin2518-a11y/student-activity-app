@@ -447,6 +447,7 @@ export default function GroupSportsDashboard() {
   const [results, setResults] = useState<MatchResult[]>([]);
   const [eventResults, setEventResults] = useState<EventResult[]>([]);
   const [medals, setMedals] = useState<Medal[]>([]);
+  const [medalSportFilter, setMedalSportFilter] = useState<RegistrationSport | "all">("all");
   const [homeAthleteCount, setHomeAthleteCount] = useState<number | null>(null);
   const [homeAnnouncements, setHomeAnnouncements] = useState<{id:string;title:string;details:string;published_at:string|null}[]>([]);
   const [homeSpecialMatches, setHomeSpecialMatches] = useState<{
@@ -1020,9 +1021,18 @@ export default function GroupSportsDashboard() {
   }, [eventResults, filteredResultEvents, resultEventFilter]);
 
 
+  // Medal tab filter: reuse the loaded public snapshot, never fetch on selection.
+  const filteredMedals = useMemo(() => {
+    if (medalSportFilter === "all") return medals;
+    return medals.filter((medal) => {
+      const event = eventById.get(medal.event_id);
+      return !!event && eventRegistrationSport(event) === medalSportFilter;
+    });
+  }, [medals, eventById, medalSportFilter]);
+
   const medalTable = useMemo(() => {
     const rows = schools.map((school) => {
-      const schoolMedals = medals.filter((medal) => medal.school_id === school.id);
+      const schoolMedals = filteredMedals.filter((medal) => medal.school_id === school.id);
       return {
         school,
         gold: schoolMedals.filter((medal) => medal.medal_type === "gold").length,
@@ -1032,7 +1042,7 @@ export default function GroupSportsDashboard() {
       };
     }).filter((row) => row.total > 0);
     return rows.sort((a, b) => b.gold - a.gold || b.silver - a.silver || b.bronze - a.bronze);
-  }, [medals, schools]);
+  }, [filteredMedals, schools]);
 
   // Reuse published official medals already fetched for the public medal table.
   // No new queries per school, and no medals are inferred from match scores.
@@ -2619,7 +2629,26 @@ export default function GroupSportsDashboard() {
             )}
 
             {tab === "medals" && (
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><div className="mb-5"><h2 className="text-xl font-black text-slate-900">สรุปเหรียญรางวัล</h2><p className="mt-1 text-sm text-slate-500">จัดอันดับโรงเรียนตามจำนวนเหรียญทอง เงิน และทองแดง</p></div><MedalTable rows={medalTable} showEmpty /><div className="mt-6 border-t border-slate-100 pt-5"><h3 className="mb-3 font-bold text-slate-900">รายการเหรียญที่บันทึกแล้ว</h3>{medals.length ? <div className="space-y-2">{medals.map((medal) => <div key={medal.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 p-3"><div className="min-w-0"><p className="truncate text-sm font-bold">{eventById.get(medal.event_id)?.sport_name || "รายการแข่งขัน"}</p><p className="text-xs text-slate-500">{schoolById.get(medal.school_id)?.name || "-"}</p></div><MedalBadge type={medal.medal_type} /></div>)}</div> : <p className="text-sm text-slate-500">ยังไม่มีการบันทึกเหรียญรางวัล</p>}</div></section>
+              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                  <div>
+                    <h2 className="text-xl font-black text-slate-900">สรุปเหรียญรางวัล</h2>
+                    <p className="mt-1 text-sm text-slate-500">จัดอันดับโรงเรียนตามจำนวนเหรียญทอง เงิน และทองแดง</p>
+                  </div>
+                  <label className="block w-full sm:w-72">
+                    <span className="mb-1 block text-xs font-bold text-slate-600">ประเภทกีฬา</span>
+                    <select aria-label="เลือกประเภทกีฬาเพื่อกรองเหรียญรางวัล" value={medalSportFilter} onChange={(event) => setMedalSportFilter(event.target.value as RegistrationSport | "all")} className="w-full cursor-pointer rounded-xl border border-blue-200 bg-white px-3 py-2.5 text-sm font-bold text-blue-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-200">
+                      <option value="all">ทุกประเภทกีฬา</option>
+                      {REGISTRATION_SPORTS.map((sport) => <option key={sport.key} value={sport.key}>{sport.icon} {sport.name}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <MedalTable rows={medalTable} showEmpty />
+                <div className="mt-6 border-t border-slate-100 pt-5">
+                  <h3 className="mb-3 font-bold text-slate-900">รายการเหรียญที่บันทึกแล้ว</h3>
+                  {filteredMedals.length ? <div className="space-y-2">{filteredMedals.map((medal) => <div key={medal.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 p-3"><div className="min-w-0"><p className="truncate text-sm font-bold">{eventById.get(medal.event_id)?.sport_name || "รายการแข่งขัน"}</p><p className="text-xs text-slate-500">{schoolById.get(medal.school_id)?.name || "-"}</p></div><MedalBadge type={medal.medal_type} /></div>)}</div> : <p className="text-sm text-slate-500">ยังไม่มีการบันทึกเหรียญรางวัล{medalSportFilter !== "all" ? "ในกีฬาที่เลือก" : ""}</p>}
+                </div>
+              </section>
             )}
           </>
         )}

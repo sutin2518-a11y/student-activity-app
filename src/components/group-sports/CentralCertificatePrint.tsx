@@ -2,8 +2,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { certificateAward, certificateNumber, type CertificateDocument } from "@/lib/group-sports/certificates";
+import { certificateAward, type CertificateDocument } from "@/lib/group-sports/certificates";
 import CertificatePrintSheets from "./CertificatePrintSheets";
+import {validPayload,waitForPrintAssets,printRenderedCertificates,type PrintPayload} from "@/lib/group-sports/official-certificates";
 
 type Event = {id:string; sport_name:string; event_code:string|null};
 type Context = {admin:boolean; events:Event[]};
@@ -18,7 +19,7 @@ export default function CentralCertificatePrint() {
   const [context,setContext]=useState<Context|null>(null);
   const [eventId,setEventId]=useState("");
   const [docs,setDocs]=useState<CertificateDocument[]>([]);
-  const [printing,setPrinting]=useState<CertificateDocument[]>([]);
+  const [printPayload,setPrintPayload]=useState<PrintPayload|null>(null);
   const [selected,setSelected]=useState<number[]>([]);
   const [school,setSchool]=useState("");
   const [kind,setKind]=useState("");
@@ -47,31 +48,29 @@ export default function CentralCertificatePrint() {
   useEffect(()=>{
     if(!context||!eventId)return;
     let alive=true;
-    setReadyEvent("");setDocs([]);setSelected([]);setPrinting([]);setSchool("");setError("");
+    setReadyEvent("");setDocs([]);setSelected([]);setPrintPayload(null);setSchool("");setError("");
     void (async()=>{
-      const r=await supabase.rpc("sports_central_cert_documents",{p_event:eventId});
+      const r=await supabase.rpc("sports_cert_official_central_documents",{p_event:eventId});
       if(r.error)throw r.error;
       if(alive){setDocs(r.data||[]);setReadyEvent(eventId);}
     })().catch(e=>{if(alive)setError(errorText(e));});
     return()=>{alive=false;};
   },[context,eventId,reload]);
   const schools=useMemo(()=>Array.from(new Set(docs.map(d=>d.school_name))).sort((a,b)=>a.localeCompare(b,"th")),[docs]);
-  const filtered=useMemo(()=>docs.filter(d=>(!school||d.school_name===school)&&(!kind||d.kind===kind)&&(!person||d.recipient_type===person)&&`${d.recipient_name} ${certificateNumber(d.id)}`.toLowerCase().includes(query.trim().toLowerCase())),[docs,school,kind,person,query]);
+  const filtered=useMemo(()=>docs.filter(d=>(!school||d.school_name===school)&&(!kind||d.kind===kind)&&(!person||d.recipient_type===person)&&`${d.recipient_name} ${d.official_number}`.toLowerCase().includes(query.trim().toLowerCase())),[docs,school,kind,person,query]);
   const chosen=filtered.filter(d=>selected.includes(d.id));
   async function print(){
     if(busy||readyEvent!==eventId||!chosen.length)return;
     setBusy(true);setError("");setNotice("");
     try{
-      const r=await supabase.rpc("sports_central_cert_documents",{p_event:eventId});
+      const ids=chosen.map(d=>d.id);
+      const r=await supabase.rpc("sports_cert_official_print_payload",{p_event:eventId,p_ids:ids,p_central:true});
       if(r.error)throw r.error;
-      const fresh=(r.data||[]) as CertificateDocument[];
-      const ids=new Set(chosen.map(d=>d.id));
-      const valid=fresh.filter(d=>ids.has(d.id));
-      setDocs(fresh);
-      if(valid.length!==chosen.length){setPrinting([]);setSelected(valid.map(d=>d.id));throw new Error("มีเอกสารที่ถูกเพิกถอนหรือเปลี่ยนแปลง กรุณาตรวจสอบรายการก่อนพิมพ์อีกครั้ง");}
-      setPrinting(valid);
-      window.setTimeout(()=>{window.print();setPrinting([]);setBusy(false);},1100);
-    }catch(e){setPrinting([]);setError(errorText(e));setBusy(false);}
+      const payload=r.data as PrintPayload;
+      if(!validPayload(payload,ids))throw new Error("ยังไม่ได้รับเลขทางการหรือแม่แบบไม่ครบ");
+      await waitForPrintAssets(payload);setPrintPayload(payload);
+      await printRenderedCertificates(ids.length);setPrintPayload(null);setBusy(false);
+    }catch(e){setPrintPayload(null);setError(errorText(e));setBusy(false);}
   }
   return <main className="min-h-screen bg-slate-100 text-slate-900">
     <div className="print:hidden mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
@@ -101,12 +100,12 @@ export default function CentralCertificatePrint() {
             <button className={primary} disabled={busy||!chosen.length||readyEvent!==eventId} onClick={()=>void print()}>พิมพ์ / PDF ({chosen.length})</button>
           </div></div>
           {readyEvent!==eventId&&eventId&&!error&&<p className="mt-4 text-sm">กำลังโหลดรายการ...</p>}
-          {readyEvent===eventId&&!filtered.length&&<p className="mt-4 text-sm text-slate-500">ไม่พบเกียรติบัตรที่ออกแล้วตามตัวกรอง</p>}
-          <div className="mt-3 divide-y divide-slate-100">{filtered.map(d=><label key={d.id} className="flex cursor-pointer items-center gap-3 py-3 text-sm"><input type="checkbox" className="size-4" checked={selected.includes(d.id)} disabled={busy} onChange={e=>setSelected(old=>e.target.checked?[...old,d.id]:old.filter(id=>id!==d.id))}/><div className="min-w-0 flex-1"><p className="font-bold">{d.recipient_name}</p><p className="text-xs text-slate-600">{d.school_name} · {d.recipient_type==='coach'?'ครูผู้ควบคุมทีม':'นักกีฬา'} · {certificateNumber(d.id)}</p></div><span className="text-xs text-blue-900">{certificateAward(d.rank,d.kind)}</span></label>)}</div>
+          {readyEvent===eventId&&!filtered.length&&<p className="mt-4 text-sm text-slate-500">ยังไม่มีเกียรติบัตรพร้อมพิมพ์ตามตัวกรอง (รอเลขทางการ)</p>}
+          <div className="mt-3 divide-y divide-slate-100">{filtered.map(d=><label key={d.id} className="flex cursor-pointer items-center gap-3 py-3 text-sm"><input type="checkbox" className="size-4" checked={selected.includes(d.id)} disabled={busy} onChange={e=>setSelected(old=>e.target.checked?[...old,d.id]:old.filter(id=>id!==d.id))}/><div className="min-w-0 flex-1"><p className="font-bold">{d.recipient_name}</p><p className="text-xs text-slate-600">{d.school_name} · {d.recipient_type==='coach'?'ครูผู้ควบคุมทีม':'นักกีฬา'} · {d.official_number}</p></div><span className="text-xs text-blue-900">{certificateAward(d.rank,d.kind)}</span></label>)}</div>
         </section>
-        {context.admin&&<div className="rounded-2xl bg-white p-4 shadow-sm"><Link href="/group-sports/officials?scope=print" className={button}>จัดการสิทธิ์พิมพ์ที่ศูนย์มอบหมายกรรมการ →</Link></div>}
+        {context.admin&&<div className="rounded-2xl bg-white p-4 shadow-sm"><Link href="/group-sports/certificates/numbering" className={primary}>ทะเบียนเลข / แม่แบบทางการ</Link> <Link href="/group-sports/officials?scope=print" className={button}>จัดการสิทธิ์พิมพ์ที่ศูนย์มอบหมายกรรมการ →</Link></div>}
       </>}
     </div>
-    <CertificatePrintSheets documents={printing}/>
+    <CertificatePrintSheets documents={printPayload?.documents||[]} templates={printPayload?.templates||[]}/>
   </main>;
 }

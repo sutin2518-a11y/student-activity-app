@@ -162,7 +162,7 @@ export function buildEsportsSessions(
     rounds.forEach((pairs, roundIndex) => {
       const session = (roundIndex % 4) + 1;
       const day =
-        roundIndex < 4 ? "2026-12-05" : "2026-12-06";
+        roundIndex < 4 ? "2026-12-06" : "2026-12-07";
 
       pairs.forEach(([a, b], pairIndex) => {
         const match = matchByPair.get(
@@ -221,7 +221,7 @@ export function buildEsportsSessions(
     problems,
     total: fixtures.length,
     firstSession: fixtures.filter(f =>
-      f.day === "2026-12-05" && f.session === 1
+      f.day === "2026-12-06" && f.session === 1
     ).length,
   };
 }
