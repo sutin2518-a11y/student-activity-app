@@ -14,7 +14,10 @@ function attachment(name:string,mime:string,body:Uint8Array) {
  }});
 }
 function statusLabel(s:string) {
- return s==='accepted'?'รับรองแล้ว':s==='returned'?'ส่งคืนแก้ไข':s==='submitted'?'ส่งแล้ว · รอตรวจ':'ยังไม่ส่ง';
+ return s==='accepted'||s==='submitted'?'ส่งแล้ว':s==='returned'?'ส่งคืนแก้ไข':'ยังไม่ส่ง';
+}
+function readyWord(r:{has_word:boolean;status:string}) {
+ return r.has_word&&(r.status==='submitted'||r.status==='accepted');
 }
 function bangkok(t:string|null) {
  return t?new Date(t).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'medium',timeStyle:'short'}):'';
@@ -35,7 +38,7 @@ export async function GET(request:NextRequest) {
     if(result.error)throw result.error;
     managers=result.data||[];
    }
-   return json({principal,rows,managers,zip_batches:Math.ceil(rows.filter(x=>x.has_word).length/MAX_ZIP_FILES)});
+   return json({principal,rows,managers,zip_batches:Math.ceil(rows.filter(readyWord).length/MAX_ZIP_FILES)});
   }
   if(format==='xlsx') {
    const sheet=XLSX.utils.json_to_sheet(rows.map((r,i)=>({
@@ -64,7 +67,7 @@ export async function GET(request:NextRequest) {
    const b=url.searchParams.get('batch')||'0';
    if(!/^\d{1,3}$/.test(b))return json({error:'เลขชุด ZIP ไม่ถูกต้อง'},400);
    const batch=Number(b);
-   const eligible=rows.filter(x=>x.has_word);
+   const eligible=rows.filter(readyWord);
    if(batch>=Math.ceil(eligible.length/MAX_ZIP_FILES))return json({error:'ไม่พบเอกสารในชุดนี้'},404);
    const selected=eligible.slice(batch*MAX_ZIP_FILES,(batch+1)*MAX_ZIP_FILES);
    const docs:{name:string;bytes:Uint8Array}[]=[];
@@ -110,14 +113,17 @@ export async function PATCH(request:NextRequest) {
   if(!access)return json({error:'ไม่มีสิทธิ์ตรวจเอกสารพิธีเปิด'},403);
   const body:unknown=await request.json();
   if(!body||typeof body!=='object')return json({error:'ข้อมูลไม่ถูกต้อง'},400);
-  const data=body as {school_id?:unknown;revision?:unknown;status?:unknown;note?:unknown};
+  const data=body as {school_id?:unknown;revision?:unknown;status?:unknown;note?:unknown;action?:unknown};
   if(!validUUID(data.school_id)||!Number.isSafeInteger(data.revision)||Number(data.revision)<0||
-    !['accepted','returned'].includes(String(data.status))){return json({error:'ข้อมูลการตรวจรับไม่ถูกต้อง'},400);}
+    data.status!=='returned'){return json({error:'ข้อมูลการตรวจรับไม่ถูกต้อง'},400);}
+  if(data.action!==undefined&&data.action!=='reopen')return json({error:'คำสั่งไม่ถูกต้อง'},400);
+  const reopen=data.action==='reopen';
+  if(reopen&&!access.principal)return json({error:'เฉพาะแม่แอดมินเท่านั้นที่ยกเลิกการส่งได้'},403);
   const note=typeof data.note==='string'?data.note.trim():'';
-  if(note.length>2000||(data.status==='returned'&&!note))return json({error:'กรุณาระบุเหตุผลส่งคืน (ไม่เกิน 2000 ตัวอักษร)'},400);
-  const result=await userScopedClient(readBearer(request)!).rpc('sports_opening_review',{
+  if(note.length>2000||!note)return json({error:'กรุณาระบุเหตุผลส่งคืน (ไม่เกิน 2000 ตัวอักษร)'},400);
+  const result=await userScopedClient(readBearer(request)!).rpc(reopen?'sports_opening_reopen_submission_v1':'sports_opening_return_document_v1',{
     p_comp:access.competitionId,p_school:data.school_id,p_revision:data.revision,
-    p_status:data.status,p_note:note,
+    p_note:note,
   });
   if(result.error)return json({error:result.error.message},409);
   return json({ok:true,result:result.data});

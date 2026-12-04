@@ -1,0 +1,4 @@
+# v33.59.3f.1 — SQL 101 parser fix
+Requires the existing v33.59.3f source. Replace the original migration 101 with the included file; no new migration 102 and no frontend changes. The original transaction failed before COMMIT. Run the entire corrected 101 in a fresh SQL Editor query (after backup). Expected: READY: v33.59.3f.1. Then run the included read-only verification: all three rows should have installed, authenticated_can_call, anon_blocked = true. Do not import real data until preview and reconciliation are verified.
+
+Fix: calculate nm with CASE in a separate assignment before SELECT INTO b, so FOUND still refers to that SELECT, and compare b.round_name with nm in IF. The original mismatch protections, privileges and transaction are unchanged. Static diff check only; no local PostgreSQL server or live Supabase execution available.

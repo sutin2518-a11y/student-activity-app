@@ -1,0 +1,14 @@
+const fs=require('fs');const assert=require('assert/strict');const ts=require('typescript');
+const root=process.cwd();const read=p=>fs.readFileSync(root+'/'+p,'utf8');
+const files=['src/components/group-sports/SchoolSubmissionsContent.tsx','src/components/group-sports/OpeningCeremonyManager.tsx','src/app/api/group-sports/opening-management/route.ts'];
+const [school,manager,api]=files.map(read);const sql=read('supabase/migrations/202612040103_sports_opening_direct_submission.sql');
+let passed=0;function test(n,f){f();passed++;console.log('PASS '+n)}
+for(const f of files)test('TS syntax '+f,()=>{const r=ts.transpileModule(read(f),{fileName:f,reportDiagnostics:true,compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}});assert.deepEqual((r.diagnostics||[]).filter(d=>d.category===ts.DiagnosticCategory.Error),[])});
+test('school status combines submitted and accepted',()=>{assert(school.includes('status === "accepted" || status === "submitted" ? "ส่งแล้ว"'));assert(!school.includes('sports_review_school_info'));assert(!school.includes('counts.accepted'))});
+test('school upload preserved',()=>{assert(school.includes('sports_submit_school_info'));assert(school.includes('p_expected_revision: row?.revision || 0'));assert(school.includes('row?.status === "accepted"'));assert(school.includes('sports-school-submissions'))});
+test('manager shows sent in a single filter and optional return only',()=>{assert(manager.includes("count('submitted')+count('accepted')"));assert(manager.includes("status:'returned'"));assert(!manager.includes("review(r,'accepted')"));assert(manager.includes("r.status==='submitted'||r.status==='accepted'"))});
+test('all uploaded documents downloadable without approval',()=>{assert(api.includes('rows.filter(x=>x.has_word)'));assert(api.includes('wordDocument(access,schoolId)'));assert(manager.includes('r.has_word?<button'));assert(api.includes("s==='accepted'||s==='submitted'?'ส่งแล้ว'"))});
+test('API scope and return only',()=>{assert(api.includes('if(!access)return json'));assert(api.includes("data.status!=='returned'"));assert(api.includes("rpc('sports_opening_return_document_v1'"));assert(api.includes('if(!access||!access.principal)'))});
+test('SQL guards scope/revision, preserves audit',()=>{for(const x of ['sports_opening_can_manage(p_comp)','auth.uid() is null',"s.status in ('submitted','accepted')",'s.revision=p_revision','for update','sports_opening_review_audit',"v_old,'returned'",'from public, anon, authenticated'])assert(sql.toLowerCase().includes(x.toLowerCase()),x)});
+test('migration only defines RPC, no top-level data mutations',()=>{const top=sql.replace(/as \$\$[\s\S]*?\$\$;/i,'');assert(!/\b(update|insert into|delete from|truncate|drop table)\b/i.test(top));});
+console.log(`${passed}/${passed} checks passed`);
