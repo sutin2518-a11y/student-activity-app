@@ -52,7 +52,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
   const [printPayload,setPrintPayload]=useState<PrintPayload|null>(null);
   const printRequest=useRef(false);
 
-  const loadContext=useCallback(async () => {
+  const loadContext=useCallback(async (preserveScreen=false) => {
     const auth=await supabase.auth.getUser();
     if(auth.error || !auth.data.user) throw new Error("กรุณาเข้าสู่ระบบด้วยบัญชีโรงเรียนหรือบัญชีผู้ดูแลการแข่งขัน");
     const response=await supabase.rpc("sports_cert_context");
@@ -60,7 +60,11 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
     const payload=response.data as CertificateContext;
     setContext(payload);
     setEventId(current => { const requested=current || (typeof window!=="undefined" ? new URLSearchParams(window.location.search).get("event") : ""); return payload.events.some(e=>e.id===requested)?requested!:(payload.events[0]?.id || ""); });
-    setScreen(previous=>mode==="print"?"print":payload.role==="admin"?(previous==="settings"||previous==="review"?previous: "review"):"record");
+    // Initial entry keeps the admin review default. After a mutation, retain the
+    // current workspace so officials/admins can record several events in sequence.
+    if(!preserveScreen) {
+      setScreen(previous=>mode==="print"?"print":payload.role==="admin"?(previous==="settings"||previous==="review"?previous: "review"):"record");
+    }
     return payload;
   },[mode]);
 
@@ -120,7 +124,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
       const response=await action();
       if(response.error)throw response.error;
       setNotice(typeof success==="function"?success(response.data):success);
-      const updated=await loadContext();
+      const updated=await loadContext(true);
       const selected=updated.events.find(e=>e.id===eventId);
       if(selected) await loadEvent(selected,updated.role);
     } catch(err) {setError(errorText(err));}
@@ -149,6 +153,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
     &&(personFilter==="all"||doc.recipient_type===personFilter));
   const printable=eligibleDocs.filter(doc=>selectedIds.includes(doc.id));
   const eventNames=context?.events.filter(e=>`${e.sport_name} ${e.event_code||""}`.toLowerCase().includes(search.toLowerCase()))||[];
+  const recordEventNames=eventNames.filter(e=>e.can_record);
   // Refresh only the currently selected school-print event; do not reset selections
   // or interrupt a print dialog. RLS/RPC continues to enforce the school's scope.
   useEffect(()=>{
@@ -255,6 +260,28 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
           {mode==="manage"&&screen==="record"&&(context.role==="official"||context.role==="admin")&&event.can_record&& <section className={panel}>
             <h2 className="text-lg font-extrabold text-red-900">บันทึกอันดับรางวัล — {event.sport_name}</h2>
             <p className="mt-1 text-sm text-slate-600">เลือกโรงเรียนหรือผู้แข่งขันจากใบสมัครที่ได้รับแล้ว ระบบใช้ข้อมูลนี้สำหรับสรุปอันดับ เหรียญรางวัล และออกเกียรติบัตร ไม่ใช่การบันทึกคะแนนรายคู่</p>
+            <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-extrabold text-blue-950">เลือกการแข่งขันรายการถัดไป</p>
+                  <p className="mt-1 text-xs text-blue-800">เปลี่ยนรายการได้จากหน้านี้ทันที ไม่ต้องย้อนกลับไปหน้าเมนูหลัก</p>
+                </div>
+                <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-blue-800">{context.events.filter(e=>e.can_record).length} รายการที่บันทึกได้</span>
+              </div>
+              <label className="mt-3 block text-xs font-bold text-slate-700">
+                รายการแข่งขัน
+                <select className={`mt-1 ${input}`} value={eventId} disabled={busy} onChange={e=>{
+                  setLoadedEventId("");
+                  setEventId(e.target.value);
+                  setNotice("");
+                  setError("");
+                  setPrintPayload(null);
+                }}>
+                  {!recordEventNames.some(e=>e.id===eventId)&&event&&<option value={event.id}>{event.sport_name}{event.event_code?` · ${event.event_code}`:""}</option>}
+                  {recordEventNames.map(e=><option key={e.id} value={e.id}>{e.sport_name}{e.event_code?` · ${e.event_code}`:""}{e.result_status==="published"?" · บันทึกแล้ว":""}</option>)}
+                </select>
+              </label>
+            </div>
             {event.result_status==="rejected"&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">เหตุผลที่ส่งกลับ: {event.rejection_reason}</p>}
             {!eventReady?<p role="status" className="mt-4 text-sm text-slate-600">{error?"โหลดรายการไม่สำเร็จ กรุณาโหลดหน้าใหม่":"กำลังโหลดรายชื่อผู้แข่งขัน..."}</p>:<form onSubmit={submitResults} className="mt-4 space-y-3">
               {!published&&suggestion?.status==="ready"&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><p>พบผลรอบชิงและรอบรองชนะเลิศครบ สามารถนำอันดับจากคะแนนเดิมมาใช้ได้ กรุณาตรวจสอบก่อนยืนยัน</p><button type="button" disabled={busy} className={`${secondary} mt-2`} onClick={async ()=>{if((await sportsConfirm("นำอันดับจากผลการแข่งขันที่โหลดล่าสุดมาแทนค่าที่เลือกอยู่?")))setPlacements(suggestion.placements);}}>นำอันดับจากผลการแข่งขัน</button></div>}

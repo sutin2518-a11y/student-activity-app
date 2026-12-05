@@ -25,7 +25,7 @@ const formUrl = '/docs/boxing/weigh-in-5.pdf';
 const program = [
  ['3 ธ.ค.', '07.00–09.00 น.', 'ชั่งน้ำหนักและตรวจร่างกาย'],
  ['3 ธ.ค.', '13.00 น.', 'รอบคัดเลือก'],
- ['5 ธ.ค.', '', 'รอบรองชนะเลิศ'],
+ ['5 ธ.ค.', 'เริ่ม 13.00 น. (เวลาเริ่มรายการ)', 'รอบรองชนะเลิศชาย'],
  ['6 ธ.ค.', '', 'รอบชิงชนะเลิศ'],
 ];
 
@@ -120,6 +120,6 @@ export default function BoxingDashboard(){
   </section>
   <SportRegistrationEmbed sport="boxing" title="มวยสากลสมัครเล่น" />
  </>}
- {tab==='rules'&&<section className={panel}><h2 className="text-xl font-black">กำหนดการ / ระเบียบ</h2><p className="my-3">3 ธ.ค. 07.00–09.00 ชั่งน้ำหนักและตรวจร่างกาย / 13.00 รอบคัดเลือก · 5 ธ.ค. รอบรอง · 6 ธ.ค. รอบชิง · ชก 3 ยก ยกละ 2 นาที พัก 1 นาที</p><p className="my-3 text-slate-600">วันและเวลาแต่ละคู่ให้ผู้จัดยืนยัน · ระบบวางเวทีเดียวเป็นค่าเริ่มต้น · เอกสารระบุวันพุธที่ 3 ธันวาคม แต่วันที่ 3 ธันวาคม 2569 ตรงกับวันพฤหัสบดี ให้ยึดวันที่และยืนยันกับผู้จัด</p><a href="/docs/boxing/boxing-2569.pdf" target="_blank" rel="noreferrer" className={primary+' inline-block'}>เปิด PDF ระเบียบต้นฉบับ</a> <a href={formUrl} target="_blank" rel="noreferrer" className={secondary+' my-2 inline-block'}>พิมพ์ใบตรวจร่างกายและชั่งน้ำหนัก</a></section>}
+ {tab==='rules'&&<section className={panel}><h2 className="text-xl font-black">กำหนดการ / ระเบียบ</h2><p className="my-3">3 ธ.ค. 07.00–09.00 ชั่งน้ำหนักและตรวจร่างกาย / 13.00 รอบคัดเลือก · 5 ธ.ค. 13.00 น. เริ่มรอบรองชาย · 6 ธ.ค. รอบชิง · ชก 3 ยก ยกละ 2 นาที พัก 1 นาที</p><p className="my-3 text-slate-600">วันและเวลาแต่ละคู่ให้ผู้จัดยืนยัน · ระบบวางเวทีเดียวเป็นค่าเริ่มต้น · เอกสารระบุวันพุธที่ 3 ธันวาคม แต่วันที่ 3 ธันวาคม 2569 ตรงกับวันพฤหัสบดี ให้ยึดวันที่และยืนยันกับผู้จัด</p><a href="/docs/boxing/boxing-2569.pdf" target="_blank" rel="noreferrer" className={primary+' inline-block'}>เปิด PDF ระเบียบต้นฉบับ</a> <a href={formUrl} target="_blank" rel="noreferrer" className={secondary+' my-2 inline-block'}>พิมพ์ใบตรวจร่างกายและชั่งน้ำหนัก</a></section>}
  </div></main>;
 }

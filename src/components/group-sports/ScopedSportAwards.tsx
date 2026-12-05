@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
@@ -28,6 +29,9 @@ function sportHref(e:CertificateEvent){const code=e.event_code||"",key=code.spli
 
 // Exactly one event. Never fall back to the first event on invalid links or missing rights.
 export default function ScopedSportAwards({eventId}:{eventId:string}) {
+  const router=useRouter();
+  const [selectedEventId,setSelectedEventId]=useState(eventId);
+  const [availableEvents,setAvailableEvents]=useState<CertificateEvent[]>([]);
   const [event,setEvent]=useState<CertificateEvent|null>(null);
   const [role,setRole]=useState<CertificateContext["role"]|null>(null);
   const [preview,setPreview]=useState<Preview|null>(null);
@@ -40,16 +44,32 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
   const directRequest=useRef(0);
   const request=useRef(0),active=useRef(false),mutation=useRef(false);
   const load=useCallback(async()=>{
+    const targetEventId=selectedEventId;
     const seq=++request.current;const current=()=>active.current&&request.current===seq;
     setLoading(true);setError("");setPreview(null);setEvent(null);setPublishedLabels([]);directRequest.current++;setDirect(null);setDirectLoading(false);setDirectError("");setMode("auto");setBronze(null);setPicks([]);setConfirmed(false);
     try {
-      if(!validEventId(eventId))throw new Error("ลิงก์ไม่มีรหัสรายการที่ถูกต้อง กรุณากลับไปเลือกกีฬาและรุ่นใหม่");
+      if(!validEventId(targetEventId))throw new Error("ลิงก์ไม่มีรหัสรายการที่ถูกต้อง กรุณากลับไปเลือกกีฬาและรุ่นใหม่");
       const auth=await supabase.auth.getUser();if(auth.error||!auth.data.user)throw new Error("กรุณาเข้าสู่ระบบด้วยบัญชีกรรมการที่ได้รับมอบหมาย");
       const c=await supabase.rpc("sports_cert_context");if(c.error)throw c.error;
       const ctx=c.data as CertificateContext;
       if(ctx.role!=="official"&&ctx.role!=="admin")throw new Error("บัญชีนี้ไม่มีสิทธิ์บันทึกอันดับรางวัล");
-      const selected=ctx.events.find(e=>e.id.toLowerCase()===eventId.toLowerCase());
+      if(!current())return;
+      const selected=ctx.events.find(e=>e.id.toLowerCase()===targetEventId.toLowerCase());
       if(!selected)throw new Error("ไม่พบรายการนี้ในสิทธิ์ของบัญชี กรุณาติดต่อผู้ดูแล ไม่เปลี่ยนไปยังรายการอื่นอัตโนมัติ");
+
+      // Scope the in-page selector to the current sport only.
+      // Event codes follow the pattern GS3-BX-36M, GS3-AT-025, etc.
+      // Comparing the competition + sport segments prevents unrelated sports
+      // from appearing while retaining every event of the same sport.
+      const selectedSportScope=(selected.event_code||"").split("-").slice(0,2).join("-");
+      const sameSportEvents=ctx.events.filter(item=>{
+        if(item.id.toLowerCase()===selected.id.toLowerCase())return true;
+        const itemScope=(item.event_code||"").split("-").slice(0,2).join("-");
+        if(selectedSportScope && itemScope)return itemScope===selectedSportScope;
+        return item.sport_name===selected.sport_name;
+      });
+      setAvailableEvents(sameSportEvents);
+
       if(!current())return;
       setEvent(selected);setRole(ctx.role);
       const response=await supabase.rpc("sports_unified_preview_v1",{p_event:selected.id});if(response.error)throw response.error;
@@ -79,9 +99,10 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
         }catch{/* receipt still available */}
       }
     }catch(e){if(current())setError(errorText(e));}finally{if(current())setLoading(false);}
-  },[eventId]);
+  },[selectedEventId]);
   useEffect(()=>{active.current=true;void load();return()=>{active.current=false;request.current++;};},[load]);
-  const exact=!!event&&event.id.toLowerCase()===eventId.toLowerCase()&&preview?.event_id===event.id;
+  useEffect(()=>{setSelectedEventId(eventId);},[eventId]);
+  const exact=!!event&&event.id.toLowerCase()===selectedEventId.toLowerCase()&&preview?.event_id===event.id;
   const ready=!!(exact&&event?.can_record&&preview?.can_record&&preview.status==="ready"&&preview.placements.length>0&&preview.labels.length===preview.placements.length&&preview.placements.every(x=>preview.labels.some(y=>x.rank===y.rank&&x.slot===y.slot&&x.entry_id===y.entry_id)));
   async function finalize(){
     if(mutation.current||busy||loading||!event||!preview||!ready)return;
@@ -140,6 +161,27 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
             {event?<><h2 className="text-base font-black text-blue-950 sm:text-lg">{event.sport_name}</h2><div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500"><span>{event.event_code}</span><Link href={sportHref(event)} className="font-bold text-blue-800 underline">กลับหน้ากีฬา</Link></div></>:<h2 className="font-black text-blue-950">รายการแข่งขัน</h2>}
           </div>
           <button type="button" className={secondary} disabled={busy||loading} onClick={()=>{setNotice("");void load();}}>โหลดล่าสุด</button>
+        </div>
+        <div className="mt-4 border-t border-blue-100 pt-4">
+          <label className="block text-sm font-bold text-slate-700">
+            เลือกรายการแข่งขันที่ได้รับมอบหมาย
+            <select
+              className="mt-2 min-h-11 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"
+              value={selectedEventId}
+              disabled={busy||loading||availableEvents.length===0}
+              onChange={e=>{
+                const nextId=e.target.value;
+                if(!validEventId(nextId)||nextId===selectedEventId)return;
+                setNotice("");setError("");
+                router.replace(`/group-sports/results/event?event=${encodeURIComponent(nextId)}`,{scroll:false});
+              }}
+            >
+              {availableEvents.map(item=><option key={item.id} value={item.id}>
+                {item.sport_name}{item.event_code?` · ${item.event_code}`:""}{item.result_status==="published"?" · บันทึกแล้ว":item.result_status==="rejected"?" · ส่งกลับแก้ไข":" · ยังไม่บันทึก"}
+              </option>)}
+            </select>
+          </label>
+          <p className="mt-2 text-xs text-slate-500">แสดงเฉพาะรายการที่บัญชีนี้มีสิทธิ์เข้าถึง เลือกรายการถัดไปได้โดยไม่ต้องกลับไปศูนย์กรรมการกีฬา</p>
         </div>
       </section>
       {loading&&<div role="status" className={panel}>กำลังโหลดข้อมูล...</div>}
