@@ -41,6 +41,54 @@ export default function TakrawDashboard(){
  const groupTables=groups.map(g=>({g,rows:standings(eventTeams,eventMatches,g)}));
  const allGroupDone=eventMatches.filter(m=>m.stage==='group').length===cfg.matches-(cfg.groups===2?3:7)&&eventMatches.filter(m=>m.stage==='group').every(m=>m.status==='completed');
  const resolve=(src:string)=>{const w=src.match(/^ผู้ชนะคู่ที่ (\d+)$/);if(w){const m=eventMatches.find(x=>x.match_no===Number(w[1]));return m?winner(m)||src:src;}const g=src.match(/^ที่ ([12]) สาย ([A-D])$/);if(g&&allGroupDone){const rows=groupTables.find(x=>x.g===g[2])?.rows||[];const r=rows[Number(g[1])-1];if(r&&rows.filter(x=>x.points===r.points).length===1)return r.school;}return src;};
+
+ // TAKRAW_KNOCKOUT_UI_20261207
+ // The original source_participants remains authoritative, including after teams are confirmed.
+ const knockoutSource=(m:Match,i:number)=>m.source_participants?.split(' | ')[i]?.trim()||(i===0?m.team1_name:m.team2_name);
+ const knockoutCandidates=(m:Match,i:number):string[]=>{
+  const source=knockoutSource(m,i);
+  const g=source.match(/^ที่ ([12]) สาย ([A-D])$/);
+  if(g){
+   if(!allGroupDone)return [];
+   const rows=groupTables.find(t=>t.g===g[2])?.rows||[];
+   const rank=Number(g[1]);
+   return rows.filter(r=>{const ahead=rows.filter(x=>x.points>r.points).length;const tied=rows.filter(x=>x.points===r.points).length;return ahead<rank&&rank<=ahead+tied;}).map(r=>r.school);
+  }
+  const w=source.match(/^ผู้ชนะคู่ที่ (\d+)$/);
+  if(w){const feeder=eventMatches.find(x=>x.match_no===Number(w[1]));const name=feeder?winner(feeder):null;return name?[name]:[];}
+  return eventTeams.some(t=>t.school_name===source)?[source]:[];
+ };
+ const knockoutName=(m:Match,i:number):string=>{
+  const current=i===0?m.team1_name:m.team2_name;
+  const source=knockoutSource(m,i);
+  if(current!==source&&eventTeams.some(t=>t.school_name===current))return current;
+  const eligible=knockoutCandidates(m,i);
+  return eligible.length===1?eligible[0]:current;
+ };
+ const knockoutLabel=(m:Match,i:number):string=>{
+  const source=knockoutSource(m,i);const w=source.match(/^ผู้ชนะคู่ที่ (\d+)$/);
+  if(!w)return source;
+  const feeder=eventMatches.find(x=>x.match_no===Number(w[1]));
+  return feeder?source+' ('+knockoutName(feeder,0)+' พบ '+knockoutName(feeder,1)+')':source;
+ };
+ const knockoutDefault=(m:Match,i:number):string=>{
+  const current=i===0?m.team1_name:m.team2_name;
+  if(m.stage==='group'||m.status==='completed')return current;
+  const eligible=knockoutCandidates(m,i);
+  if(eligible.includes(current))return current;
+  if(eligible.length===1)return eligible[0];
+  return m.status==='draft'?current:'';
+ };
+ const knockoutOptions=(m:Match,i:number):string[]=>{
+  const current=i===0?m.team1_name:m.team2_name;
+  if(m.stage==='group')return [current];
+  const choices=knockoutCandidates(m,i);
+  // Preserve existing completed results and draft review placeholders; never offer unrelated schools.
+  return Array.from(new Set([...(m.status==='completed'||m.status==='draft'?[current]:[]),...choices]));
+ };
+ const knockoutPending=eventMatches.filter(m=>m.stage==='group'&&m.status!=='completed');
+ const knockoutRounds=(['quarter','semifinal','final'] as const).filter(stage=>eventMatches.some(m=>m.stage===stage));
+ 
  const refresh=useCallback(async()=>{setLoading(true);try{
   const auth=await supabase.auth.getUser();const user=auth.data.user;
   const c=await supabase.from('sports_competitions').select('id').eq('slug',SLUG).single();if(c.error)throw c.error;
@@ -56,6 +104,20 @@ export default function TakrawDashboard(){
  const open=(m:Match)=>{setEdit(m);setSets(m.takraw_sets?.map(r=>r.map(String))||Array.from({length:2},()=>['','']));setForfeit(m.takraw_forfeit?String(m.takraw_forfeit):'');setError('');};
  async function publish(){if(!admin||!event||!(await sportsConfirm('ยืนยันเผยแพร่โปรแกรมที่ตรวจสอบครบแล้ว?')))return;setBusy(true);try{const r=await supabase.rpc('sports_takraw_publish',{p_event:event.id});if(r.error)throw r.error;setNotice('เผยแพร่สำเร็จ');await refresh();}catch(e){setError(errorText(e));}finally{setBusy(false);}}
  async function enable(status:'scheduled'|'registration'){if(!admin||!event||!(await sportsConfirm(status==='registration'?'ยืนยันเปิดรับสมัครนักกีฬา?':'ยืนยันเปิดแสดงรายการ?')))return;setBusy(true);try{const r=await supabase.from('sports_events').update({status}).eq('id',event.id).eq('status',event.status);if(r.error)throw r.error;await refresh();}catch(e){setError(errorText(e));}finally{setBusy(false);}}
+
+ async function confirmTakrawKnockoutTeams(m:Match){
+  if(!canScore||busy||loading||edit||m.status!=='published')return;
+  const a=knockoutCandidates(m,0),b=knockoutCandidates(m,1);
+  if(a.length!==1||b.length!==1||a[0]===b[0]||(a[0]===m.team1_name&&b[0]===m.team2_name))return;
+  if(!window.confirm('ยืนยันคู่ที่ '+m.match_no+' : '+a[0]+' พบ '+b[0]+' ? (ไม่บันทึกคะแนน)'))return;
+  setBusy(true);setError('');setNotice('');
+  try{
+   const result=await supabase.rpc('sports_takraw_save_match',{p_match:m.id,p_expected:m.updated_at,p_data:{team1_name:a[0],team2_name:b[0],status:m.status,scheduled_date:m.scheduled_date,start_time:m.start_time,venue_name:m.venue_name,reviewed:m.takraw_reviewed,sets:null,forfeit:null,score_confirmed:false,notes:m.notes||''}});
+   if(result.error)throw result.error;
+   setNotice('ยืนยันทีมคู่ที่ '+m.match_no+' เรียบร้อย');await refresh();
+  }catch(e){setError(errorText(e));}finally{setBusy(false);}
+ }
+ 
  async function save(ev:FormEvent<HTMLFormElement>){ev.preventDefault();if(!edit||!canScore)return;const f=new FormData(ev.currentTarget),status=String(f.get('status'));try{
   const notes=String(f.get('notes')||'');if(status==='completed'){if(!forfeit){calculateTakrawScore(sets);if(f.get("score_confirmed")!=="on")throw new Error("กรุณายืนยันแต้มรายเซตตามกติกาที่ผู้จัดกำหนด");}else if(!notes.trim())throw new Error('กรุณาระบุเหตุผลการไม่แข่งขัน');}
   const payload={team1_name:String(f.get('a')),team2_name:String(f.get('b')),status,scheduled_date:String(f.get('date')),start_time:String(f.get('time')),venue_name:String(f.get('venue')),reviewed:admin?f.get('reviewed')==='on':edit.takraw_reviewed,sets:status==='completed'&&!forfeit?sets.map(r=>r.map(Number)):null,forfeit:status==='completed'&&forfeit?Number(forfeit):null,score_confirmed:f.get("score_confirmed")==="on",notes};
@@ -72,8 +134,36 @@ export default function TakrawDashboard(){
  <nav className="flex flex-wrap gap-2">{[['schedule','โปรแกรม / ผล'],['groups','แบ่งสาย'],['standings','ตารางคะแนน'],['bracket','รอบน็อกเอาต์'],['registration','ลงทะเบียน'],['rules','ระเบียบ / เอกสาร']].map(([k,n])=><button key={k} onClick={()=>setTab(k)} className={`rounded-xl border border-blue-200 px-4 py-2 font-bold ${tab===k?'bg-[#efff00]':'bg-white'}`}>{n}</button>)}<button className={secondary} disabled={loading||busy} onClick={()=>void refresh()}>โหลดล่าสุด</button></nav>
  {loading&&<p className="text-sm">กำลังโหลดข้อมูล...</p>}
  {!event&&!loading&&<p className={panel}>ยังไม่พบรายการที่เปิดแสดง หรือยังไม่มีสิทธิ์เข้าถึง</p>}
- {(tab==='schedule'||tab==='bracket')&&<section className={panel}><h2 className="mb-3 text-xl font-black">{tab==='schedule'?'โปรแกรมการแข่งขัน':'รอบน็อกเอาต์'}</h2><div className="overflow-x-auto"><table className="w-full min-w-[790px] text-left text-sm"><thead className="bg-blue-50"><tr>{['คู่','วัน / เวลา','รอบ / สนาม','คู่แข่งขัน','ผล / สถานะ',...(canScore?['จัดการ']:[])].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{eventMatches.filter(m=>tab==='schedule'||m.stage!=='group').map(m=><InlineMatchFragment key={m.id}><tr key={m.id} className="border-b border-blue-100 align-top"><td className="p-3 font-black">{m.match_no}</td><td className="p-3 whitespace-nowrap">{formatThaiFootballDate(m.scheduled_date)}<br/>{m.start_time?.slice(0,5)||'รอยืนยัน'}</td><td className="p-3">{stages[m.stage]} {m.group_code&&`· สาย ${m.group_code}`}<p className="text-xs text-slate-500">{m.venue_name||'รอยืนยันสนาม'}</p></td><td className="p-3 font-bold">{resolve(m.team1_name)}<br/><span className="text-blue-600">VS</span><br/>{resolve(m.team2_name)}{admin&&!m.takraw_reviewed&&<p className="max-w-xs text-xs text-amber-800">{m.takraw_review_note}</p>}</td><td className="p-3"><b className="text-lg text-[#0755ce]">{m.score1===null?'—':`${m.score1} : ${m.score2}`}</b><p>{statuses[m.status]}</p>{m.takraw_sets&&<p className="text-xs">{m.takraw_sets.map(r=>r.join(':')).join(' · ')}</p>}{m.takraw_forfeit&&<p className="text-xs text-amber-800">ทีม {m.takraw_forfeit} ไม่แข่งขัน</p>}</td>{canScore&&<td className="p-3"><button disabled={busy||m.status==='cancelled'||(!admin&&m.status!=='published')} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#0755ce] bg-[#0755ce] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:border-[#10388d] hover:bg-[#10388d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-blue-300 disabled:bg-blue-300 disabled:opacity-60" onClick={()=>open(m)}>แก้ไข / บันทึกผล</button></td>}</tr>{edit?.id===m.id&&(edit&&canScore)&&<tr className="bg-blue-50/40"><td colSpan={canScore?6:5} className="p-2 sm:p-3">{/* inline-match-editor-v1 */}<form key={edit.id} onSubmit={save} className="mt-5 space-y-3 rounded-xl border-2 border-blue-300 bg-blue-50 p-4"><h3 className="text-lg font-black">คู่ที่ {edit.match_no} · {stages[edit.stage]} · ชนะ 2 ใน 3 เซต</h3><div className="grid gap-3 sm:grid-cols-3"><label>วันที่<input name="date" type="date" required readOnly={!admin} defaultValue={edit.scheduled_date||''} className={ctl}/></label><label>เวลา<input name="time" type="time" required readOnly={!admin} defaultValue={edit.start_time?.slice(0,5)||''} className={ctl}/></label><label>สนาม<input name="venue" list="st-venues" required readOnly={!admin} defaultValue={edit.venue_name} className={ctl}/><datalist id="st-venues">{venues.map(v=><option key={v} value={v}/>)}</datalist></label></div>
- <div className="grid gap-3 sm:grid-cols-2">{[edit.team1_name,edit.team2_name].map((v,i)=><label key={i}>ทีม {i+1}<select name={i?'b':'a'} className={ctl} defaultValue={resolve(v)} required>{Array.from(new Set([v,resolve(v),...(edit.stage==='group'?[]:eventTeams.map(t=>t.school_name))])).map(n=><option key={n} value={n}>{n}</option>)}</select></label>)}</div>
+
+ {tab==='bracket'&&event&&<section className={panel}>
+  <h2 className="text-xl font-black">สายการแข่งขันน็อกเอาต์</h2>
+  <p className="mt-1 text-sm text-slate-600">แสดงทีมตามอันดับและผู้ชนะคู่ต้นทางอัตโนมัติ · ยืนยันทีมก่อนบันทึกผล · ไม่จัดสายใหม่</p>
+  {knockoutPending.length>0&&<div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">รอผลรอบแบ่งสาย คู่ที่ {knockoutPending.map(m=>m.match_no).join(', ')} · ต้องบันทึกผลให้ครบก่อนยืนยันอันดับ</div>}
+  <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+   {knockoutRounds.map(stage=><div key={stage} className={'space-y-3 rounded-2xl border p-3 '+(stage==='final'?'border-emerald-200 bg-emerald-50/50':stage==='semifinal'?'border-rose-200 bg-rose-50/50':'border-amber-200 bg-amber-50/50')}>
+    <h3 className="font-black">{stages[stage]}</h3>
+    {eventMatches.filter(m=>m.stage===stage).sort((a,b)=>a.match_no-b.match_no).map(m=>{
+     const a=knockoutCandidates(m,0),b=knockoutCandidates(m,1);
+     const canConfirm=m.status==='published'&&m.takraw_reviewed&&a.length===1&&b.length===1&&a[0]!==b[0]&&(a[0]!==m.team1_name||b[0]!==m.team2_name);
+     return <article key={m.id} className="space-y-2 rounded-xl border border-blue-100 bg-white p-3 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2"><b>คู่ที่ {m.match_no}</b><span className="rounded-full bg-blue-50 px-2 py-1 text-xs font-bold">{statuses[m.status]}</span></div>
+      <p className="text-xs text-slate-500">{formatThaiFootballDate(m.scheduled_date)} · {m.start_time?.slice(0,5)||'รอยืนยัน'} · {m.venue_name}</p>
+      {[0,1].map(i=><div key={i} className="rounded-lg bg-slate-50 p-2"><p className="text-xs text-slate-600">{knockoutLabel(m,i)}</p><p className="mt-1 break-words font-black">{knockoutName(m,i)}</p>{knockoutCandidates(m,i).length>1&&<p className="text-xs text-amber-800">คะแนนเสมอ: {knockoutCandidates(m,i).join(' / ')} · ให้กรรมการยืนยัน</p>}</div>)}
+      <p className="text-center text-lg font-black text-blue-800">{m.score1==null?'—':m.score1+' : '+m.score2}</p>
+      {winner(m)&&<p className="rounded-lg bg-emerald-50 p-2 text-sm font-bold text-emerald-800">ผู้ชนะ: {winner(m)}</p>}
+      {canScore&&m.status!=='cancelled'&&(admin||m.status==='published')&&<div className="flex flex-wrap gap-2">
+       {canConfirm&&<button type="button" className={secondary} disabled={busy||loading||!!edit} onClick={()=>void confirmTakrawKnockoutTeams(m)}>ยืนยันทีมตามสาย</button>}
+       <button type="button" className={btn} disabled={busy||loading} onClick={()=>{open(m);window.requestAnimationFrame(()=>document.getElementById('takraw-knockout-match-form')?.scrollIntoView({behavior:'smooth',block:'center'}));}}>แก้ไข / บันทึกผล</button>
+      </div>}
+     </article>;
+    })}
+   </div>)}
+  </div>
+  {!knockoutRounds.length&&<p className="mt-3 text-sm text-slate-500">ยังไม่มีคู่รอบน็อกเอาต์ที่มองเห็นได้</p>}
+ </section>}
+ 
+ {(tab==='schedule'||tab==='bracket')&&<section className={panel}><h2 className="mb-3 text-xl font-black">{tab==='schedule'?'โปรแกรมการแข่งขัน':'รอบน็อกเอาต์'}</h2><div className="overflow-x-auto"><table className="w-full min-w-[790px] text-left text-sm"><thead className="bg-blue-50"><tr>{['คู่','วัน / เวลา','รอบ / สนาม','คู่แข่งขัน','ผล / สถานะ',...(canScore?['จัดการ']:[])].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{eventMatches.filter(m=>tab==='schedule'||m.stage!=='group').map(m=><InlineMatchFragment key={m.id}><tr key={m.id} className="border-b border-blue-100 align-top"><td className="p-3 font-black">{m.match_no}</td><td className="p-3 whitespace-nowrap">{formatThaiFootballDate(m.scheduled_date)}<br/>{m.start_time?.slice(0,5)||'รอยืนยัน'}</td><td className="p-3">{stages[m.stage]} {m.group_code&&`· สาย ${m.group_code}`}<p className="text-xs text-slate-500">{m.venue_name||'รอยืนยันสนาม'}</p></td><td className="p-3 font-bold">{m.stage==='group'?resolve(m.team1_name):knockoutName(m,0)}<br/><span className="text-blue-600">VS</span><br/>{m.stage==='group'?resolve(m.team2_name):knockoutName(m,1)}{admin&&!m.takraw_reviewed&&<p className="max-w-xs text-xs text-amber-800">{m.takraw_review_note}</p>}</td><td className="p-3"><b className="text-lg text-[#0755ce]">{m.score1===null?'—':`${m.score1} : ${m.score2}`}</b><p>{statuses[m.status]}</p>{m.takraw_sets&&<p className="text-xs">{m.takraw_sets.map(r=>r.join(':')).join(' · ')}</p>}{m.takraw_forfeit&&<p className="text-xs text-amber-800">ทีม {m.takraw_forfeit} ไม่แข่งขัน</p>}</td>{canScore&&<td className="p-3"><button disabled={busy||m.status==='cancelled'||(!admin&&m.status!=='published')} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#0755ce] bg-[#0755ce] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:border-[#10388d] hover:bg-[#10388d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-blue-300 disabled:bg-blue-300 disabled:opacity-60" onClick={()=>open(m)}>แก้ไข / บันทึกผล</button></td>}</tr>{edit?.id===m.id&&(edit&&canScore)&&<tr className="bg-blue-50/40"><td colSpan={canScore?6:5} className="p-2 sm:p-3">{/* inline-match-editor-v1 */}<form id="takraw-knockout-match-form" key={edit.id} onSubmit={save} className="mt-5 space-y-3 rounded-xl border-2 border-blue-300 bg-blue-50 p-4"><h3 className="text-lg font-black">คู่ที่ {edit.match_no} · {stages[edit.stage]} · ชนะ 2 ใน 3 เซต</h3><div className="grid gap-3 sm:grid-cols-3"><label>วันที่<input name="date" type="date" required readOnly={!admin} defaultValue={edit.scheduled_date||''} className={ctl}/></label><label>เวลา<input name="time" type="time" required readOnly={!admin} defaultValue={edit.start_time?.slice(0,5)||''} className={ctl}/></label><label>สนาม<input name="venue" list="st-venues" required readOnly={!admin} defaultValue={edit.venue_name} className={ctl}/><datalist id="st-venues">{venues.map(v=><option key={v} value={v}/>)}</datalist></label></div>
+ <div className="grid gap-3 sm:grid-cols-2">{[edit.team1_name,edit.team2_name].map((v,i)=><label key={i}>ทีม {i+1}<select name={i?'b':'a'} className={ctl} defaultValue={knockoutDefault(edit,i)} required>{edit.stage!=='group'&&<option value="" disabled>— เลือกทีมตามสาย —</option>}{knockoutOptions(edit,i).map(n=><option key={n} value={n}>{n}</option>)}</select>{edit.stage!=='group'&&<span className="mt-1 block text-xs text-slate-600">ต้นทาง: {knockoutLabel(edit,i)}{knockoutCandidates(edit,i).length>1?' · คะแนนเสมอ กรุณายืนยันอันดับตามกติกา':''}</span>}</label>)}</div>
  <label className="block">สถานะ<select name="status" className={ctl} defaultValue={edit.status==='published'?'completed':edit.status}>{(edit.status==='draft'?['draft']:['published','completed']).map(s=><option key={s} value={s}>{statuses[s as Match['status']]}</option>)}</select></label>
  {admin&&<label className="flex gap-2"><input type="checkbox" name="reviewed" defaultChecked={edit.takraw_reviewed}/> ยืนยันตรวจสอบคู่แข่งขัน สนาม กติกาแต้มต่อเซต และข้อสังเกตกับผู้จัดแล้ว</label>}
  {edit.status!=='draft'&&<><label className="block">ผลการแข่งขัน<select className={ctl} value={forfeit} onChange={e=>setForfeit(e.target.value)}><option value="">แข่งขันตามปกติ</option><option value="1">ทีม 1 ไม่แข่งขัน</option><option value="2">ทีม 2 ไม่แข่งขัน</option></select></label>{!forfeit&&<div className="space-y-2">{sets.map((r,i)=><div className="grid grid-cols-[90px_1fr_1fr] items-center gap-2" key={i}><b>เซต {i+1}</b>{r.map((v,j)=><input key={j} aria-label={`เซต ${i+1} ทีม ${j+1}`} type="number" min="0" max="999" step="1" value={v} className={ctl} onChange={e=>setSets(old=>old.map((row,k)=>k===i?row.map((x,l)=>l===j?e.target.value:x):row))}/>)}</div>)}<div className="flex gap-2"><button type="button" className={secondary} disabled={sets.length>=3} onClick={()=>setSets(old=>[...old,['','']])}>+ เพิ่มเซต</button><button type="button" className={secondary} disabled={sets.length<=2} onClick={()=>setSets(old=>old.slice(0,-1))}>− ลบเซตท้าย</button></div><p className="text-xs text-slate-600">เอกสารไม่ระบุแต้มเป้าหมายต่อเซต: กรรมการตรวจคะแนนตามกติกาที่ผู้จัดยืนยันก่อนบันทึก · กรอกเฉพาะเซตที่แข่งจริง</p></div>}</>}
