@@ -255,6 +255,22 @@ function MatchCard({
   </article>;
 }
 
+// ROV_KNOCKOUT_SOURCE_LABELS_V1
+// Display only: use stored winner routing, never infer or write a participant.
+function winnerSourceLabel(match: MatchRow, slot: 1 | 2, matches: MatchRow[], teams: Map<string, TeamRow>): string {
+  const sources = matches.filter(source =>
+    source.event_id === match.event_id && source.match_status !== "cancelled" &&
+    source.winner_next_match_id === match.id && source.winner_next_slot === slot &&
+    source.stage === (match.stage === "semifinal" ? "knockout" : "semifinal")
+  );
+  if (sources.length !== 1) return "รอยืนยันคู่ต้นทาง";
+  const source = sources[0];
+  const a = source.team1_id ? teams.get(source.team1_id)?.school_name : undefined;
+  const b = source.team2_id ? teams.get(source.team2_id)?.school_name : undefined;
+  const label = "ผู้ชนะคู่ " + source.match_no;
+  return a && b ? label + " (" + a + " – " + b + ")" : label;
+}
+
 function KnockoutPairingEditor({
   match, teams, groups, team1Name, team2Name, admin, saving, onRequestEdit, onSave
 }: {
@@ -278,12 +294,14 @@ function KnockoutPairingEditor({
             <option value="">— เลือกทีม —</option>
             {teams.map(team => <option key={team.id} value={team.id} disabled={team.id === team2Id}>{teamLabel(team, groups)}</option>)}
           </select>
+            {match.stage === "semifinal" && !match.team1_id && <span className="mt-1 block break-words text-xs font-semibold leading-relaxed text-blue-800">{team1Name}</span>}
         </label>
         <label className="text-xs font-semibold text-slate-600">ทีมช่องที่ 2
           <select className={input} value={team2Id} onChange={e => setTeam2Id(e.target.value)}>
             <option value="">— เลือกทีม —</option>
             {teams.map(team => <option key={team.id} value={team.id} disabled={team.id === team1Id}>{teamLabel(team, groups)}</option>)}
           </select>
+            {match.stage === "semifinal" && !match.team2_id && <span className="mt-1 block break-words text-xs font-semibold leading-relaxed text-blue-800">{team2Name}</span>}
         </label>
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -978,16 +996,17 @@ export default function EsportsPage() {
       {currentEvent && tab === "knockout" && <section className={`${panel} space-y-4`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div><h2 className="text-lg font-black">ผังการแข่งขันรอบ Knockout · {gender === "ชาย" ? "ทีมชาย" : "ทีมหญิง"}</h2><p className="mt-1 text-xs text-slate-500">แก้ไขทีมได้ตลอดเวลา แม้มีผลแล้ว โดยระบบจะเก็บประวัติและรีเซ็ตเฉพาะผลที่ได้รับผลกระทบ</p></div>
-          {admin && gender === "ชาย" && <button className={primary} onClick={() => void generateKnockout()} disabled={!!busyId || loading}>{busyId === "generate-knockout" ? "กำลังสร้างสาย…" : currentKnockoutMatches.length ? "ตรวจสอบ / โหลดสาย Knockout" : "สร้างสาย Knockout 8 ทีม"}</button>}
+          {admin && gender === "ชาย" && currentKnockoutMatches.length === 0 && <button className={primary} onClick={() => void generateKnockout()} disabled={!!busyId || loading}>{busyId === "generate-knockout" ? "กำลังสร้างสาย…" : currentKnockoutMatches.length ? "ตรวจสอบ / โหลดสาย Knockout" : "สร้างสาย Knockout 8 ทีม"}</button>}
         </div>
-        {gender === "หญิง" ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">ยังไม่เปิดสร้างสาย Knockout สำหรับทีมหญิง เนื่องจากต้องยืนยันจำนวนทีมที่ผ่านเข้ารอบจาก 2 กลุ่มก่อน เพื่อไม่ให้ระบบสร้างผังผิดจากระเบียบการแข่งขัน</div> : <>
+        {/* ROV_FEMALE_KO_DISPLAY_V1 */}
+        {gender === "หญิง" && currentKnockoutMatches.length === 0 ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">ยังไม่มีข้อมูลสาย Knockout ทีมหญิงที่บัญชีนี้เข้าถึงได้ กรุณารีเฟรชข้อมูล หรือติดต่อผู้ดูแลหากยังไม่พบรายการ</div> : <>
           {currentKnockoutMatches.length === 0 && <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">{admin ? "ยังไม่มีผัง Knockout กดปุ่มสร้างสายเพื่อเตรียมคู่แข่งขัน 8 ทีม" : "ยังไม่มีการเผยแพร่ผัง Knockout"}</div>}
           {currentKnockoutMatches.length > 0 && <>
-            <div className="rounded-xl border border-rose-100 bg-rose-50 p-3 text-sm text-red-900">ระบบเตรียมคู่รอบ 8 ทีม 4 คู่ รอบรองชนะเลิศ 2 คู่ รอบชิงชนะเลิศ และชิงอันดับ 3 ให้แล้ว การจับคู่เริ่มต้นยังเว้นว่างเพื่อให้ผู้ดูแลใส่ทีมตามผังที่คณะกรรมการยืนยัน</div>
+            <div className="rounded-xl border border-rose-100 bg-rose-50 p-3 text-sm text-red-900">แสดงสายการแข่งขันตามข้อมูลที่จัดไว้ ผู้ชนะจะถูกส่งต่อไปยังรอบถัดไปตามผังที่กำหนด โปรดตรวจสอบคู่แข่งขันก่อนบันทึกผล</div>
             <div className="grid gap-4 xl:grid-cols-2">
               <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/40 p-3 sm:p-4"><h3 className="inline-flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-100 px-4 py-2.5 text-base font-black text-amber-950 shadow-sm"><span className="h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden="true" />รอบ 8 ทีมสุดท้าย</h3>{currentKnockoutMatches.filter(match => match.stage === "knockout").map(match => <KnockoutPairingEditor key={match.id} match={match} teams={currentTeams} groups={groupById} team1Name={teamById.get(match.team1_id || "")?.school_name || "รอทีมเข้ารอบ"} team2Name={teamById.get(match.team2_id || "")?.school_name || "รอทีมเข้ารอบ"} admin={admin} saving={busyId === match.id} onRequestEdit={requestBracketEdit} onSave={saveMatch}/>)}</div>
-              <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/40 p-3 sm:p-4"><h3 className="inline-flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-100 px-4 py-2.5 text-base font-black text-red-950 shadow-sm"><span className="h-2.5 w-2.5 rounded-full bg-red-500" aria-hidden="true" />รอบรองชนะเลิศ</h3>{currentKnockoutMatches.filter(match => match.stage === "semifinal").map(match => <KnockoutPairingEditor key={match.id} match={match} teams={currentTeams} groups={groupById} team1Name={teamById.get(match.team1_id || "")?.school_name || "รอผู้ชนะจากรอบ 8 ทีม"} team2Name={teamById.get(match.team2_id || "")?.school_name || "รอผู้ชนะจากรอบ 8 ทีม"} admin={admin} saving={busyId === match.id} onRequestEdit={requestBracketEdit} onSave={saveMatch}/>)}</div>
-              <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3 sm:p-4"><h3 className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-100 px-4 py-2.5 text-base font-black text-emerald-950 shadow-sm"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true" />รอบชิงชนะเลิศ</h3>{currentKnockoutMatches.filter(match => match.stage === "final").map(match => <KnockoutPairingEditor key={match.id} match={match} teams={currentTeams} groups={groupById} team1Name={teamById.get(match.team1_id || "")?.school_name || "รอผู้ชนะรอบรองฯ"} team2Name={teamById.get(match.team2_id || "")?.school_name || "รอผู้ชนะรอบรองฯ"} admin={admin} saving={busyId === match.id} onRequestEdit={requestBracketEdit} onSave={saveMatch}/>)}</div>
+              <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/40 p-3 sm:p-4"><h3 className="inline-flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-100 px-4 py-2.5 text-base font-black text-red-950 shadow-sm"><span className="h-2.5 w-2.5 rounded-full bg-red-500" aria-hidden="true" />รอบรองชนะเลิศ</h3>{currentKnockoutMatches.filter(match => match.stage === "semifinal").map(match => <KnockoutPairingEditor key={match.id} match={match} teams={currentTeams.filter(team => currentKnockoutMatches.some(source => source.stage === "knockout" && source.match_status !== "cancelled" && (source.team1_id === team.id || source.team2_id === team.id)))} groups={groupById} team1Name={teamById.get(match.team1_id || "")?.school_name || winnerSourceLabel(match, 1, currentKnockoutMatches, teamById)} team2Name={teamById.get(match.team2_id || "")?.school_name || winnerSourceLabel(match, 2, currentKnockoutMatches, teamById)} admin={admin} saving={busyId === match.id} onRequestEdit={requestBracketEdit} onSave={saveMatch}/>)}</div>
+              <div className="space-y-3 rounded-2xl border border-emerald-200 bg-emerald-50/40 p-3 sm:p-4"><h3 className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-100 px-4 py-2.5 text-base font-black text-emerald-950 shadow-sm"><span className="h-2.5 w-2.5 rounded-full bg-emerald-500" aria-hidden="true" />รอบชิงชนะเลิศ</h3>{currentKnockoutMatches.filter(match => match.stage === "final").map(match => <KnockoutPairingEditor key={match.id} match={match} teams={currentTeams.filter(team => currentKnockoutMatches.some(source => source.stage === "semifinal" && source.match_status !== "cancelled" && (source.team1_id === team.id || source.team2_id === team.id)))} groups={groupById} team1Name={teamById.get(match.team1_id || "")?.school_name || winnerSourceLabel(match, 1, currentKnockoutMatches, teamById)} team2Name={teamById.get(match.team2_id || "")?.school_name || winnerSourceLabel(match, 2, currentKnockoutMatches, teamById)} admin={admin} saving={busyId === match.id} onRequestEdit={requestBracketEdit} onSave={saveMatch}/>)}</div>
               <div className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/40 p-3 sm:p-4"><h3 className="inline-flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-100 px-4 py-2.5 text-base font-black text-red-950 shadow-sm"><span className="h-2.5 w-2.5 rounded-full bg-red-500" aria-hidden="true" />ชิงอันดับ 3</h3>{currentKnockoutMatches.filter(match => match.stage === "third_place").map(match => <KnockoutPairingEditor key={match.id} match={match} teams={currentTeams} groups={groupById} team1Name={teamById.get(match.team1_id || "")?.school_name || "รอผู้แพ้รอบรองฯ"} team2Name={teamById.get(match.team2_id || "")?.school_name || "รอผู้แพ้รอบรองฯ"} admin={admin} saving={busyId === match.id} onRequestEdit={requestBracketEdit} onSave={saveMatch}/>)}</div>
             </div>
           </>}
