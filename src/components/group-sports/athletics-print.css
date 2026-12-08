@@ -47,3 +47,36 @@
 .ath-field-result-table th:nth-child(9){width:6%}
 .ath-field-result-table th:nth-child(10){width:10%}
 @page athleticsHeatField{size:A4 landscape;margin:10mm}
+
+/* v33.59.4h – four checkpoint print set for athletics call room */
+.ath-checkpoint-print{display:block;color:#111}
+.ath-checkpoint-page{display:grid;grid-template-rows:1fr 1fr;gap:8mm;max-width:210mm;margin:0 auto 8mm}
+.ath-checkpoint-sheet{box-sizing:border-box;background:#fff;color:#111;border-top:1px solid #222;padding:2mm 0 0;min-height:132mm;break-inside:avoid;page-break-inside:avoid;font-family:Tahoma,'Noto Sans Thai',sans-serif}
+.ath-checkpoint-sheet-title{text-align:right;font-size:11pt;font-weight:700;margin-bottom:2mm}
+.ath-checkpoint-head-center{text-align:center;font-size:10pt;margin:0 0 1.2mm;line-height:1.35}
+.ath-checkpoint-meta{display:grid;grid-template-columns:auto 1fr auto auto auto auto;gap:1.5mm 5mm;align-items:end;font-size:9pt;margin:2mm 0 3mm}
+.ath-checkpoint-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9pt}
+.ath-checkpoint-table th,.ath-checkpoint-table td{border:1px solid #111;padding:1.5mm 1.2mm;text-align:center;vertical-align:middle}
+.ath-checkpoint-table th:nth-child(1),.ath-checkpoint-table td:nth-child(1){width:8%}
+.ath-checkpoint-table th:nth-child(2),.ath-checkpoint-table td:nth-child(2){width:10%}
+.ath-checkpoint-table th:nth-child(3),.ath-checkpoint-table td:nth-child(3){width:42%}
+.ath-checkpoint-table th:nth-child(4),.ath-checkpoint-table td:nth-child(4){width:14%}
+.ath-checkpoint-table th:nth-child(5),.ath-checkpoint-table td:nth-child(5){width:10%}
+.ath-checkpoint-table th:nth-child(6),.ath-checkpoint-table td:nth-child(6){width:8%}
+.ath-checkpoint-table th:nth-child(7),.ath-checkpoint-table td:nth-child(7){width:8%}
+.ath-checkpoint-table td{height:11mm}
+.ath-checkpoint-left{text-align:left!important}
+.ath-checkpoint-name-cell{line-height:1.25}
+.ath-checkpoint-main{font-size:9pt}
+.ath-checkpoint-sub{font-size:8pt;color:#444;margin-top:1mm}
+@media print{
+  @page{size:A4 portrait;margin:10mm}
+  .ath-checkpoint-page{max-width:none;margin:0;gap:6mm;break-after:page;page-break-after:always}
+  .ath-checkpoint-page:last-child{break-after:auto;page-break-after:auto}
+  .ath-checkpoint-sheet{min-height:0;padding-top:1.5mm}
+  .ath-checkpoint-head-center{font-size:9.5pt}
+  .ath-checkpoint-meta{font-size:8.5pt}
+  .ath-checkpoint-table{font-size:8.5pt}
+  .ath-checkpoint-table td{height:10mm}
+  .ath-checkpoint-sub{font-size:7.5pt}
+}
