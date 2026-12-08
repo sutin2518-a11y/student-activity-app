@@ -59,7 +59,7 @@ export default function AthleticsDashboard(){
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[signed,setSigned]=useState(false),[admin,setAdmin]=useState(false);
  const [quick,setQuick]=useState<Record<string,QuickDraft>>({});
  // v33.59.4h.2: direct call-room printing uses a separate read-only snapshot.
- const [directPrint,setDirectPrint]=useState<{session:Session;people:Person[];finalized:boolean;checkinOnly:boolean}|null>(null);
+ const [directPrint,setDirectPrint]=useState<{session:Session;people:Person[];finalized:boolean;checkinOnly:boolean;draft:boolean}|null>(null);
  const directPrintLock=useRef(false);
  useEffect(()=>{setDirectPrint(null);},[chosen,tab]);
  useEffect(()=>{const clear=()=>setDirectPrint(null);window.addEventListener('afterprint',clear);return()=>window.removeEventListener('afterprint',clear);},[]);
@@ -253,9 +253,11 @@ export default function AthleticsDashboard(){
  const printed=filtered.filter(p=>selected.includes(p.id)&&p.current);
  const roundSent=details?.state==='closed'||details?.state==='finished';
  const canDirectPrint=tab==='call'&&!!details&&(details.call||details.admin)&&!!session&&!wrong109;
- async function printFromCall(checkinOnly:boolean){
+ const canDraftPrint=canDirectPrint&&admin&&details?.admin===true;
+ async function printFromCall(checkinOnly:boolean,draft=false){
    if(!canDirectPrint||!session||!comp||busy||edit||timeEditing||directPrintLock.current)return;
-   if(!checkinOnly&&!roundSent){setError('กรุณาปิดรายงานตัว / ส่งสนามก่อนพิมพ์เอกสาร 4 จุด');return;}
+   if(draft&&!canDraftPrint){setError('เฉพาะแม่แอดมินเท่านั้นที่ดูตัวอย่างเอกสาร 4 จุดได้');return;}
+   if(!draft&&!checkinOnly&&!roundSent){setError('กรุณาปิดรายงานตัว / ส่งสนามก่อนพิมพ์เอกสาร 4 จุด');return;}
    directPrintLock.current=true;setBusy(true);setError('');setDirectPrint(null);
    try{
      // Do not call sync/prepare/checkin or use unsaved quick selections here.
@@ -269,17 +271,19 @@ export default function AthleticsDashboard(){
      const fresh=r.data as Detail|null;
      const meta=(schedule.data as Session[]|null)?.find(x=>x.id===session.id);
      if(!fresh||!(fresh.call||fresh.admin)||!meta)throw new Error('ไม่พบรายการหรือไม่มีสิทธิ์พิมพ์รายชื่อ');
+     // Fresh server-side role flag is required for the admin-only draft.
+     if(draft&&fresh.admin!==true)throw new Error('เฉพาะแม่แอดมินเท่านั้นที่ดูตัวอย่างเอกสาร 4 จุดได้');
      if(!fresh.ready||!Array.isArray(fresh.people))throw new Error('ยังไม่มีบัญชีรายงานตัว กรุณาโหลดล่าสุด / ซิงก์รายชื่อก่อนพิมพ์');
      const finalized=fresh.state==='closed'||fresh.state==='finished';
-     if(!checkinOnly&&!finalized)throw new Error('รอบนี้ยังไม่ปิดรายงานตัว / ส่งสนาม กรุณาโหลดล่าสุดก่อนพิมพ์');
+     if(!draft&&!checkinOnly&&!finalized)throw new Error('รอบนี้ยังไม่ปิดรายงานตัว / ส่งสนาม กรุณาโหลดล่าสุดก่อนพิมพ์');
      const rows=fresh.people.filter(p=>p.current);
      if(!rows.length)throw new Error('ไม่พบรายชื่อที่พร้อมพิมพ์');
      if(rows.length!==fresh.people.length)throw new Error('พบข้อมูลใบสมัครเปลี่ยนแปลง กรุณาตรวจสอบรายชื่อและโหลดล่าสุดก่อนพิมพ์');
-     if(!checkinOnly&&rows.some(p=>p.attendance==='pending'))throw new Error('ยังมีผู้รอรายงานตัว กรุณาตรวจสอบก่อนพิมพ์ชุดส่งสนาม');
+     if(!draft&&!checkinOnly&&rows.some(p=>p.attendance==='pending'))throw new Error('ยังมีผู้รอรายงานตัว กรุณาตรวจสอบก่อนพิมพ์ชุดส่งสนาม');
      const summary=counts.data as RegistrationCounts|null;
      if(!finalized&&Number(summary?.not_synced??0)>0)throw new Error('ยังมีใบสมัครที่ไม่ได้ซิงก์ กรุณากดซิงก์รายชื่อเพิ่มเติมก่อนพิมพ์');
      // Commit the print region to the DOM before opening the browser print dialog.
-     flushSync(()=>setDirectPrint({session:meta,people:rows,finalized,checkinOnly}));
+     flushSync(()=>setDirectPrint({session:meta,people:rows,finalized,checkinOnly,draft}));
      window.print();
    }catch(e){setDirectPrint(null);setError(errorText(e));}
    finally{directPrintLock.current=false;setBusy(false);}
@@ -338,9 +342,11 @@ export default function AthleticsDashboard(){
  {canDirectPrint&&<div className="my-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
    <div className="flex flex-wrap gap-2">
      <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2 font-bold text-white disabled:opacity-40" disabled={busy||!!edit||timeEditing||!details?.ready} onClick={()=>void printFromCall(true)}>พิมพ์ใบรับรายงานตัว</button>
+     {canDraftPrint&&<button type="button" className="rounded-lg bg-violet-700 px-4 py-2 font-bold text-white hover:bg-violet-800 disabled:opacity-40" disabled={busy||!!edit||timeEditing||!details?.ready} onClick={()=>void printFromCall(false,true)}>ดูตัวอย่างเอกสาร 4 จุด</button>}
      <button type="button" className={btn} disabled={busy||!!edit||timeEditing||!roundSent||!details?.ready} onClick={()=>void printFromCall(false)}>พิมพ์เอกสาร 4 จุด</button>
    </div>
    <p className="mt-2 text-xs text-emerald-950">ใบรับรายงานตัว: ตัวจริง + ตัวสำรอง · เอกสาร 4 จุด: เปิดใช้หลังปิดรายงานตัว / ส่งสนาม · พิมพ์ทุกโรงเรียนในรายการนี้ ไม่จำกัดตามคำค้น</p>
+   {canDraftPrint&&<p className="mt-1 text-xs font-bold text-violet-900">เฉพาะแม่แอดมิน: ดูตัวอย่าง 4 จุดก่อนส่งสนามได้ · ฉบับร่างไม่ใช่เอกสารส่งแข่งขัน · ใช้ข้อมูลที่บันทึกแล้วเท่านั้น</p>}
    {quickCount>0&&<p className="mt-1 text-xs font-bold text-amber-900">รายการที่ติ๊กไว้แต่ยังไม่ได้บันทึก จะไม่ถูกนำไปใช้เป็นรายชื่อส่งสนาม</p>}
    {!roundSent&&<p className="mt-1 text-xs text-blue-900">เมื่อปิดรายงานตัวแล้ว ปุ่มพิมพ์เอกสาร 4 จุดจะใช้งานได้</p>}
  </div>}
@@ -376,9 +382,9 @@ export default function AthleticsDashboard(){
  </section>}
  
  </div></div>
- {tab==='call'&&directPrint&&directPrint.session.id===chosen&&<div className="ath-print-area" aria-label="ตัวอย่างก่อนพิมพ์จากหน้ารายงานตัว">
+ {tab==='call'&&directPrint&&directPrint.session.id===chosen&&(!directPrint.draft||canDraftPrint)&&<div className="ath-print-area" aria-label="ตัวอย่างก่อนพิมพ์จากหน้ารายงานตัว">
    <div className="ath-direct-preview-controls"><button type="button" className={alt} onClick={()=>setDirectPrint(null)}>ปิดตัวอย่างก่อนพิมพ์</button></div>
-   <AthleticsCheckpointPrint session={directPrint.session} people={directPrint.people} finalized={directPrint.finalized} checkinOnly={directPrint.checkinOnly}/>
+   <AthleticsCheckpointPrint session={directPrint.session} people={directPrint.people} finalized={directPrint.finalized} checkinOnly={directPrint.checkinOnly} draft={directPrint.draft}/>
  </div>}
  {tab==='print'&&session&&printed.length>0&&<div className="ath-print-area" aria-label="ตัวอย่างก่อนพิมพ์">{printKind==='checkpoint4'?<AthleticsCheckpointPrint session={session} people={printed} finalized={details?.state==='closed'||details?.state==='finished'}/>:printKind==='slips'?Array.from({length:Math.ceil(printed.length/2)},(_,i)=><div className="ath-page" key={i}>{printed.slice(i*2,i*2+2).map(p=><article className="ath-slip" key={p.id}><h2>ใบรายงานตัวนักกรีฑา</h2><p className="ath-center">ภูลังกาเกมส์ 2569 · กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา</p><h3>รายการ {session.no} · {session.label}</h3><p>{session.round} · {date(session.day)} · รายงานตัว {tm(session.report)} · แข่งขัน {tm(session.start)}</p><p><b>โรงเรียน:</b> {p.school}</p><p><b>ผู้แข่งขัน:</b> {names(p)}{session.kind!=='relay'&&p.roster[0]?.position===2?' (ตัวสำรองลงแทน)':''}</p>{otherAthletes(p).map(a=><p key={a.id}><b>{athleteRole(a,session.kind==='relay')} (ไม่ลงแข่งในรอบนี้):</b> {a.name}</p>)}<RosterPhotos person={p}/><p><b>ผู้ควบคุมทีม:</b> {p.coach||'....................................'}</p><p><b>{planLabel}:</b> {p.heat??'.........'} / {p.lane??'.........'}</p><div className="ath-sign"><b>จุดที่ 1 รายงานตัว</b><p>□ ตรวจตัวบุคคล / เอกสารแล้ว</p><p>ลงชื่อ .................................... เวลา .............</p></div><div className="ath-sign"><b>จุดที่ 2 กรรมการสนาม</b><p>□ รับนักกีฬาเข้าสนามแล้ว</p><p>ลงชื่อ .................................... เวลา .............</p></div><div className="ath-code"><img src={qrSvgDataUri(p.id)} alt="QR รหัสใบรายงานตัว"/><div><b>รหัสใบรายงานตัว</b><p>{p.id}</p><p>ใช้รหัสค้นในระบบของกรรมการ · ไม่ใช่หลักฐานอนุมัติในตัวเอง</p></div></div></article>)}</div>):printKind==='heat'?<AthleticsHeatPrint session={session} people={printed}/>:<article className="ath-list"><h2>บัญชีรายชื่อกรรมการสนาม · {session.no}</h2><p>{session.label} · {session.round} · {date(session.day)} · {tm(session.start)}</p><table><thead><tr>{['โรงเรียน','นักกีฬา',planLabel,'รายงานตัว','เข้าสนาม','ผล/หมายเหตุ'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{printed.map(p=><tr key={p.id}><td>{p.school}</td><td>{names(p)}</td><td>{p.heat??'–'} / {p.lane??'–'}</td><td>{states[p.attendance]}</td><td>{p.received_at?'รับแล้ว':'□'}</td><td>{p.mark??p.result_status??''}</td></tr>)}</tbody></table></article>}</div>}
  </main>;
