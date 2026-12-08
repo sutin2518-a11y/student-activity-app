@@ -70,3 +70,7 @@
  .ath-cp-table tr{break-inside:avoid}
  .ath-cp-table thead{display:table-header-group}
 }
+
+/* v33.59.4h.2 – hide the direct-preview close control on printed paper. */
+.ath-direct-preview-controls{grid-column:1/-1;text-align:right}
+@media print{.ath-direct-preview-controls{display:none!important}}

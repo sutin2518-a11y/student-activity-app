@@ -32,7 +32,7 @@ function sheet(s:Session,rows:{slot:number|string;p?:Person}[],heat:number|null,
     <div className="ath-cp-footer"><span>กรรมการ ........................................</span><span>{checkin&&!finalized?'บัญชีตรวจรายงานตัว · ยังไม่ใช่รายชื่อส่งสนาม':'ตรวจสอบข้อมูลก่อนใช้งาน'}</span></div>
   </article>;
 }
-export default function AthleticsCheckpointPrint({session,people,finalized}:{session:Session;people:Person[];finalized:boolean}){
+export default function AthleticsCheckpointPrint({session,people,finalized,checkinOnly=false}:{session:Session;people:Person[];finalized:boolean;checkinOnly?:boolean}){
   const groups=new Map<number|null,Person[]>();
   for(const p of [...people].sort((a,b)=>(a.heat??999)-(b.heat??999)||(a.lane??999)-(b.lane??999)))groups.set(p.heat,[...(groups.get(p.heat)??[]),p]);
   const pages=[];
@@ -45,7 +45,7 @@ export default function AthleticsCheckpointPrint({session,people,finalized}:{ses
     for(const p of overflow)rows.push({slot:p.lane==null?'—':`${p.lane}*`,p});
     const chunks=[];for(let i=0;i<rows.length;i+=8)chunks.push(rows.slice(i,i+8));
     for(let i=0;i<chunks.length;i++){
-      const chunk=chunks[i];const points=finalized?[1,2,3,4]:[1];
+      const chunk=chunks[i];const points=finalized&&!checkinOnly?[1,2,3,4]:[1];
       // Relay needs more space for up to six names per school; use one checkpoint per sheet.
       const perPage=relay?1:2;
       for(let j=0;j<points.length;j+=perPage)pages.push(<div className="ath-cp-page" key={`${heat}-${i}-${j}`}>{points.slice(j,j+perPage).map(point=>sheet(session,chunk,heat,point,i,chunks.length,finalized))}</div>);
