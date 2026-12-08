@@ -23,7 +23,7 @@ function errorText(error:unknown) {
   if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") return error.message;
   return "ทำรายการไม่สำเร็จ โปรดลองอีกครั้ง";
 }
-function singleBronze(event:CertificateEvent){return event.event_type==="athletics" || ["GS3-BB-15M","GS3-BB-15F","GS3-BB-UF"].includes(event.event_code||"");}
+function singleBronze(event:CertificateEvent){return event.event_type==="athletics";}
 function awardLabel(rank:number,slot:number) {
   return rank===3 && slot===2 ? "รองชนะเลิศอันดับที่ 2 (ร่วม)" : certificateAward(rank,"award");
 }
