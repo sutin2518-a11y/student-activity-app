@@ -7,8 +7,10 @@ import { supabase } from "@/lib/supabase";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 import { emptyPlacements, certificateAward, type CertificateContext, type CertificateEvent, type CertificatePlacement, type CertificateEntry, type CertificateResult } from "@/lib/group-sports/certificates";
 
-type DirectEntry = {id:string; school_name:string; entry_name:string; athletes:string[]};
-type DirectContext = {event_id:string; allowed:boolean; reason:string; entries:DirectEntry[]; counts:number[]; three_team_exception?:boolean; boxing_direct?:boolean};
+type DirectMember = {id:string;name:string;position:number|null};
+type DirectEntry = {id:string; school_name:string; entry_name:string; athletes:string[];members?:DirectMember[]};
+const isAthletics=(e:CertificateEvent)=>e.event_code?.startsWith("GS3-AT-")===true;
+type DirectContext = {event_id:string; allowed:boolean; reason:string; entries:DirectEntry[]; counts:number[]; three_team_exception?:boolean; boxing_direct?:boolean; athletics_direct?:boolean;athlete_count?:number};
 type Label = CertificatePlacement & { school: string; entry_name: string };
 type Receipt = { consistent: boolean; ranks: number; medals: number; certificates: number };
 type Preview = { event_id: string; total: number; done: number; status: string; placements: CertificatePlacement[]; labels: Label[]; receipt: Receipt | null; can_record: boolean };
@@ -41,12 +43,13 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
   const [mode,setMode]=useState<"auto"|"direct">("auto");
   const [direct,setDirect]=useState<DirectContext|null>(null),[directLoading,setDirectLoading]=useState(false),[directError,setDirectError]=useState("");
   const [bronze,setBronze]=useState<number|null>(null),[picks,setPicks]=useState<CertificatePlacement[]>([]),[confirmed,setConfirmed]=useState(false);
+  const [memberPicks,setMemberPicks]=useState<Record<number,string[]>>({});
   const directRequest=useRef(0);
   const request=useRef(0),active=useRef(false),mutation=useRef(false);
   const load=useCallback(async()=>{
     const targetEventId=selectedEventId;
     const seq=++request.current;const current=()=>active.current&&request.current===seq;
-    setLoading(true);setError("");setPreview(null);setEvent(null);setPublishedLabels([]);directRequest.current++;setDirect(null);setDirectLoading(false);setDirectError("");setMode("auto");setBronze(null);setPicks([]);setConfirmed(false);
+    setLoading(true);setError("");setPreview(null);setEvent(null);setPublishedLabels([]);directRequest.current++;setDirect(null);setDirectLoading(false);setDirectError("");setMode("auto");setBronze(null);setPicks([]);setMemberPicks({});setConfirmed(false);
     try {
       if(!validEventId(targetEventId))throw new Error("ลิงก์ไม่มีรหัสรายการที่ถูกต้อง กรุณากลับไปเลือกกีฬาและรุ่นใหม่");
       const auth=await supabase.auth.getUser();if(auth.error||!auth.data.user)throw new Error("กรุณาเข้าสู่ระบบด้วยบัญชีกรรมการที่ได้รับมอบหมาย");
@@ -83,7 +86,7 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
         setMode("direct");setDirectLoading(true);
         const ds=++directRequest.current;
         try{
-          const result=await supabase.rpc("sports_direct_award_context_v1",{p_event:selected.id});
+          const result=await supabase.rpc(isAthletics(selected)?"sports_ath_direct_context_594i":"sports_direct_award_context_v1",{p_event:selected.id});
           if(result.error)throw result.error;
           const d=result.data as DirectContext;
           if(!d||d.event_id!==selected.id||!Array.isArray(d.entries)||!Array.isArray(d.counts)||d.counts.some(n=>![0,1,2].includes(n)))throw new Error("ข้อมูลรายการไม่ตรงกัน");
@@ -117,7 +120,7 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
   }
   const canDirect=!!(exact&&event?.can_record&&preview?.can_record&&preview.status!=="published");
   function chooseBronze(n:number|null){
-    setBronze(n);setConfirmed(false);
+    setBronze(n);setConfirmed(false);setMemberPicks({});
     setPicks(n===null?[]:emptyPlacements(n!==2).filter(p=>n!==0||p.rank!==3));
   }
   async function openDirect(){
@@ -125,7 +128,7 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
     setMode("direct");setDirect(null);chooseBronze(null);setDirectError("");setDirectLoading(true);
     const seq=++directRequest.current;
     try{
-      const r=await supabase.rpc("sports_direct_award_context_v1",{p_event:event.id});if(r.error)throw r.error;
+      const r=await supabase.rpc(isAthletics(event)?"sports_ath_direct_context_594i":"sports_direct_award_context_v1",{p_event:event.id});if(r.error)throw r.error;
       const d=r.data as DirectContext;
       if(!d||d.event_id!==event.id||!Array.isArray(d.entries)||!Array.isArray(d.counts)||d.counts.some(n=>![0,1,2].includes(n)))throw new Error("ข้อมูลรายการไม่ตรงกัน");
       if(!active.current||seq!==directRequest.current)return;
@@ -133,14 +136,21 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
     }catch(e){if(active.current&&seq===directRequest.current)setDirectError(errorText(e));}
     finally{if(active.current&&seq===directRequest.current)setDirectLoading(false);}
   }
-  const directReady=!!(canDirect&&direct?.allowed&&direct.event_id===event?.id&&bronze!==null&&direct.counts.includes(bronze)&&confirmed&&picks.length===bronze+2&&picks.every(p=>direct.entries.some(e=>e.id===p.entry_id))&&new Set(picks.map(p=>p.entry_id)).size===picks.length);
+  const selectedMembers=(p:CertificatePlacement,i:number)=>{
+    const en=direct?.entries.find(e=>e.id===p.entry_id);
+    return (en?.members??[]).filter(m=>(memberPicks[i]??[]).includes(m.id));
+  };
+  const athMembersReady=!direct?.athletics_direct||([1,4].includes(direct.athlete_count??0)&&picks.every((p,i)=>selectedMembers(p,i).length===direct.athlete_count));
+  const directReady=!!(athMembersReady&&canDirect&&direct?.allowed&&direct.event_id===event?.id&&bronze!==null&&direct.counts.includes(bronze)&&confirmed&&picks.length===bronze+2&&picks.every(p=>direct.entries.some(e=>e.id===p.entry_id))&&new Set(picks.map(p=>p.entry_id)).size===picks.length);
   async function publishDirect(){
     if(mutation.current||busy||loading||!event||!directReady||bronze===null)return;
     mutation.current=true;setBusy(true);setDirectError("");setNotice("");
     try{
-      const summary=picks.map(p=>{const en=direct?.entries.find(e=>e.id===p.entry_id);return `อันดับ ${p.rank}${p.slot===2?" ร่วม":""}: ${en?.school_name||""} ${en?.athletes.join(" / ")||en?.entry_name||""}`;}).join("\n");
+      const summary=picks.map((p,i)=>{const en=direct?.entries.find(e=>e.id===p.entry_id);return `อันดับ ${p.rank}${p.slot===2?" ร่วม":""}: ${en?.school_name||""} ${(direct?.athletics_direct?selectedMembers(p,i).map(m=>m.name).join(" / "):en?.athletes.join(" / "))||en?.entry_name||""}`;}).join("\n");
       if(!await sportsConfirm(`ยืนยันผลอย่างเป็นทางการของ ${event.sport_name}\n${summary}${direct?.three_team_exception?"\nรับรองว่ามีผู้แข่งขันจริง 3 ทีม และผู้จัดอนุญาตให้มีอันดับ 3 เพียงทีมเดียว":""}\nระบบจะประกาศผล เหรียญ และเกียรติบัตร โดยไม่สร้างคะแนนรายคู่${direct?.boxing_direct?"\nมวย: ประกาศแล้วจะล็อกการนำเข้าสาย/ผลชกย้อนหลัง และยังไม่มีเมนูแก้ไขผลมวยหลังประกาศ":""}`))return;
-      const r=await supabase.rpc("sports_direct_award_submit_v1",{p_event:event.id,p_awards:picks,p_bronze:bronze,p_confirm:true});if(r.error)throw r.error;
+      const r=direct?.athletics_direct
+        ?await supabase.rpc("sports_ath_direct_submit_594i",{p_event:event.id,p_awards:picks.map((p,i)=>({...p,members:selectedMembers(p,i).map(m=>({id:m.id,name:m.name}))})),p_confirm:true})
+        :await supabase.rpc("sports_direct_award_submit_v1",{p_event:event.id,p_awards:picks,p_bronze:bronze,p_confirm:true});if(r.error)throw r.error;
       const receipt=r.data as Receipt;if(!receipt?.consistent)throw new Error("ยังไม่ยืนยันความสอดคล้อง กรุณาโหลดข้อมูลล่าสุด");
       setNotice(`ประกาศอันดับโดยตรงสำเร็จ · ${receipt.medals} เหรียญ · ${receipt.certificates} เกียรติบัตร`);await load();
     }catch(e){setDirectError(errorText(e));setConfirmed(false);}finally{mutation.current=false;setBusy(false);}
@@ -193,9 +203,10 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
           {directError&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-900">{directError}</p>}
           {direct&&!direct.allowed&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{direct.reason||"ยังไม่พร้อมบันทึกอันดับโดยตรง"}</p>}
           {direct?.allowed&&<>
+            {direct.athletics_direct&&<p className="text-sm text-slate-700">เลือกอันดับและนักกีฬาตามผลจริงได้โดยตรง ไม่ต้องบันทึกรายงานตัวหรือปิดผลรอบชิงก่อน</p>}
             {(direct.counts.length>1)&&<label className="block text-sm font-bold">จำนวนอันดับ 3<select className="mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2" disabled={busy} value={bronze??""} onChange={e=>chooseBronze(e.target.value===""?null:Number(e.target.value))}><option value="">เลือกจำนวนอันดับ 3</option>{direct.counts.map(n=><option key={n} value={n}>{n===2?"อันดับ 3 ร่วม (2 เหรียญทองแดง)":n===1?"อันดับ 3 เพียง 1 คน/ทีม":"ไม่มีอันดับ 3"}</option>)}</select></label>}
-            {picks.map((p,i)=><div key={`${p.rank}-${p.slot}`} className={`rounded-xl border p-3 ${p.rank===1?"border-amber-200 bg-amber-50":p.rank===2?"border-slate-200 bg-slate-50":"border-orange-200 bg-orange-50"}`}><label className="block font-bold" htmlFor={`direct-${i}`}>{p.rank===1?"🥇":p.rank===2?"🥈":"🥉"} อันดับ {p.rank}{p.slot===2?" ร่วม":""} — {awardName(p)}</label><select id={`direct-${i}`} className="mt-3 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm" disabled={busy} value={p.entry_id} onChange={e=>{setConfirmed(false);setPicks(old=>old.map((x,j)=>j===i?{...x,entry_id:e.target.value}:x));}}><option value="">เลือกโรงเรียน / ผู้แข่งขัน</option>{direct.entries.map(en=><option key={en.id} value={en.id} disabled={picks.some((x,j)=>j!==i&&x.entry_id===en.id)}>{en.school_name} — {en.athletes.join(" / ")||en.entry_name}</option>)}</select></div>)}
-            <label className="flex items-start gap-2 py-2 text-sm text-slate-700"><input type="checkbox" className="mt-1" checked={confirmed} disabled={busy||bronze===null} onChange={e=>setConfirmed(e.target.checked)}/>{direct.three_team_exception?"รับรองผลทางการ: แข่งขันสิ้นสุดแล้ว มี 3 ทีมจริง และผู้จัดอนุมัติอันดับ 3 เพียงทีมเดียว":direct.boxing_direct?"รับรองผลทางการ: แข่งขันสิ้นสุดแล้ว ผู้ได้รับรางวัลได้ชกจริง ทองแดงตรงกับผู้แพ้รอบรองที่ได้ชกจริง และยอมรับการล็อกสาย/ผลชกย้อนหลัง":"รับรองว่าการแข่งขันสิ้นสุดแล้ว และรายชื่อ อันดับ กติการางวัลตรงกับผลทางการ"}</label>
+            {picks.map((p,i)=><div key={`${p.rank}-${p.slot}`} className={`rounded-xl border p-3 ${p.rank===1?"border-amber-200 bg-amber-50":p.rank===2?"border-slate-200 bg-slate-50":"border-orange-200 bg-orange-50"}`}><label className="block font-bold" htmlFor={`direct-${i}`}>{p.rank===1?"🥇":p.rank===2?"🥈":"🥉"} อันดับ {p.rank}{p.slot===2?" ร่วม":""} — {awardName(p)}</label><select id={`direct-${i}`} className="mt-3 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm" disabled={busy} value={p.entry_id} onChange={e=>{const id=e.target.value;setConfirmed(false);setPicks(old=>old.map((x,j)=>j===i?{...x,entry_id:id}:x));const members=direct.entries.find(en=>en.id===id)?.members??[];setMemberPicks(old=>({...old,[i]:members.length===direct.athlete_count?members.map(m=>m.id):[]}));}}><option value="">เลือกโรงเรียน / ผู้แข่งขัน</option>{direct.entries.map(en=><option key={en.id} value={en.id} disabled={picks.some((x,j)=>j!==i&&x.entry_id===en.id)}>{en.school_name} — {en.athletes.join(" / ")||en.entry_name}</option>)}</select>{direct.athletics_direct&&p.entry_id&&<div className="mt-3 space-y-1"><p className="text-sm font-bold">ผู้ได้รับรางวัล ({selectedMembers(p,i).length}/{direct.athlete_count} คน)</p>{(direct.entries.find(en=>en.id===p.entry_id)?.members??[]).map(m=><label key={m.id} className="flex items-center gap-2 rounded-lg bg-white p-2 text-sm"><input type={direct.athlete_count===1?"radio":"checkbox"} name={`award-member-${i}`} checked={(memberPicks[i]??[]).includes(m.id)} disabled={busy||((direct.athlete_count??0)>1&&(memberPicks[i]??[]).length>=(direct.athlete_count??0)&&!(memberPicks[i]??[]).includes(m.id))} onChange={e=>{const checked=e.target.checked;setConfirmed(false);setMemberPicks(old=>({...old,[i]:direct.athlete_count===1?[m.id]:checked?[...(old[i]??[]),m.id]:(old[i]??[]).filter(id=>id!==m.id)}));}}/>{m.name}{m.position!=null&&m.position>(direct.athlete_count??1)?" (สำรอง)":""}</label>)}</div>}</div>)}
+            <label className="flex items-start gap-2 py-2 text-sm text-slate-700"><input type="checkbox" className="mt-1" checked={confirmed} disabled={busy||bronze===null} onChange={e=>setConfirmed(e.target.checked)}/>{direct.three_team_exception?"รับรองผลทางการ: แข่งขันสิ้นสุดแล้ว มี 3 ทีมจริง และผู้จัดอนุมัติอันดับ 3 เพียงทีมเดียว":direct.athletics_direct?"รับรองว่าแข่งขันเสร็จแล้ว อันดับและนักกีฬาที่เลือกคือผู้ลงแข่งขันจริงตามผลทางการ":direct.boxing_direct?"รับรองผลทางการ: แข่งขันสิ้นสุดแล้ว ผู้ได้รับรางวัลได้ชกจริง ทองแดงตรงกับผู้แพ้รอบรองที่ได้ชกจริง และยอมรับการล็อกสาย/ผลชกย้อนหลัง":"รับรองว่าการแข่งขันสิ้นสุดแล้ว และรายชื่อ อันดับ กติการางวัลตรงกับผลทางการ"}</label>
             <div className="flex flex-wrap items-center gap-3"><button type="button" className={primary} disabled={!directReady||busy||loading} onClick={()=>void publishDirect()}>{busy?"กำลังบันทึก...":"ยืนยันบันทึกอันดับรางวัล"}</button></div>
           </>}
           {direct&&role==="admin"&&<Link prefetch={false} href="/group-sports?section=registration" className="inline-block text-xs font-bold text-blue-800 underline">จัดการใบสมัคร</Link>}
