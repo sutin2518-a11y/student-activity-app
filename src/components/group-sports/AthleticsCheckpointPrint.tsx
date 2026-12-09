@@ -12,27 +12,28 @@ function allAthletes(p:Person){
   return [...all.values()].sort((a,b)=>(a.position??99)-(b.position??99));
 }
 function athleteLabel(a:Athlete,relay:boolean){return a.position==null?'ไม่ระบุสถานะ':a.position>(relay?4:1)?'สำรอง':'ตัวจริง';}
-function names(p:Person,checkin:boolean,relay:boolean){
-  if(!checkin&&p.attendance!=='present')return null;
+function names(p:Person,checkin:boolean,relay:boolean,draft:boolean){
+  if(!checkin&&p.attendance!=='present'&&!(draft&&p.attendance==='pending'))return null;
   return (checkin?allAthletes(p):p.roster).map(a=><div className="ath-cp-name" key={a.id}>{a.name}{checkin&&<small> ({athleteLabel(a,relay)}{p.attendance==='present'&&p.roster.some(x=>x.id===a.id)?' · ลงแข่ง':''})</small>}</div>);
 }
-function sheet(s:Session,rows:{slot:number|string;p?:Person}[],heat:number|null,point:number,page:number,pages:number,finalized:boolean){
+function sheet(s:Session,rows:{slot:number|string;p?:Person}[],heat:number|null,point:number,page:number,pages:number,finalized:boolean,draft:boolean){
   const checkin=point===1,relay=s.kind==='relay',field=s.kind==='field';
   const titles=field?['จุดรับรายงานตัว','จุดประกาศ','จุดสนามแข่งขัน','จุดบันทึกผล']:['จุดรับรายงานตัว','จุดประกาศ','จุดปล่อยตัว','จุดเส้นชัย'];
   return <article className="ath-cp-sheet" key={point}>
-    <div className="ath-cp-point">{point}. {titles[point-1]}</div>
+    <div className="ath-cp-point">{draft&&<span className="ath-cp-draft-label">ฉบับร่าง · ห้ามใช้ส่งสนาม</span>}{point}. {titles[point-1]}</div>
     <h2>การแข่งขันกรีฑา กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30</h2>
     <p className="ath-cp-center">“ภูลังกาเกมส์” ประจำปี 2569 · {date(s.day)} · สนามกีฬาโรงเรียนเชียงคำวิทยาคม</p>
-    <div className="ath-cp-meta"><b>รายการที่ {s.no} · {s.label}</b><span>รอบ {s.round} · {field?'กลุ่ม':'ฮีต'} {heat??'ยังไม่จัด'}{pages>1?` · ส่วน ${page+1}/${pages}`:''}</span><span>รายงานตัว {time(s.report)} น. · แข่งขัน {time(s.start)} น.</span><span>{checkin?'ตรวจรายชื่อทั้งตัวจริงและสำรอง':'เฉพาะผู้รายงานตัวและได้รับเลือกลงแข่งขัน'}</span></div>
+    <div className="ath-cp-meta"><b>รายการที่ {s.no} · {s.label}</b><span>รอบ {s.round} · {field?'กลุ่ม':'ฮีต'} {heat??'ยังไม่จัด'}{pages>1?` · ส่วน ${page+1}/${pages}`:''}</span><span>รายงานตัว {time(s.report)} น. · แข่งขัน {time(s.start)} น.</span><span>{checkin?'ตรวจรายชื่อทั้งตัวจริงและสำรอง':draft?'ผู้แข่งขันตามแผน · ยังไม่ยืนยันส่งสนาม':'เฉพาะผู้รายงานตัวและได้รับเลือกลงแข่งขัน'}</span></div>
     <table className="ath-cp-table"><colgroup>{[8,9,39,20,8,7,9].map((w,i)=><col key={i} style={{width:`${w}%`}}/>)}</colgroup><thead><tr>{[field?'ลำดับ':'ช่องวิ่ง','หมายเลข','ชื่อ–สกุล','สังกัด','สถิติ','อันดับ','หมายเหตุ'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{rows.map(({slot,p},i)=>{
       const sent=p?.attendance==='present';
-      const note=p?(checkin?(p.attendance==='present'?'มา':p.attendance==='absent'?'ไม่มา':'รอตรวจ'):(sent?(p.result_status&&p.result_status!=='OK'?p.result_status:''):(p.attendance==='absent'?'ไม่มา':'ไม่ส่ง'))):'';
-      return <tr key={i}><td>{slot}</td><td></td><td className="ath-cp-left">{p?names(p,checkin,relay):null}</td><td className="ath-cp-left">{p&&(checkin||sent)?p.school:''}</td><td>{!checkin&&sent&&p?.result_status==='OK'?p.mark??'':''}</td><td></td><td>{note}</td></tr>;
+      const planned=draft&&p?.attendance==='pending';
+      const note=p?(checkin?(p.attendance==='present'?'มา':p.attendance==='absent'?'ไม่มา':'รอตรวจ'):(sent?(p.result_status&&p.result_status!=='OK'?p.result_status:''):(p.attendance==='absent'?'ไม่มา':planned?'รอยืนยัน':'ไม่ส่ง'))):'';
+      return <tr key={i}><td>{slot}</td><td></td><td className="ath-cp-left">{p?names(p,checkin,relay,draft):null}</td><td className="ath-cp-left">{p&&(checkin||sent||planned)?p.school:''}</td><td>{!draft&&!checkin&&sent&&p?.result_status==='OK'?p.mark??'':''}</td><td></td><td>{note}</td></tr>;
     })}</tbody></table>
-    <div className="ath-cp-footer"><span>กรรมการ ........................................</span><span>{checkin&&!finalized?'บัญชีตรวจรายงานตัว · ยังไม่ใช่รายชื่อส่งสนาม':'ตรวจสอบข้อมูลก่อนใช้งาน'}</span></div>
+    <div className="ath-cp-footer"><span>กรรมการ ........................................</span><span>{draft?'ตัวอย่างเท่านั้น · ไม่ใช่เอกสารส่งสนาม':checkin&&!finalized?'บัญชีตรวจรายงานตัว · ยังไม่ใช่รายชื่อส่งสนาม':'ตรวจสอบข้อมูลก่อนใช้งาน'}</span></div>
   </article>;
 }
-export default function AthleticsCheckpointPrint({session,people,finalized,checkinOnly=false}:{session:Session;people:Person[];finalized:boolean;checkinOnly?:boolean}){
+export default function AthleticsCheckpointPrint({session,people,finalized,checkinOnly=false,draft=false}:{session:Session;people:Person[];finalized:boolean;checkinOnly?:boolean;draft?:boolean}){
   const groups=new Map<number|null,Person[]>();
   for(const p of [...people].sort((a,b)=>(a.heat??999)-(b.heat??999)||(a.lane??999)-(b.lane??999)))groups.set(p.heat,[...(groups.get(p.heat)??[]),p]);
   const pages=[];
@@ -45,10 +46,10 @@ export default function AthleticsCheckpointPrint({session,people,finalized,check
     for(const p of overflow)rows.push({slot:p.lane==null?'—':`${p.lane}*`,p});
     const chunks=[];for(let i=0;i<rows.length;i+=8)chunks.push(rows.slice(i,i+8));
     for(let i=0;i<chunks.length;i++){
-      const chunk=chunks[i];const points=finalized&&!checkinOnly?[1,2,3,4]:[1];
+      const chunk=chunks[i];const points=(finalized||draft)&&!checkinOnly?[1,2,3,4]:[1];
       // Relay needs more space for up to six names per school; use one checkpoint per sheet.
       const perPage=relay?1:2;
-      for(let j=0;j<points.length;j+=perPage)pages.push(<div className="ath-cp-page" key={`${heat}-${i}-${j}`}>{points.slice(j,j+perPage).map(point=>sheet(session,chunk,heat,point,i,chunks.length,finalized))}</div>);
+      for(let j=0;j<points.length;j+=perPage)pages.push(<div className="ath-cp-page" key={`${heat}-${i}-${j}`}>{points.slice(j,j+perPage).map(point=>sheet(session,chunk,heat,point,i,chunks.length,finalized,draft))}</div>);
     }
   }
   return <div className="ath-cp-print">{pages}</div>;

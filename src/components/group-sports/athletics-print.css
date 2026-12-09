@@ -74,3 +74,6 @@
 /* v33.59.4h.2 – hide the direct-preview close control on printed paper. */
 .ath-direct-preview-controls{grid-column:1/-1;text-align:right}
 @media print{.ath-direct-preview-controls{display:none!important}}
+
+/* v33.59.4h.3 – visible on paper even with background printing disabled. */
+.ath-cp-draft-label{float:left;font-size:9pt;font-weight:700;border:1px solid #111;padding:0 1.5mm;color:#111}
