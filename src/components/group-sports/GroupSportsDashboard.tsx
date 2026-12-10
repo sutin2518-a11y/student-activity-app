@@ -2015,6 +2015,7 @@ export default function GroupSportsDashboard() {
     if (key === "news") { setSchoolInfoSection("announcements"); setTab("school_info"); }
     else if (key === "program") { setScheduleView("schedule"); setTab("schedule"); }
     else if (key === "general") { setSchoolInfoSection("submission"); setTab("school_info"); }
+    else if (key === "navigation") { setSchoolInfoSection("navigation"); setTab("school_info"); }
     else if (key === "sports") { setScheduleView("schedule"); setTab("schedule"); }
     else if (key === "register") { setRegistrationScope(null); setListSport("");setEventFilter("");clearAthSearchResults();setTab("entries"); }
     else if (key === "about") { setTab("about"); }
@@ -2391,9 +2392,20 @@ export default function GroupSportsDashboard() {
         </div>
         {tab === "overview" ? <div>
           <h1 className="sr-only">กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30 ประจำปี 2569</h1>
-          <button type="button" style={{ display: "block", width: "100%", padding: 0, border: 0, cursor: "pointer" }} aria-label="ดูโปรแกรมวันนี้" onClick={() => goToSportsSection("program")}>
-            <img src="/images/group-sports/group-sports-30-banner-v2.webp" width={2172} height={229} style={{ display: "block", width: "100%", height: "auto" }} alt="กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30 ประจำปี 2569" />
-          </button>
+          <div className="sports-games-home-hero">
+            <img src="/images/group-sports/group-sports-30-banner-v2.webp" width={2172} height={302} alt="กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30 ประจำปี 2569" />
+            <button
+              type="button"
+              className="sports-games-parade-cta"
+              aria-label="ตำแหน่งนำทางสู่จุดตั้งขบวน เปิดเมนูแผนที่และการนำทาง"
+              onClick={() => goToSportsSection("navigation")}
+            >
+              <span>ตำแหน่งนำทางสู่จุดตั้งขบวน</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 12h15M13 5l7 7-7 7" />
+              </svg>
+            </button>
+          </div>
         </div> : <div className="sports-games-inner-banner">
           <div><small>PHAYAO GAMES 2026</small><h1>กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา</h1><p>ระบบบริหารจัดการแข่งขัน ครั้งที่ 30 • ประจำปี 2569</p></div>
           <div className="sports-games-inner-actions">{headerAction()}<ParadeRouteShortcut competitionId={competition?.id ?? null} canManage={canManageAccounts}/></div>
