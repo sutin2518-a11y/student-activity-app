@@ -77,7 +77,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
     const requestsTyped = [
       canInspect ? supabase.rpc("sports_cert_event_entries",{p_event:event.id}) : Promise.resolve({data:[],error:null}),
       canInspect ? supabase.rpc("sports_cert_result_details",{p_event:event.id}) : Promise.resolve({data:null,error:null}),
-      mode==="print" ? supabase.rpc("sports_cert_official_my_documents",{p_event:event.id}) : Promise.resolve({data:[],error:null}),
+      mode==="print" ? supabase.rpc("sports_cert_auto_my_documents_594l",{p_event:event.id}) : Promise.resolve({data:[],error:null}),
     ] as const;
     const [a,b,c,d,f]=await Promise.all([...requestsTyped,
       canRecord && event.result_status!=="published" ? supabase.rpc("sports_award_suggestions",{p_event:event.id}) : Promise.resolve({data:null,error:null}),
@@ -163,7 +163,7 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
       if(!active||running||printRequest.current||document.visibilityState!=="visible")return;
       running=true;
       try {
-        const response=await supabase.rpc("sports_cert_official_my_documents",{p_event:eventId});
+        const response=await supabase.rpc("sports_cert_auto_my_documents_594l",{p_event:eventId});
         if(!active||printRequest.current)return;
         if(response.error)throw response.error;
         const fresh=(response.data||[]) as CertificateDocument[];

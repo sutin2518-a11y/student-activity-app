@@ -50,7 +50,7 @@ export default function CentralCertificatePrint() {
     let alive=true;
     setReadyEvent("");setDocs([]);setSelected([]);setPrintPayload(null);setSchool("");setError("");
     void (async()=>{
-      const r=await supabase.rpc("sports_cert_official_central_documents",{p_event:eventId});
+      const r=await supabase.rpc("sports_cert_auto_central_documents_594l",{p_event:eventId});
       if(r.error)throw r.error;
       if(alive){setDocs(r.data||[]);setReadyEvent(eventId);}
     })().catch(e=>{if(alive)setError(errorText(e));});

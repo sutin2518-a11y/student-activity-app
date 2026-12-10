@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+const read=(p)=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const sql=read('sql/33-certificate-auto-rollback-test.sql');
+const apply=read('sql/34-certificate-auto-apply.sql');
+const ui=read('src/components/group-sports/OfficialCertificateNumbering.tsx');
+test('rollback and apply differ only in transaction ending',()=>assert.equal(sql.replace(/\nROLLBACK;\s*$/,'\nCOMMIT;\n'),apply));
+test('opt-in, approved ranges only and immutable existing numbers',()=>{assert.match(sql,/enabled boolean NOT NULL DEFAULT false/);assert.match(sql,/first_no=8261/);assert.match(sql,/r.first_no>=8261/);assert.match(sql,/capacity<pending/);assert.doesNotMatch(sql,/(?:UPDATE|DELETE FROM) public\.sports_cert_official_numbers/i);});
+test('shared lock, eligibility and skip locked',()=>{assert.match(sql,/pg_try_advisory_xact_lock\(259107,2569\)/);assert.match(sql,/FOR UPDATE OF i SKIP LOCKED/);assert.match(sql,/r.status='published'.*p.rank=i.award_rank/);assert.match(sql,/i.is_active AND i.revoked_at IS NULL/);assert.match(sql,/s.participation_released/);});
+test('existing access checks before retry; private allocator not exposed',()=>{assert.match(sql,/docs:=public.sports_cert_official_my_documents\(p_event\);[\s\S]*?allocate\(c,p_event\)/);assert.match(sql,/docs:=public.sports_cert_official_central_documents\(p_event\);[\s\S]*?allocate\(c,p_event\)/);assert.match(sql,/REVOKE ALL ON FUNCTION sports_cert_auto_594l_private.allocate\(uuid,uuid\) FROM PUBLIC,anon,authenticated/);});
+test('trigger defers errors and preserves old publisher',()=>{assert.match(sql,/AFTER INSERT ON public.sports_certificates_issued REFERENCING NEW TABLE/);assert.match(sql,/EXCEPTION WHEN OTHERS THEN RAISE WARNING/);assert.doesNotMatch(sql,/CREATE OR REPLACE FUNCTION public.sports_cert_issue_internal/i);});
+test('UI uses saved template and manual confirmation; print clients use retry RPC',()=>{assert.match(ui,/previewVersion!==data.template_id\|\|dirty/);assert.match(ui,/sportsConfirm\(enable\?/);assert.match(ui,/officialPreset\(\)/);assert.match(read('src/components/group-sports/CertificatesDashboard.tsx'),/sports_cert_auto_my_documents_594l/);assert.match(read('src/components/group-sports/CentralCertificatePrint.tsx'),/sports_cert_auto_central_documents_594l/);});
