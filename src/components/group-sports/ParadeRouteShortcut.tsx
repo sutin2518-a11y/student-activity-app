@@ -1,26 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, useId } from "react";
 import { supabase } from "@/lib/supabase";
 
 /**
- * Exactly two official parade approaches. The second route stays visible but
- * cannot open Maps until an authorised administrator supplies its URL.
- * Their names/directions are fixed for this sports event; URLs are editable.
+ * Combine the two official parade approaches and all published built-in
+ * navigation destinations. Both sources retain their own existing editor.
  */
 const OFFICIAL_ROUTES = [
   { number: 1 as const, name: "เส้นทางที่ 1", description: "อำเภอจุน → จุดท้ายขบวนพาเหรด" },
   { number: 2 as const, name: "เส้นทางที่ 2", description: "อำเภอปง → จุดหัวขบวนพาเหรด" },
 ];
 
-// Reproduces the provided Jun → two waypoints → end directions as a standard
-// Google Maps Directions URL; these are committee-supplied coordinates.
-const INITIAL_JUN_ROUTE = "https://www.google.com/maps/dir/?api=1&origin=19.3558861%2C100.1479182&destination=19.530361%2C100.295979&waypoints=19.5194041%2C100.3013921%7C19.524234%2C100.3003952&travelmode=driving";
-
+type NavigationRow = { id: string; title: string; details: string | null; maps_url: string | null };
 type RouteNumber = 1 | 2;
 type RouteRow = { route_no: RouteNumber; maps_url: string | null };
 type RouteLinks = Record<RouteNumber, string>;
-const DEFAULT_LINKS: RouteLinks = { 1: INITIAL_JUN_ROUTE, 2: "" };
+const DEFAULT_LINKS: RouteLinks = { 1: "", 2: "" };
 
 // Only official Google Maps link hosts. Refuse javascript: and look-alike domains.
 function validMapsLink(value: string): string | null {
@@ -37,11 +33,21 @@ function validMapsLink(value: string): string | null {
   } catch { return null; }
 }
 
-export default function ParadeRouteShortcut({ competitionId, canManage }: {
+export default function ParadeRouteShortcut({ competitionId, canManage, variant = "header" }: {
   competitionId: string | null;
   canManage: boolean;
+  variant?: "header" | "home";
 }) {
   const [open, setOpen] = useState(false);
+  const home = variant === "home";
+  const choicesId = useId();
+  const urlId = useId();
+  const [loading, setLoading] = useState(true);
+  const [loadedCompetition, setLoadedCompetition] = useState<string | null>(null);
+  const [destinations, setDestinations] = useState<NavigationRow[]>([]);
+  const [destinationCompetition, setDestinationCompetition] = useState<string | null>(null);
+  const [destinationLoading, setDestinationLoading] = useState(false);
+  const [destinationError, setDestinationError] = useState("");
   const [links, setLinks] = useState<RouteLinks>(DEFAULT_LINKS);
   const [editNumber, setEditNumber] = useState<RouteNumber | null>(null);
   const [draft, setDraft] = useState("");
@@ -51,24 +57,55 @@ export default function ParadeRouteShortcut({ competitionId, canManage }: {
   const container = useRef<HTMLDivElement | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
 
-  const reload = useCallback(async () => {
-    if (!competitionId) return;
-    const result = await supabase.from("sports_parade_routes")
-      .select("route_no,maps_url")
-      .eq("competition_id", competitionId);
-    if (result.error) {
-      if (canManage) setError("ไม่สามารถโหลด/แก้ไขลิงก์ได้ กรุณารัน SQL Migration 0023 ก่อน");
-      return;
-    }
-    const next = { ...DEFAULT_LINKS };
-    for (const row of (result.data ?? []) as RouteRow[]) {
-      if (row.route_no === 1 || row.route_no === 2) next[row.route_no] = validMapsLink(row.maps_url ?? "") ?? "";
-    }
-    setLinks(next);
-    setError("");
-  }, [competitionId,canManage]);
+  // Only use current database links; never send visitors to a fallback destination.
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLoading(true); setLinks(DEFAULT_LINKS); setLoadedCompetition(null); setError("");
+    if (!competitionId) { setLoading(false); setError("ยังไม่พบข้อมูลการแข่งขัน กรุณาเปิดเมนูใหม่อีกครั้ง"); return; }
+    void (async () => {
+      try {
+        const result = await supabase.from("sports_parade_routes")
+          .select("route_no,maps_url").eq("competition_id", competitionId);
+        if (!active) return;
+        if (result.error) throw result.error;
+        const next = { ...DEFAULT_LINKS };
+        for (const row of (result.data ?? []) as RouteRow[]) {
+          if (row.route_no === 1 || row.route_no === 2) next[row.route_no] = validMapsLink(row.maps_url ?? "") ?? "";
+        }
+        setLinks(next); setLoadedCompetition(competitionId);
+      } catch {
+        if (active) setError("โหลดลิงก์นำทางไม่สำเร็จ กรุณาปิดแล้วเปิดเมนูใหม่");
+      } finally { if (active) setLoading(false); }
+    })();
+    return () => { active = false; };
+  }, [open, competitionId]);
 
-  useEffect(() => { void reload(); }, [reload]);
+  // Read the same published navigation records as SchoolInformationHub.
+  // Independent fetch: if either source fails, the other remains usable.
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setDestinations([]); setDestinationCompetition(null); setDestinationError("");
+    if (!competitionId) { setDestinationLoading(false); return; }
+    setDestinationLoading(true);
+    void (async () => {
+      try {
+        const result = await supabase.from("sports_school_information")
+          .select("id,title,details,maps_url")
+          .eq("competition_id", competitionId).eq("section", "navigation")
+          .is("menu_id", null).eq("is_published", true)
+          .order("created_at", { ascending: true }).order("id", { ascending: true });
+        if (!active) return;
+        if (result.error) throw result.error;
+        setDestinations((result.data ?? []) as NavigationRow[]);
+        setDestinationCompetition(competitionId);
+      } catch {
+        if (active) setDestinationError("โหลดจุดหมายเพิ่มเติมไม่สำเร็จ กรุณาปิดแล้วเปิดเมนูใหม่");
+      } finally { if (active) setDestinationLoading(false); }
+    })();
+    return () => { active = false; };
+  }, [open, competitionId]);
 
   useEffect(() => {
     if (!open) return;
@@ -93,7 +130,7 @@ export default function ParadeRouteShortcut({ competitionId, canManage }: {
 
   const saveLink = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!competitionId || !canManage || !editNumber || busy) return;
+    if (!competitionId || loadedCompetition !== competitionId || !canManage || !editNumber || busy || loading) return;
     const input = draft.trim();
     const validated = input ? validMapsLink(input) : null;
     if (input && !validated) { setError("กรุณาใช้ลิงก์ HTTPS ของ Google Maps เท่านั้น"); return; }
@@ -112,26 +149,27 @@ export default function ParadeRouteShortcut({ competitionId, canManage }: {
   };
 
   return (
-    <div ref={container} className="relative z-[60] w-full max-w-[340px] text-left sm:w-auto">
+    <div ref={container} className={home ? "sports-games-parade-menu-home relative z-[60] w-full text-left" : "relative z-[60] w-full max-w-[340px] text-left sm:w-auto"}>
       <button
         ref={trigger}
         type="button"
         aria-haspopup="true"
         aria-expanded={open}
-        aria-controls="official-parade-route-choices"
-        onClick={() => { setOpen(value => !value); setEditNumber(null);setError("");setMessage(""); }}
-        className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/80 bg-white px-4 py-3 text-sm font-extrabold text-[#991b1b] shadow-[0_5px_18px_rgba(60,0,12,0.23)] transition-colors hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:w-auto"
+        aria-controls={choicesId}
+        onClick={() => { if (!open) { setLoading(true); setLinks(DEFAULT_LINKS); setLoadedCompetition(null); setDestinationLoading(true); setDestinations([]); setDestinationCompetition(null); setDestinationError(""); } setOpen(value => !value); setEditNumber(null);setError("");setMessage(""); }}
+        className={home ? "sports-games-parade-cta" : "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/80 bg-white px-4 py-3 text-sm font-extrabold text-[#991b1b] shadow-[0_5px_18px_rgba(60,0,12,0.23)] transition-colors hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:w-auto"}
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true" className="h-5 w-5 shrink-0"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15m6-12v15"/><path d="M17 10h.01"/></svg>
-        แผนที่และการนำทาง
+        {home ? "ตำแหน่งนำทางสู่จุดตั้งขบวน" : "แผนที่และการนำทาง"}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className={`h-4 w-4 transition-transform duration-200 ${open?"rotate-180":""}`}><path d="m6 9 6 6 6-6"/></svg>
       </button>
       {open && (
-        <div id="official-parade-route-choices" role="group" aria-label="เลือกเส้นทางขบวนพาเหรด" className="absolute right-0 top-full z-[70] mt-3 w-[min(354px,calc(100vw-2rem))] rounded-2xl border border-rose-100 bg-white p-3 text-slate-800 shadow-[0_18px_45px_rgba(55,0,18,0.27)]">
-          <h2 className="px-1 text-sm font-extrabold text-[#7f1d1d]">เลือกเส้นทางตั้งขบวนพาเหรด</h2>
+        <div id={choicesId} role="group" aria-label="เลือกเส้นทางขบวนพาเหรด" className={`absolute top-full z-[70] mt-3 max-h-[65dvh] overflow-y-auto overscroll-contain w-[min(354px,calc(100vw-2rem))] rounded-2xl border border-rose-100 bg-white p-3 text-slate-800 shadow-[0_18px_45px_rgba(55,0,18,0.27)] ${home ? "sports-games-parade-home-choices" : "right-0"}`}>
+          <h2 className="px-1 text-sm font-extrabold text-[#7f1d1d]">เลือกเส้นทางและจุดตั้งขบวน</h2>
           <p className="mb-3 mt-1 px-1 text-xs leading-5 text-slate-500">เลือกเส้นทางแล้วเปิด Google Maps ได้ทันที</p>
+          {loading && <p role="status" className="p-2 text-sm text-slate-600">กำลังโหลดลิงก์นำทาง...</p>}
           <div className="space-y-2">
-            {OFFICIAL_ROUTES.map(route => {
+            {!loading && !!competitionId && loadedCompetition === competitionId && OFFICIAL_ROUTES.map(route => {
               const url = validMapsLink(links[route.number]);
               return (
                 <div key={route.number} className="rounded-xl border border-rose-100 bg-[#fff9fa] p-3">
@@ -151,10 +189,24 @@ export default function ParadeRouteShortcut({ competitionId, canManage }: {
               );
             })}
           </div>
+          {destinationLoading && <p role="status" className="p-2 text-sm text-slate-600">กำลังโหลดจุดหมายเพิ่มเติม...</p>}
+          {destinationError && <p role="alert" className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-800">{destinationError}</p>}
+          {!destinationLoading && !!competitionId && destinationCompetition === competitionId && destinations.length > 0 && (
+            <div className="mt-2 space-y-2">
+              {destinations.map((item, index) => {
+                const url = validMapsLink(item.maps_url ?? "");
+                const label = `จุดหมายที่ ${index + 3} · ${item.title}`;
+                const content = <span className="min-w-0"><span className="block break-words text-sm font-extrabold text-[#0755ce]">{label}</span>{item.details && <span className="mt-1 block whitespace-pre-line break-words text-xs leading-5 text-slate-600">{item.details}</span>}</span>;
+                return <div key={item.id} className="rounded-xl border border-blue-100 bg-blue-50 p-3">
+                  {url ? <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`${label} เปิด Google Maps`} className="group flex min-h-12 items-center justify-between gap-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-blue-700">{content}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className="h-5 w-5 shrink-0 text-blue-700"><path d="m9 18 6-6-6-6"/></svg></a> : <div className="flex min-h-12 items-center justify-between gap-3">{content}<span className="shrink-0 text-xs text-amber-800">ลิงก์ไม่พร้อม</span></div>}
+                </div>;
+              })}
+            </div>
+          )}
           {canManage && editNumber && (
             <form onSubmit={saveLink} className="mt-3 space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3">
-              <label className="block text-xs font-bold text-[#7f1d1d]" htmlFor="official-route-url">ลิงก์ Google Maps สำหรับเส้นทางที่ {editNumber}</label>
-              <input id="official-route-url" type="url" maxLength={2048} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="https://www.google.com/maps/dir/..." className="w-full rounded-lg border border-rose-200 bg-white p-2.5 text-xs text-slate-800 outline-red-600" />
+              <label className="block text-xs font-bold text-[#7f1d1d]" htmlFor={urlId}>ลิงก์ Google Maps สำหรับเส้นทางที่ {editNumber}</label>
+              <input id={urlId} type="url" maxLength={2048} value={draft} onChange={e=>setDraft(e.target.value)} placeholder="https://www.google.com/maps/dir/..." className="w-full rounded-lg border border-rose-200 bg-white p-2.5 text-xs text-slate-800 outline-red-600" />
               {editNumber === 2 && <p className="text-[11px] leading-5 text-slate-500">ยังไม่พร้อมใช้งานสามารถปล่อยว่างไว้ได้ เมื่อมีลิงก์แล้วจึงกลับมาเพิ่ม</p>}
               <div className="flex gap-2"><button type="submit" disabled={busy} className="rounded-lg bg-[#991b1b] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{busy ? "กำลังบันทึก..." : "บันทึกลิงก์"}</button><button type="button" disabled={busy} onClick={()=>{setEditNumber(null);setError("");}} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700">ยกเลิก</button></div>
             </form>

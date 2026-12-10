@@ -2396,18 +2396,7 @@ export default function GroupSportsDashboard() {
             <img src="/images/group-sports/group-sports-30-banner-v2.webp" width={2172} height={302} alt="กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30 ประจำปี 2569" />
           </div>
           <div className="sports-games-home-hero-cta-wrap">
-            <button
-              type="button"
-              className="sports-games-parade-cta"
-              aria-label="ตำแหน่งนำทางสู่จุดตั้งขบวน เปิดเมนูแผนที่และการนำทาง"
-              onClick={() => goToSportsSection("navigation")}
-            >
-              <span className="sports-games-parade-cta-badge">นำทางด่วน</span>
-              <span className="sports-games-parade-cta-text">ตำแหน่งนำทางสู่จุดตั้งขบวน</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4 12h15M13 5l7 7-7 7" />
-              </svg>
-            </button>
+            <ParadeRouteShortcut key={competition?.id ?? "pending"} competitionId={competition?.id ?? null} canManage={canManageAccounts} variant="home" />
           </div>
         </div> : <div className="sports-games-inner-banner">
           <div><small>PHAYAO GAMES 2026</small><h1>กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา</h1><p>ระบบบริหารจัดการแข่งขัน ครั้งที่ 30 • ประจำปี 2569</p></div>
