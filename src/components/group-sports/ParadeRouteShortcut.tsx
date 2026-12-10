@@ -12,6 +12,10 @@ const OFFICIAL_ROUTES = [
   { number: 2 as const, name: "เส้นทางที่ 2", description: "อำเภอปง → จุดหัวขบวนพาเหรด" },
 ];
 
+// Temporary visibility control: retain the stored route 2 link for future use.
+const SHOW_ROUTE_2 = false;
+const VISIBLE_OFFICIAL_ROUTES = OFFICIAL_ROUTES.filter(route => route.number !== 2 || SHOW_ROUTE_2);
+
 type NavigationRow = { id: string; title: string; details: string | null; maps_url: string | null };
 type RouteNumber = 1 | 2;
 type RouteRow = { route_no: RouteNumber; maps_url: string | null };
@@ -169,7 +173,7 @@ export default function ParadeRouteShortcut({ competitionId, canManage, variant 
           <p className="mb-3 mt-1 px-1 text-xs leading-5 text-slate-500">เลือกเส้นทางแล้วเปิด Google Maps ได้ทันที</p>
           {loading && <p role="status" className="p-2 text-sm text-slate-600">กำลังโหลดลิงก์นำทาง...</p>}
           <div className="space-y-2">
-            {!loading && !!competitionId && loadedCompetition === competitionId && OFFICIAL_ROUTES.map(route => {
+            {!loading && !!competitionId && loadedCompetition === competitionId && VISIBLE_OFFICIAL_ROUTES.map(route => {
               const url = validMapsLink(links[route.number]);
               return (
                 <div key={route.number} className="rounded-xl border border-rose-100 bg-[#fff9fa] p-3">
