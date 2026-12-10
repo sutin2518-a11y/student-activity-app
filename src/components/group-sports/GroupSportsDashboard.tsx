@@ -1,4 +1,5 @@
 "use client";
+import McAwardsExport from "@/components/group-sports/McAwardsExport";
 import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
@@ -2643,6 +2644,7 @@ export default function GroupSportsDashboard() {
                     </select>
                   </label>
                 </div>
+                {canManageAccounts && competition && <McAwardsExport competitionId={competition.id} />}
                 <MedalTable rows={medalTable} showEmpty />
                 <div className="mt-6 border-t border-slate-100 pt-5">
                   <h3 className="mb-3 font-bold text-slate-900">รายการเหรียญที่บันทึกแล้ว</h3>
