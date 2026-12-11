@@ -1,23 +1,41 @@
 "use client";
+import {Sarabun} from 'next/font/google';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type { CertificateDocument } from '@/lib/group-sports/certificates';
 import { certificateAward } from '@/lib/group-sports/certificates';
 import { fieldKeys, type FieldKey, type CertificateTemplate } from '@/lib/group-sports/official-certificates';
 import './certificate-print.css';
-import {fixedLines,fitFixedLine,isFixedFields,FIXED_LAYOUT,FIXED_FONT,PAGE_W,PAGE_H} from '@/lib/group-sports/fixed-certificate-2569';
+import {fixedLines,fitFixedLine,isFixedFields,FIXED_LAYOUT,PREVIOUS_FIXED_LAYOUT,FIXED_FONT,PAGE_W,PAGE_H} from '@/lib/group-sports/fixed-certificate-2569';
+
+// Next self-hosts this Google font at build time; no external font request when printing.
+const certificateSarabun=Sarabun({weight:['400','700'],style:'italic',subsets:['thai','latin'],display:'swap',preload:false,adjustFontFallback:false});
 
 function FixedCertificateCanvas({doc,template}:{doc:CertificateDocument;template:CertificateTemplate}) {
  const version=template.fields.layout_version;
+ const newFont=version===FIXED_LAYOUT;
+ const fontFamily=newFont?certificateSarabun.style.fontFamily:FIXED_FONT;
+ const fontStyle=newFont?'italic' as const:'normal' as const;
+ const [fontError,setFontError]=useState(false);
  const lines=useMemo(()=>fixedLines(doc,version),[doc,version]);
  const [fitted,setFitted]=useState<{lines:typeof lines;sizes:number[]}|null>(null);
- useEffect(()=>{let active=true;void document.fonts.ready.then(()=>{const ctx=document.createElement('canvas').getContext('2d');if(ctx&&active)setFitted({lines,sizes:lines.map(l=>fitFixedLine(ctx,l))});});return()=>{active=false;};},[lines]);
- const ready=fitted?.lines===lines;
+ useEffect(()=>{let active=true;setFontError(false);void(async()=>{
+  if(newFont){
+   const loaded=await Promise.all([400,700].map(weight=>document.fonts.load(`italic ${weight} 32px ${fontFamily}`,'ก เกียรติบัตร 8261/2569 ABC')));
+   if(loaded.some(faces=>faces.length===0||faces.some(face=>face.status!=='loaded')))throw new Error('โหลดฟอนต์เกียรติบัตรไม่สำเร็จ');
+  }
+  await document.fonts.ready;
+  const ctx=document.createElement('canvas').getContext('2d');
+  if(!ctx)throw new Error('ไม่สามารถวัดขนาดตัวอักษร');
+  if(active)setFitted({lines,sizes:lines.map(l=>fitFixedLine(ctx,l,fontFamily,fontStyle))});
+ })().catch(()=>{if(active)setFontError(true);});return()=>{active=false;};},[lines,newFont,fontFamily,fontStyle]);
+ const ready=fitted?.lines===lines&&!fontError;
  return <div className="official-cert-canvas" data-certificate-layout={version} data-fixed-ready={ready?'true':'false'}>
   {/* eslint-disable-next-line @next/next/no-img-element */}
   <img className="official-cert-bg" src={template.image_data} alt="แม่แบบเกียรติบัตร"/>
   <svg className="official-cert-fixed-overlay" viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} xmlns="http://www.w3.org/2000/svg" aria-label="รายละเอียดเกียรติบัตร">
-   {ready&&lines.map((l,i)=><text key={l.key} x={l.x} y={l.y} textAnchor={l.anchor} fontFamily={FIXED_FONT} fontWeight={l.weight} fontSize={fitted!.sizes[i]} style={version===FIXED_LAYOUT?{fontSize:`${fitted!.sizes[i]}px`,fontWeight:l.weight,fontFamily:FIXED_FONT}:undefined} fill="#111111">{l.text}</text>)}
+   {ready&&lines.map((l,i)=><text key={l.key} x={l.x} y={l.y} textAnchor={l.anchor} fontFamily={fontFamily} fontStyle={fontStyle} fontWeight={l.weight} fontSize={fitted!.sizes[i]} style={version!==PREVIOUS_FIXED_LAYOUT?{fontSize:`${fitted!.sizes[i]}px`,fontWeight:l.weight,fontFamily,fontStyle}:undefined} fill="#111111">{l.text}</text>)}
   </svg>
+  {fontError&&<p role="alert" style={{position:"absolute",top:"30%",left:"20%",right:"20%",textAlign:"center",color:"#b91c1c",zIndex:2}}>โหลดฟอนต์เกียรติบัตรไม่สำเร็จ กรุณาโหลดหน้าใหม่</p>}
  </div>;
 }
 
