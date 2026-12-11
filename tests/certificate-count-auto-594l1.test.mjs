@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const sql=read('sql/36-certificate-count-auto-rollback-test.sql');
+const apply=read('sql/37-certificate-count-auto-apply.sql');
+const ui=read('src/components/group-sports/OfficialCertificateNumbering.tsx');
+test('same SQL except transaction end',()=>assert.equal(sql.replace(/\nROLLBACK;\s*$/,'\nCOMMIT;\n'),apply));
+test('allocate only on explicit activation; no pre-created numbers',()=>{assert.match(sql,/enabled boolean NOT NULL DEFAULT false/);assert.match(sql,/disable existing automatic numbering before migration/);assert.match(sql,/IF NOT EXISTS\(SELECT 1 FROM sports_cert_auto_594l_private.config WHERE competition_id=p_comp AND enabled\)/);assert.match(sql,/result:=sports_cert_auto_594l_private.allocate\(c,NULL\)/);});
+test('counts actual eligible documents, serializes and grows own range',()=>{assert.match(sql,/pg_try_advisory_xact_lock\(259107,2569\)/);assert.match(sql,/FOR UPDATE OF i SKIP LOCKED/);assert.match(sql,/end_no:=next_no\+pending-1/);assert.match(sql,/range_conflict/);assert.match(sql,/reference=marker/);assert.match(sql,/WITH ORDINALITY/);assert.doesNotMatch(sql,/(?:UPDATE|DELETE FROM) public\.sports_cert_official_numbers/i);});
+test('participation activation gated and award checks retained',()=>{assert.match(sql,/IF p_enable AND p_participation THEN RAISE EXCEPTION/);assert.match(sql,/r.status='published'.*p.rank=i.award_rank/);assert.match(sql,/i.is_active AND i.revoked_at IS NULL/);});
+test('existing print permission checks preserved',()=>{assert.match(sql,/docs:=public.sports_cert_official_my_documents\(p_event\);[\s\S]*?allocate\(c,p_event\)/);assert.match(sql,/docs:=public.sports_cert_official_central_documents\(p_event\);[\s\S]*?allocate\(c,p_event\)/);assert.match(sql,/REVOKE ALL ON FUNCTION sports_cert_auto_594l_private.allocate\(uuid,uuid\) FROM PUBLIC,anon,authenticated/);});
+test('UI needs confirmed saved template but no manual range',()=>{assert.match(ui,/previewVersion!==data.template_id\|\|dirty/);assert.match(ui,/ยืนยันว่ามีสิทธิ์ใช้เลขตั้งแต่ 8261/);assert.doesNotMatch(ui,/!data.ranges.some\(r=>r.year_be===2569&&r.first_no===8261\)/);assert.match(ui,/if\(auto\?\.enabled\|\|!r\|\|/);});
