@@ -352,16 +352,9 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
           </section>}
           {mode==="manage"&&screen==="settings"&&context.role==="admin"&&<div className="space-y-4">
             <section className={panel}>
-              <h2 className="text-lg font-extrabold text-red-900">เปิดพิมพ์เกียรติบัตรเข้าร่วมการแข่งขัน</h2>
-              <p className="mt-2 text-sm text-slate-600">เมื่อตรวจว่ารายชื่อนักกีฬาได้รับการรับสมัครถูกต้องแล้ว ให้เปิดพิมพ์สำหรับทุกรายชื่อในรายการนี้ การเปิดหรือปิดจะไม่แก้ไขฐานข้อมูลผลการแข่งขัน</p>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button className={event.participation_released?secondary:primary} disabled={busy} onClick={async ()=>{
-                  if((await sportsConfirm(`ยืนยัน${event.participation_released?"ปิด":"เปิด"}การพิมพ์เกียรติบัตรเข้าร่วมสำหรับ ${event.sport_name}?`)))
-                    void mutate(()=>supabase.rpc("sports_cert_participation",{p_event:event.id,p_enable:!event.participation_released}),event.participation_released?"ปิดพิมพ์เกียรติบัตรเข้าร่วมแล้ว":"เปิดพิมพ์เกียรติบัตรเข้าร่วมแล้ว");
-                }}>{event.participation_released?"ปิดพิมพ์เกียรติบัตรเข้าร่วม":"เปิดพิมพ์เกียรติบัตรเข้าร่วม"}</button>
-                <button className={secondary} disabled={busy} onClick={()=>void mutate(()=>supabase.rpc("sports_cert_sync",{p_event:event.id}),"ซิงค์เอกสารจากใบสมัครที่ได้รับแล้ว โดยไม่เขียนทับเอกสารเดิม")}>ซิงค์รายชื่อที่ลงทะเบียนเพิ่มเติม</button>
-              </div>
-              <p className="mt-3 text-xs text-amber-800">โปรดเปิดหลังการแข่งขันจริง เพื่อไม่ให้นักกีฬาที่เพิ่งสมัครได้รับเกียรติบัตรก่อนเข้าร่วม</p>
+              <h2 className="text-lg font-extrabold text-red-900">เกียรติบัตรเข้าร่วมการแข่งขัน</h2>
+              <p className="mt-2 text-sm text-slate-600">ใช้ระบบอัตโนมัติจากทะเบียนกลาง ไม่ต้องเปิดพิมพ์ทีละรายการ</p>
+              <div className="mt-3 flex flex-wrap gap-2"><Link href="/group-sports/certificates/numbering" className={primary}>ตั้งค่าระบบอัตโนมัติ</Link><Link href="/group-sports/certificates" className={secondary}>ดาวน์โหลดเกียรติบัตร</Link><button className={secondary} disabled={busy} onClick={()=>void mutate(()=>supabase.rpc("sports_cert_sync",{p_event:event.id}),"ซิงค์รายชื่อแล้ว")}>ซิงค์รายชื่อเพิ่มเติม</button></div>
             </section>
             <section className={panel}>
               <h2 className="text-lg font-extrabold text-red-900">ทะเบียนเลขและแม่แบบทางการ</h2>

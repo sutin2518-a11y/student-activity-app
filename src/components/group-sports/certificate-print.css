@@ -44,3 +44,6 @@
 .official-cert-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
 .official-cert-field{position:absolute;line-height:1.2;white-space:normal;overflow-wrap:anywhere;z-index:1}
 @media print{.official-cert-sheet .official-cert-canvas{width:297mm;height:210mm}}
+
+/* 2569 locked layout: shared preview and A4 print. */
+.official-cert-fixed-overlay{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:1;pointer-events:none}

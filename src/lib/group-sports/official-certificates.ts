@@ -2,7 +2,7 @@ import type { CertificateDocument } from './certificates';
 export const fieldKeys = ['name','school','event','award','number','role'] as const;
 export type FieldKey = typeof fieldKeys[number];
 export type Field = { x:number; y:number; width:number; size:number; color:string; align:'left'|'center'|'right'; enabled:boolean };
-export type Fields = Record<FieldKey,Field>;
+export type Fields = Record<FieldKey,Field> & {layout_version?:string};
 export type CertificateTemplate = {id:number; image_data:string; fields:Fields};
 export type PrintPayload = {documents:CertificateDocument[]; templates:CertificateTemplate[]};
 export const fieldLabels:Record<FieldKey,string>={name:'ชื่อ–นามสกุล',school:'โรงเรียน',event:'กีฬา / รุ่น / ประเภท',award:'รางวัล',number:'เลขที่เกียรติบัตร',role:'นักกีฬา / ครูผู้ควบคุม'};
@@ -35,7 +35,7 @@ export async function printRenderedCertificates(expected:number):Promise<void> {
  for(let i=0;i<90;i++) {
   await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
   const sheets=Array.from(document.querySelectorAll('.cert-v33-print-pages .official-cert-sheet'));
-  if(sheets.length!==expected)continue;
+  if(sheets.length!==expected||sheets.some(s=>s.querySelector('[data-fixed-ready="false"]')))continue;
   const imgs=sheets.flatMap(s=>Array.from(s.querySelectorAll('img')));
   if(imgs.length!==expected)throw new Error('แม่แบบไม่ครบ');
   await Promise.all(imgs.map(img=>img.decode()));

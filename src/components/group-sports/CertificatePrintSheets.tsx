@@ -1,11 +1,31 @@
 "use client";
-import {useRef} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import type { CertificateDocument } from '@/lib/group-sports/certificates';
 import { certificateAward } from '@/lib/group-sports/certificates';
 import { fieldKeys, type FieldKey, type CertificateTemplate } from '@/lib/group-sports/official-certificates';
 import './certificate-print.css';
+import {fixedLines,fitFixedLine,isFixedFields,FIXED_FONT,PAGE_W,PAGE_H} from '@/lib/group-sports/fixed-certificate-2569';
+
+function FixedCertificateCanvas({doc,template}:{doc:CertificateDocument;template:CertificateTemplate}) {
+ const lines=useMemo(()=>fixedLines(doc),[doc]);
+ const [fitted,setFitted]=useState<{lines:typeof lines;sizes:number[]}|null>(null);
+ useEffect(()=>{let active=true;void document.fonts.ready.then(()=>{const ctx=document.createElement('canvas').getContext('2d');if(ctx&&active)setFitted({lines,sizes:lines.map(l=>fitFixedLine(ctx,l))});});return()=>{active=false;};},[lines]);
+ const ready=fitted?.lines===lines;
+ return <div className="official-cert-canvas" data-fixed-ready={ready?'true':'false'}>
+  {/* eslint-disable-next-line @next/next/no-img-element */}
+  <img className="official-cert-bg" src={template.image_data} alt="แม่แบบเกียรติบัตร"/>
+  <svg className="official-cert-fixed-overlay" viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} xmlns="http://www.w3.org/2000/svg" aria-label="รายละเอียดเกียรติบัตร">
+   {ready&&lines.map((l,i)=><text key={l.key} x={l.x} y={l.y} textAnchor={l.anchor} fontFamily={FIXED_FONT} fontWeight={l.weight} fontSize={fitted!.sizes[i]} fill="#111111">{l.text}</text>)}
+  </svg>
+ </div>;
+}
+
 
 export function OfficialCertificateCanvas({doc,template,onMove}:{doc:CertificateDocument;template:CertificateTemplate;onMove?:(k:FieldKey,x:number,y:number)=>void}) {
+ if(isFixedFields(template.fields))return <FixedCertificateCanvas doc={doc} template={template}/>;
+ return <LegacyCertificateCanvas doc={doc} template={template} onMove={onMove}/>;
+}
+function LegacyCertificateCanvas({doc,template,onMove}:{doc:CertificateDocument;template:CertificateTemplate;onMove?:(k:FieldKey,x:number,y:number)=>void}) {
  const drag=useRef<{key:FieldKey;dx:number;dy:number}|null>(null);
  const text={name:doc.recipient_name,school:doc.school_name,event:doc.event_name,award:certificateAward(doc.rank,doc.kind),number:doc.official_number||'',role:doc.recipient_type==='coach'?'ครูผู้ควบคุมทีม':'นักกีฬา'};
  return <div className="official-cert-canvas">
