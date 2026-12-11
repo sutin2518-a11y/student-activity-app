@@ -4,18 +4,19 @@ import type { CertificateDocument } from '@/lib/group-sports/certificates';
 import { certificateAward } from '@/lib/group-sports/certificates';
 import { fieldKeys, type FieldKey, type CertificateTemplate } from '@/lib/group-sports/official-certificates';
 import './certificate-print.css';
-import {fixedLines,fitFixedLine,isFixedFields,FIXED_FONT,PAGE_W,PAGE_H} from '@/lib/group-sports/fixed-certificate-2569';
+import {fixedLines,fitFixedLine,isFixedFields,FIXED_LAYOUT,FIXED_FONT,PAGE_W,PAGE_H} from '@/lib/group-sports/fixed-certificate-2569';
 
 function FixedCertificateCanvas({doc,template}:{doc:CertificateDocument;template:CertificateTemplate}) {
- const lines=useMemo(()=>fixedLines(doc),[doc]);
+ const version=template.fields.layout_version;
+ const lines=useMemo(()=>fixedLines(doc,version),[doc,version]);
  const [fitted,setFitted]=useState<{lines:typeof lines;sizes:number[]}|null>(null);
  useEffect(()=>{let active=true;void document.fonts.ready.then(()=>{const ctx=document.createElement('canvas').getContext('2d');if(ctx&&active)setFitted({lines,sizes:lines.map(l=>fitFixedLine(ctx,l))});});return()=>{active=false;};},[lines]);
  const ready=fitted?.lines===lines;
- return <div className="official-cert-canvas" data-fixed-ready={ready?'true':'false'}>
+ return <div className="official-cert-canvas" data-certificate-layout={version} data-fixed-ready={ready?'true':'false'}>
   {/* eslint-disable-next-line @next/next/no-img-element */}
   <img className="official-cert-bg" src={template.image_data} alt="แม่แบบเกียรติบัตร"/>
   <svg className="official-cert-fixed-overlay" viewBox={`0 0 ${PAGE_W} ${PAGE_H}`} xmlns="http://www.w3.org/2000/svg" aria-label="รายละเอียดเกียรติบัตร">
-   {ready&&lines.map((l,i)=><text key={l.key} x={l.x} y={l.y} textAnchor={l.anchor} fontFamily={FIXED_FONT} fontWeight={l.weight} fontSize={fitted!.sizes[i]} fill="#111111">{l.text}</text>)}
+   {ready&&lines.map((l,i)=><text key={l.key} x={l.x} y={l.y} textAnchor={l.anchor} fontFamily={FIXED_FONT} fontWeight={l.weight} fontSize={fitted!.sizes[i]} style={version===FIXED_LAYOUT?{fontSize:`${fitted!.sizes[i]}px`,fontWeight:l.weight,fontFamily:FIXED_FONT}:undefined} fill="#111111">{l.text}</text>)}
   </svg>
  </div>;
 }

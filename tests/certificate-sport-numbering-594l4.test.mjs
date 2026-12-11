@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const sql=readFileSync(new URL('../sql/43-certificate-sport-numbering-apply.sql',import.meta.url),'utf8');
+const rollback=readFileSync(new URL('../sql/42-certificate-sport-numbering-rollback-test.sql',import.meta.url),'utf8');
+const ui=readFileSync(new URL('../src/components/group-sports/OfficialCertificateNumbering.tsx',import.meta.url),'utf8');
+test('rollback and apply differ only by transaction terminator',()=>assert.equal(rollback.replace(/ROLLBACK;\s*$/,'COMMIT;\n'),sql));
+test('initial batch orders by sport, event, school, recipient and stable id',()=>{assert.match(sql,/array_agg\(q\.id ORDER BY q\.sport_order,q\.event_code,q\.school_name,q\.recipient_type,q\.recipient_name,q\.id\)/); for (const [i,code] of ['FB','FS','BB','VB','ST','PT','TT','BX','AT','ES'].entries()) assert.ok(sql.includes(`WHEN '${code}' THEN ${i+1}`));});
+test('initial sync defers trigger allocation only within admin activation',()=>{assert.match(sql,/current_setting\('sports_cert_594l4\.defer_numbering',true\)='on' THEN RETURN NULL/);assert.match(sql,/set_config\('sports_cert_594l4\.defer_numbering','on',true\);\s*PERFORM sports_cert_auto_594l_private\.sync_participation_594l2\(c,NULL,NULL\);\s*PERFORM pg_catalog\.set_config\('sports_cert_594l4\.defer_numbering',previous_defer,true\)/);assert.match(sql,/allocate\(r\.competition_id,r\.event_id\)/);});
+test('keeps shared lock, existing numbers and conflict checks',()=>{assert.match(sql,/pg_try_advisory_xact_lock\(259107,2569\)/);assert.match(sql,/NOT EXISTS\(SELECT 1 FROM public\.sports_cert_official_numbers x WHERE x\.certificate_id=i\.id\)/);assert.match(sql,/coalesce\(max\(x\.number_no\)::bigint\+1,8261\)/);assert.match(sql,/range_conflict/);assert.doesNotMatch(sql,/(UPDATE|DELETE FROM) public\.sports_cert_official_numbers/i);});
+test('admin activation requires latest saved template and complete first batch',()=>{assert.match(sql,/public\.sports_cert_number_admin\(\)/);assert.match(sql,/p_template IS DISTINCT FROM \(SELECT max\(id\)/);assert.match(sql,/IF before_count=0 AND p_participation AND EXISTS/);assert.match(sql,/IF before_count=0 AND EXISTS/);});
+test('no manual range form or manual allocation RPC in new UI',()=>{assert.doesNotMatch(ui,/sports_cert_add_number_range|sports_cert_allocate_numbers|setRangeId|เลือกช่วงเลขที่ได้รับอนุมัติ/);assert.match(ui,/p_participation:enable/);assert.match(ui,/sports_cert_auto_backfill_594l/);});
+test('summary displays exact contiguous spans, not a single min-max across other sports',()=>{assert.match(ui,/n===prev\.last\+1/);assert.match(ui,/g\.spans\.join\(', '\)/);});
