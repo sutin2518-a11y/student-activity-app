@@ -1,27 +1,10 @@
-Score Report Cards v4.1 — Official result ticker
-สำหรับ student-activity-app ที่ติดตั้ง Score Report v4 แล้ว
-
-แถบผลการแข่งขันล่าสุดเลื่อนจากขวาไปซ้าย เหนือศูนย์ติดตามการแข่งขัน
-- แสดงผลทางการล่าสุดไม่เกิน 12 คู่ ทุกกีฬา ไม่ขึ้นกับตัวกรองด้านล่าง
-- ใช้ ReportScorePair / SchoolEmblem / รหัสโรงเรียนเดิม
-- ไม่แสดงคะแนน LIVE หรือรอผลทางการในแถบผลล่าสุด
-- มวยที่ไม่มีคะแนนตัวเลขแสดงผลตัดสินและชื่อผู้ชนะถ้ามี
-- กรีฑา/ผลประเภทบุคคลยังใช้หน้ารายงานเดิม
-- ไม่มีผล: แสดงข้อความรอผล; มีคู่เดียว: แสดงคงที่; หลายคู่: เลื่อนต่อเนื่อง
-- hover หยุดชั่วคราว, ปุ่มหยุดเลื่อน/เลื่อนต่อ, รองรับการลดการเคลื่อนไหวของระบบ
-- คลิกการ์ดเปิดหน้ากีฬาผ่าน goMatch เดิม (ไม่ได้เพิ่ม deep link รายคู่)
-- ใช้ข้อมูลที่โหลดอยู่แล้ว ไม่เพิ่ม RPC / polling / SQL
-
-วิธีติดตั้ง:
-1. ถ้ายังไม่ได้ลง v4 ให้ติดตั้ง v4 และ SQL 066 ตามคู่มือ v4 ก่อน
-2. แตก ZIP วาง install-score-report-v41.cjs ที่โฟลเดอร์ student-activity-app
-3. Ctrl+C หยุดเซิร์ฟเวอร์ local แล้ว node install-score-report-v41.cjs
-4. หาก CHECK READY - no files changed. ให้ node install-score-report-v41.cjs --apply
-5. npm run build แล้ว npm run start
-6. เปิด /group-sports ตรวจการแสดงผลทั้ง desktop และ mobile ก่อน commit/push
-
-ไฟล์ที่แก้: src/components/group-sports/SportsGamesHome.tsx และ score-report.css
-ตัวติดตั้งตรวจ anchor ก่อนเขียน สำรองไฟล์ใน temp และแจ้ง path หลังติดตั้ง
-หาก ERROR ให้หยุดและส่งภาพข้อความ ห้ามฝืนแก้หรือติดตั้ง v4 ซ้ำทับ v4.1
-ทดสอบ dry run, apply, repeat, TypeScript transpilation, CSS parse, เงื่อนไขเลือกผล และตรวจว่าโค้ด v4 ส่วนรายงานและการควบคุมเดิมไม่เปลี่ยน
-ยังไม่ได้ทดสอบ production build ทั้งโปรเจกต์หรือ browser/Supabase จริง
+Patch v33.59.4L.5.1 — School Certificate Access / Central Setup
+ใช้ต่อจาก L.5 และ SQL 41,43 ที่ติดตั้งแล้ว ไม่เปลี่ยนสิทธิ์ SQL เดิม
+1. แตก ZIP วาง src และ install-certificate-school-menu.cjs ใน root โปรเจกต์
+2. node install-certificate-school-menu.cjs (ต้องได้ READY_CERT_SCHOOL_MENU_594L51 หรือ ALREADY_INSTALLED_594L51; ถ้า STOP ส่งไฟล์ Dashboard ปัจจุบัน ไม่ต้องฝืน)
+3. npm run build แล้ว Commit / Push / Deploy
+4. บัญชีแม่แอดมิน: /group-sports/certificates/numbering ตรวจแม่แบบ บันทึกเมื่อจำเป็น แล้วเปิดระบบและรันเลขอัตโนมัติทั้งหมด ครั้งเดียว รวมรางวัล/เข้าร่วม
+5. บัญชีโรงเรียน: /group-sports/certificates หรือ ข้อมูลทั่วไป > ดาวน์โหลดเกียรติบัตร (สำหรับโรงเรียน) เลือก/พิมพ์ได้ทันทีเมื่อมีเลขแล้ว ไม่ต้องตั้งค่า
+6. ทดสอบด้วยหน้าต่าง Incognito แยกบัญชีจริง ตรวจว่าเห็นเฉพาะโรงเรียนตนเอง ไม่มีลิงก์ตั้งค่า
+SQL 44 เป็นทางเลือกสำหรับตรวจสถานะ ไม่ต้องรันหากเปิดระบบสำเร็จ ไม่มีการแก้ไขฐานข้อมูล
+ไม่เปลี่ยนแม่แบบ/ฟอนต์/เลข/ผลเดิม ไม่สร้างทะเบียนกรรมการหรือนักเรียนช่วยงานเพิ่มเติม

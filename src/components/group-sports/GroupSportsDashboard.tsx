@@ -2320,7 +2320,7 @@ export default function GroupSportsDashboard() {
                     <span>เกี่ยวกับงานและรายละเอียดการแข่งขัน</span>
                   </button>
                   {/* School printing: login shortcut only; signed-in users use the system menu. */}
-                  {!canAccessSystemMenu && <Link
+                  {(!canAccessSystemMenu || canManageSchool) && <Link
                     href="/group-sports/certificates"
                     tabIndex={schoolInfoMenuOpen ? 0 : -1}
                     onClick={() => {
@@ -2329,7 +2329,7 @@ export default function GroupSportsDashboard() {
                     }}
                     className="group flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border-t border-rose-100 bg-white px-3 py-3 text-left text-sm font-extrabold text-[#7f1d1d] transition-[background-color,color,transform,box-shadow] duration-200 hover:bg-rose-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 motion-reduce:transition-none"
                   >
-                    <span className="flex min-w-0 items-center gap-2"><span>พิมพ์เกียรติบัตร (สำหรับโรงเรียน)</span></span>
+                    <span className="flex min-w-0 items-center gap-2"><span>ดาวน์โหลดเกียรติบัตร (สำหรับโรงเรียน)</span></span>
                   </Link>}
                 </div>
               </div>
@@ -2366,8 +2366,8 @@ export default function GroupSportsDashboard() {
                 </details>}
                 {(canManageSchool || canAdminCertificates || canCentralPrint) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
                   <summary className="cursor-pointer rounded-xl bg-blue-50 px-3 py-3 text-sm font-black text-blue-950">ศูนย์เกียรติบัตร</summary>
-                  {canManageSchool && <Link prefetch={false} href="/group-sports/certificates">พิมพ์เกียรติบัตรของโรงเรียน</Link>}
-                  {canAdminCertificates && <Link prefetch={false} href="/group-sports/certificates/manage">จัดการเกียรติบัตรและตั้งค่า</Link>}
+                  {canManageSchool && <Link prefetch={false} href="/group-sports/certificates">ดาวน์โหลดเกียรติบัตรของโรงเรียน</Link>}
+                  {canAdminCertificates && <><Link prefetch={false} href="/group-sports/certificates/numbering">ตั้งค่าแม่แบบและทะเบียนเลขกลาง</Link><Link prefetch={false} href="/group-sports/certificates/manage">จัดการเกียรติบัตร</Link></>}
                   {canCentralPrint && <Link prefetch={false} href="/group-sports/certificates/central">พิมพ์เกียรติบัตรส่วนกลาง</Link>}
                 </details>}
                 {(canAdminCertificates || canManageAccounts) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
