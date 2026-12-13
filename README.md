@@ -1,2 +1,11 @@
-v33.59.3e.2.1 — SQL 100 anchor fix only
-Replace migration 100 in v33.59.3e.2; keep the existing TSX patch. Run the entire migration on a test database first, after backup. Existing pre/post hashes and transaction are unchanged. No data changes at installation. Expected READY: v33.59.3e.2.1. Verify three true rows with the read-only SQL. Source simulation against 047/095 passed; no actual PostgreSQL execution. If STOP again, export actual function definitions instead of bypassing checks.
+# v33.59.4L.8a — Parade Attendance Review
+ติดตั้งหลัง SQL 47 / Patch L.7
+
+1. รัน sql/48-parade-attendance-rollback-test.sql (ต้องได้ READY_PARADE_REVIEW_594L8A; ตรวจ sports_numbered เทียบยอดจริง)
+2. เมื่อผ่าน รัน sql/49-parade-attendance-apply.sql
+3. วาง src ทับโปรเจกต์เดิม และ npm run build
+4. เปิด /group-sports/certificates/personnel แล้วกดซิงก์ขบวนพาเหรด
+5. ระบุ มาปฏิบัติหน้าที่จริง / ไม่มางาน / รอตรวจสอบ รายคน; เปลี่ยนกลับได้
+6. ยกเลิกการซิงก์ (พักทั้งหมด) จะพักสำเนารายชื่อในทะเบียนเกียรติบัตรเท่านั้น ไม่ลบต้นทาง ไม่ล้างสถานะที่ตรวจแล้ว; ซิงก์ซ้ำเปิดสำเนากลับมาได้ และสถานะยังคงเดิมหากชื่อ/หน้าที่ไม่เปลี่ยน หากข้อมูลชื่อหรือหน้าที่เปลี่ยน สถานะกลับเป็นรอตรวจสอบ
+
+ยังไม่ออกเกียรติบัตรหรือหมายเลขเพิ่มทั้ง 4 กลุ่ม; ยังไม่มีการเชื่อมทะเบียนเลขกลางสำหรับผู้ปฏิบัติหน้าที่. ไม่แก้ข้อมูลกีฬา ไม่แก้ทะเบียนขบวนต้นทาง. ตรวจไวยากรณ์ TSX ผ่านด้วย transpileModule; ยังไม่รัน SQL บน Supabase หรือ Build ทั้งโปรเจกต์.
