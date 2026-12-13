@@ -5,14 +5,14 @@ import type { CertificateDocument } from '@/lib/group-sports/certificates';
 import { certificateAward } from '@/lib/group-sports/certificates';
 import { fieldKeys, type FieldKey, type CertificateTemplate } from '@/lib/group-sports/official-certificates';
 import './certificate-print.css';
-import {fixedLines,fitFixedLine,isFixedFields,FIXED_LAYOUT,PREVIOUS_FIXED_LAYOUT,FIXED_FONT,PAGE_W,PAGE_H} from '@/lib/group-sports/fixed-certificate-2569';
+import {fixedLines,fitFixedLine,isFixedFields,FIXED_LAYOUT,V3_FIXED_LAYOUT,PREVIOUS_FIXED_LAYOUT,FIXED_FONT,PAGE_W,PAGE_H} from '@/lib/group-sports/fixed-certificate-2569';
 
 // Next self-hosts this Google font at build time; no external font request when printing.
 const certificateSarabun=Sarabun({weight:['400','700'],style:'italic',subsets:['thai','latin'],display:'swap',preload:false,adjustFontFallback:false});
 
 function FixedCertificateCanvas({doc,template}:{doc:CertificateDocument;template:CertificateTemplate}) {
  const version=template.fields.layout_version;
- const newFont=version===FIXED_LAYOUT;
+ const newFont=version===FIXED_LAYOUT||version===V3_FIXED_LAYOUT;
  const fontFamily=newFont?certificateSarabun.style.fontFamily:FIXED_FONT;
  const fontStyle=newFont?'italic' as const:'normal' as const;
  const [fontError,setFontError]=useState(false);
