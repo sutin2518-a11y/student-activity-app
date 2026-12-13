@@ -13,19 +13,40 @@ export function fixedFields():Fields{
 }
 export function isFixedFields(f:Fields|undefined):boolean{return f?.layout_version===FIXED_LAYOUT||f?.layout_version===V3_FIXED_LAYOUT||f?.layout_version===V2_FIXED_LAYOUT||f?.layout_version===PREVIOUS_FIXED_LAYOUT;}
 export function isCurrentFixedFields(f:Fields|undefined):boolean{return f?.layout_version===FIXED_LAYOUT;}
-export type FixedLine={key:string;text:string;x:number;y:number;size:number;weight:number;width:number;height:number;anchor:'middle'|'end';postFitScale?:number};
+export type FixedLine={key:string;text:string;x:number;y:number;size:number;weight:number;width:number;height:number;anchor:'middle'|'end';postFitScale?:number;stableName?:boolean};
 export function fixedLines(d:CertificateDocument,layoutVersion=FIXED_LAYOUT):FixedLine[]{
  const award=d.kind==='participation'?'ได้เข้าร่วมการแข่งขัน':`ได้รับรางวัล ${certificateAward(d.rank,d.kind)}`;
  const coachAward=d.kind==='participation'?'เป็นผู้ควบคุมทีมเข้าร่วมการแข่งขัน':`เป็นผู้ควบคุมทีมที่ได้รับรางวัล ${certificateAward(d.rank,d.kind)}`;
  const line=(key:string,text:string,y:number,size:number,weight:number,height:number):FixedLine=>({key,text,x:PAGE_W/2,y,size,weight,width:730,height,anchor:'middle'});
  if(layoutVersion===PREVIOUS_FIXED_LAYOUT)return [{...line('name',d.recipient_name,256,40,700,42),width:600},line('school',d.school_name,283,24,400,24),line('award',d.recipient_type==='coach'?coachAward:award,310,27,700,27),line('event',d.event_name,336,22,400,24),{key:'number',text:d.official_number?`เลขที่ ${d.official_number}`:'',x:1020,y:642,size:16,weight:400,width:220,height:20,anchor:'end'}];
  if(layoutVersion===V2_FIXED_LAYOUT)return [{...line('name',d.recipient_name,254,42,700,39),width:720},line('school',d.school_name,283,27,400,25),line('award',d.recipient_type==='coach'?coachAward:award,312,31,700,28),line('event',d.event_name,341,25,400,25),{key:'number',text:d.official_number?`เลขที่ ${d.official_number}`:'',x:1020,y:642,size:18,weight:400,width:220,height:20,anchor:'end'}];
- return [{...line('name',d.recipient_name,254,42,700,39),width:720,postFitScale:layoutVersion===FIXED_LAYOUT?0.8:1},line('school',d.school_name,283,34,400,25),line('award',d.recipient_type==='coach'?coachAward:award,312,40,700,28),line('event',d.event_name,341,34,400,25),{key:'number',text:d.official_number?`เลขที่ ${d.official_number}`:'',x:layoutVersion===V3_FIXED_LAYOUT?1020:1088,y:layoutVersion===V3_FIXED_LAYOUT?642:58,size:20,weight:400,width:layoutVersion===V3_FIXED_LAYOUT?220:138,height:20,anchor:'end'}];
+ return [{...line('name',d.recipient_name,layoutVersion===FIXED_LAYOUT?250:254,layoutVersion===FIXED_LAYOUT?36:42,700,39),width:720,stableName:layoutVersion===FIXED_LAYOUT},line('school',d.school_name,283,34,400,25),line('award',d.recipient_type==='coach'?coachAward:award,312,40,700,28),line('event',d.event_name,341,34,400,25),{key:'number',text:d.official_number?`เลขที่ ${d.official_number}`:'',x:layoutVersion===V3_FIXED_LAYOUT?1020:1088,y:layoutVersion===V3_FIXED_LAYOUT?642:58,size:20,weight:400,width:layoutVersion===V3_FIXED_LAYOUT?220:138,height:20,anchor:'end'}];
 }
 // Canvas measurement works even when the print tree is display:none on screen.
 // Measure at the fixed A4 coordinate system; no dependency on viewport size.
 export function fitFixedLine(ctx:CanvasRenderingContext2D,line:FixedLine,fontFamily=FIXED_FONT,fontStyle:'normal'|'italic'='normal'):number{
  let size=line.size;
+ // v4: use one common name size per font, not each name's ink height.
+ // Thai marks above/below the baseline must not change the nominal size.
+ if(line.stableName){
+  const probe='กัญญ์ กฤตณัฐ ผู้รู้ ปู่ กุ้ง ฐาน ญี่ปุ่น เกื้อหนุน น้ำใส';
+  ctx.font=`${fontStyle} ${line.weight} ${size}px ${fontFamily}`;
+  const ref=ctx.measureText(probe);
+  const ascent=ref.actualBoundingBoxAscent||1;
+  const descent=ref.actualBoundingBoxDescent||1;
+  // A single vertical safety limit, identical for every name in this layout.
+  const commonRatio=Math.min(1,(line.y-217)/ascent,(260-line.y)/descent);
+  size*=commonRatio;
+  // Reduce individual names ONLY if their horizontal width exceeds the slot.
+  for(let i=0;i<8;i++){
+   ctx.font=`${fontStyle} ${line.weight} ${size}px ${fontFamily}`;
+   const m=ctx.measureText(line.text);
+   const width=Math.max(m.width,(m.actualBoundingBoxLeft||0)+(m.actualBoundingBoxRight||0));
+   if(width<=line.width)break;
+   size*=line.width/width*.98;
+  }
+  return size;
+ }
  for(let i=0;i<8;i++){
   ctx.font=`${fontStyle} ${line.weight} ${size}px ${fontFamily}`;
   const m=ctx.measureText(line.text);
