@@ -12,7 +12,7 @@ export type PersonnelPrintPayload={documents:PersonnelCertificate[];templates:Ce
 const categoryText:Record<PersonnelCategory,string>={organizer:'เป็นกรรมการจัดการแข่งขัน',judge:'เป็นกรรมการตัดสินการแข่งขัน',helper:'เป็นผู้ปฏิบัติหน้าที่ช่วยงาน',parade:'เป็นผู้ปฏิบัติหน้าที่ในขบวนพาเหรด'};
 const font=Sarabun({weight:['400','700'],style:'italic',subsets:['thai','latin'],display:'swap',preload:false,adjustFontFallback:false});
 
-function PersonnelCanvas({doc,template}:{doc:PersonnelCertificate;template:CertificateTemplate}){
+export function PersonnelCanvas({doc,template}:{doc:PersonnelCertificate;template:CertificateTemplate}){
  // Render-only adapter for the existing A4 coordinate system. No fake athlete record is persisted.
  const lines=useMemo(()=>{
   const adapter:CertificateDocument={id:doc.id,token:'',recipient_name:doc.full_name,recipient_type:'athlete',school_name:doc.organization,event_name:[doc.sport,doc.duty].filter(Boolean).join(' · '),competition_name:'ภูลังกาเกมส์',certificate_title:'เกียรติบัตร',kind:'participation',rank:null,signer_name:'',signer_position:'',issued_at:doc.allocated_at,official_number:doc.official_number,template_id:doc.template_id};
