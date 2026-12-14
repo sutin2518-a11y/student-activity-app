@@ -16,6 +16,11 @@ export default function TeacherPortalHub() {
           </p>
         </div>
 
+        <Link href="/teacher/my-class" className="flex items-center justify-between rounded-2xl bg-red-700 p-5 text-white shadow-sm transition hover:bg-red-800">
+          <span className="text-lg font-bold">ห้องเรียนของฉัน</span>
+          <span aria-hidden="true">→</span>
+        </Link>
+
         {/* เมนูการ์ด 3 หมวดหมู่หลัก */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           

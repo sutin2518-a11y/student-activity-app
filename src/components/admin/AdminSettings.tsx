@@ -30,22 +30,18 @@ export default function AdminSettings() {
     e.preventDefault();
     setSavingSettings(true);
 
-    const { error } = await supabase.from("system_settings").upsert({
-      id: 1,
-      registration_start: new Date(regStart).toISOString(),
-      registration_end: new Date(regEnd).toISOString(),
-    });
-
-    if (error) {
-      Swal.fire({ icon: "error", title: "เกิดข้อผิดพลาด", text: error.message });
-    } else {
-      Swal.fire({
-        icon: "success",
-        title: "บันทึกเวลาเรียบร้อย! ⏰",
-        text: "อัปเดตช่วงเวลาลงทะเบียนของระบบเรียบร้อยแล้ว",
-        confirmButtonColor: "#2563eb",
-        customClass: { popup: "rounded-3xl font-sans" },
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error("กรุณาเข้าสู่ระบบ");
+      const response = await fetch("/api/admin/registration-settings", {
+        method: "POST", headers: {"Content-Type":"application/json", Authorization:`Bearer ${session.access_token}`},
+        body: JSON.stringify({registration_start:new Date(regStart).toISOString(), registration_end:new Date(regEnd).toISOString()}),
       });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "บันทึกไม่สำเร็จ");
+      Swal.fire({icon:"success", title:"บันทึกเรียบร้อย", timer:1500, showConfirmButton:false});
+    } catch (err) {
+      Swal.fire({icon:"error", title:"บันทึกไม่สำเร็จ", text:err instanceof Error ? err.message : "กรุณาลองอีกครั้ง"});
     }
     setSavingSettings(false);
   };
