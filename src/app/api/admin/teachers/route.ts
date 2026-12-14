@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { ORDER_2569 } from "./order-2569";
+import { buildEmailSync, syncWrites } from "@/app/admin/teachers/email-sync";
+import type { Teacher, Advisor } from "@/app/admin/teachers/registry";
 
 function reply(body: unknown, status = 200) {
   return NextResponse.json(body, {
@@ -48,13 +50,9 @@ async function requireAdministrator(req: NextRequest) {
   return { admin, userId: user.id, email };
 }
 
-// Read-only API: existing records are not modified.
-export async function GET(req: NextRequest) {
-  try {
-    const auth = await requireAdministrator(req);
-    if ("error" in auth) return auth.error;
-    const admin = auth.admin;
-    async function readAll(table: string, fields: string, order: string[], active = false) {
+type AdminClient = Extract<Awaited<ReturnType<typeof requireAdministrator>>, {admin: unknown}>["admin"];
+
+async function readAll(admin: AdminClient, table: string, fields: string, order: string[], active = false) {
       const rows: Record<string, unknown>[] = [];
       const size = 500;
       for (let from = 0; from < 50000; from += size) {
@@ -68,14 +66,31 @@ export async function GET(req: NextRequest) {
         if (page.length < size) return rows;
       }
       throw new Error("Read limit: " + table);
-    }
-    const [teacherRows, directory, advisors, students, settings] = await Promise.all([
-      readAll("teachers", "id,full_name,department", ["full_name", "id"]),
-      readAll("sa_teacher_directory_22b", "teacher_id,directory_email", ["teacher_id"]),
-      readAll("classroom_advisors", "id,teacher_id,grade_level,classroom,teacher_name,teacher_email,academic_year", ["academic_year", "grade_level", "classroom", "id"]),
-      readAll("student_database", "grade_level,classroom", ["id"], true),
-      admin.from("system_settings").select("academic_year").limit(1).maybeSingle(),
+}
+
+async function readRegistry(admin: AdminClient) {
+  const [teacherRows, directory, advisorRows, settings] = await Promise.all([
+    readAll(admin, "teachers", "id,full_name,department", ["full_name", "id"]),
+    readAll(admin, "sa_teacher_directory_22b", "teacher_id,directory_email", ["teacher_id"]),
+    readAll(admin, "classroom_advisors", "id,teacher_id,grade_level,classroom,teacher_name,teacher_email,academic_year", ["academic_year", "grade_level", "classroom", "id"]),
+    admin.from("system_settings").select("academic_year").limit(1).maybeSingle(),
+  ]);
+  const emailById = new Map(directory.map(d => [String(d.teacher_id), d.directory_email]));
+  const teachers = teacherRows.map(t => ({ ...t, directory_email: emailById.get(String(t.id)) ?? null })) as unknown as Teacher[];
+  return {teachers, advisors:advisorRows as unknown as Advisor[], academicYear:String(settings.data?.academic_year ?? "2569"), settingsFallback:Boolean(settings.error || !settings.data?.academic_year)};
+}
+
+// Read-only API: existing records are not modified.
+export async function GET(req: NextRequest) {
+  try {
+    const auth = await requireAdministrator(req);
+    if ("error" in auth) return auth.error;
+    const admin = auth.admin;
+    const [registry, students] = await Promise.all([
+      readRegistry(admin),
+      readAll(admin, "student_database", "grade_level,classroom", ["id"], true),
     ]);
+    const {teachers, advisors, academicYear, settingsFallback} = registry;
     // No student names or IDs leave this endpoint.
     const rooms = new Map<string, { grade_level: string; classroom: string; count: number }>();
     for (const row of students) {
@@ -86,9 +101,7 @@ export async function GET(req: NextRequest) {
       room.count++;
       rooms.set(key, room);
     }
-    const emailById = new Map(directory.map(d => [String(d.teacher_id), d.directory_email]));
-    const teachers = teacherRows.map(t => ({ ...t, directory_email: emailById.get(String(t.id)) ?? null }));
-    return reply({ teachers, advisors, order: ORDER_2569, rooms: [...rooms.values()], academicYear: String(settings.data?.academic_year ?? "2569"), settingsFallback: Boolean(settings.error || !settings.data?.academic_year) });
+    return reply({ teachers, advisors, order: ORDER_2569, rooms: [...rooms.values()], academicYear, settingsFallback, emailSync: settingsFallback ? null : buildEmailSync(teachers, advisors, academicYear) });
   } catch (error) {
     console.error("Teacher registry read failed", error instanceof Error ? error.message : "unknown");
     return reply({ error: "ไม่สามารถโหลดทะเบียนครูได้ กรุณาลองอีกครั้ง" }, 500);
@@ -101,6 +114,18 @@ export async function POST(req: NextRequest) {
     const auth = await requireAdministrator(req);
     if ("error" in auth) return auth.error;
     const body = await req.json();
+    if (body?.action === "sync-advisor-email") {
+      const selected = body.selected;
+      if (body.confirm !== true || !Array.isArray(selected) || selected.length < 1 || selected.length > 500 || selected.some(r => !r || !Number.isSafeInteger(r.id) || r.id < 1 || typeof r.email !== "string")) return reply({error:"กรุณาตรวจสอบและยืนยันรายการ"},400);
+      const registry = await readRegistry(auth.admin);
+      if (registry.settingsFallback || registry.academicYear !== body.year) return reply({error:"ไม่สามารถยืนยันปีการศึกษาปัจจุบัน กรุณารีเฟรช"},409);
+      const preview = buildEmailSync(registry.teachers, registry.advisors, registry.academicYear);
+      const rows = syncWrites(registry.teachers, preview, selected);
+      if (!rows) return reply({error:"ข้อมูลต้นทางเปลี่ยนแปลงหรือไม่ตรงกับรายการที่ยืนยัน กรุณารีเฟรช"},409);
+      const {data,error} = await auth.admin.rpc("sa_teacher_master_save_22b", {p_rows:rows,p_mode:"import"});
+      if (error) return reply({error:"ไม่สามารถเติมอีเมลได้ ข้อมูลอาจเปลี่ยนแปลงหรือซ้ำ กรุณารีเฟรชและตรวจสอบใหม่"},409);
+      return reply(data);
+    }
     if (body?.action === "teacher-master") {
       const rows = body.rows;
       const mode = body.mode;

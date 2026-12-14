@@ -1,44 +1,29 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import Swal from "sweetalert2";
+import { activityPreview, ActivityPreviewError } from "@/lib/sa-activity-preview-client";
 
-
-// อ่านประวัติแบบแบ่งหน้า เพื่อไม่ให้การนับสะสมขาดข้อมูลเมื่อมีมากกว่า 1,000 แถว
-async function readAttendanceHistory(activityType: string, activityId: string) {
-  const result: Array<{ student_key: string; attendance_date: string; status: string; evaluation: string | null }> = [];
-  const pageSize = 1000;
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await supabase
-      .from("attendance_records")
-      .select("student_key, attendance_date, status, evaluation")
-      .eq("activity_type", activityType)
-      .eq("activity_id", activityId)
-      .order("attendance_date", { ascending: false })
-      .order("student_key", { ascending: true })
-      .range(from, from + pageSize - 1);
-    if (error) throw new Error(`อ่านประวัติเช็คชื่อไม่ได้: ${error.message}`);
-    result.push(...(data || []));
-    if (!data || data.length < pageSize) break;
-  }
-  return result;
-}
 
 const VALID_STATUSES = new Set(["มา", "ลา", "ป่วย", "ขาด"]);
 
 export default function TeacherClubPage() {
   const [searchTeacher, setSearchTeacher] = useState("");
-  const [teacherDatalist, setTeacherDatalist] = useState<string[]>([]);
+  const [identityError, setIdentityError] = useState("");
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [reviewCount, setReviewCount] = useState(0);
+  const [academicYear, setAcademicYear] = useState("");
+  const identityRequest = useRef(0);
   const [assignedClubs, setAssignedClubs] = useState<any[]>([]);
   const [selectedClub, setSelectedClub] = useState<any | null>(null);
   const [students, setStudents] = useState<any[]>([]);
   const [attendanceDate, setAttendanceDate] = useState("");
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
-  const [savingAttendance, setSavingAttendance] = useState(false);
+  
   const [loadError, setLoadError] = useState("");
+  const [unmatched, setUnmatched] = useState(0);
   const loadRequestId = useRef(0);
 
   // ตัวกรองระดับชั้น (ม.1 - ม.6)
@@ -51,142 +36,42 @@ export default function TeacherClubPage() {
   useEffect(() => {
     const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
     setAttendanceDate(todayStr);
-    loadTeacherDatalist();
-    autoFetchLoggedInTeacher(todayStr);
+    void loadIdentity(todayStr);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const {data:{subscription}} = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") {
+        ++identityRequest.current; ++loadRequestId.current; clearTimeout(timer);
+        setAssignedClubs([]); setSelectedClub(null); setStudents([]); setSearchTeacher(""); setAcademicYear(""); setReviewCount(0);
+        setHasSearched(false); setIdentityError(""); setLoading(event !== "SIGNED_OUT");
+        if(event === "SIGNED_OUT") {setNeedsLogin(true);setIdentityError("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");}
+        else timer=setTimeout(()=>{const date=new Date(Date.now()-new Date().getTimezoneOffset()*60_000).toISOString().slice(0,10);setAttendanceDate(date);void loadIdentity(date);},0);
+      }
+    });
+    return ()=>{++identityRequest.current;++loadRequestId.current;clearTimeout(timer);subscription.unsubscribe();};
   }, []);
 
-  // ดึงรายชื่อครูจากตาราง activities
-  const loadTeacherDatalist = async () => {
-    const { data } = await supabase
-      .from("activities")
-      .select("teacher_name")
-      .limit(1000);
-
-    if (data) {
-      const namesSet = new Set<string>();
-      data.forEach((item: any) => {
-        if (item.teacher_name && item.teacher_name !== "EMPTY") {
-          // รองรับกรณีมีครูหลายคนในช่องเดียว (แยกด้วยเครื่องหมายจุลภาค)
-          const names = item.teacher_name.split(",").map((n: string) => n.trim());
-          names.forEach((n: string) => namesSet.add(n));
-        }
-      });
-      setTeacherDatalist(Array.from(namesSet));
-    }
-  };
-
-  const autoFetchLoggedInTeacher = async (dateStr: string) => {
-    setLoading(true);
+  const loadIdentity = async (dateStr: string) => {
+    const seq=++identityRequest.current; ++loadRequestId.current;
+    setLoading(true);setIdentityError("");setNeedsLogin(false);setReviewCount(0);setHasSearched(false);setSearchTeacher("");setAcademicYear("");
+    setAssignedClubs([]);setSelectedClub(null);setStudents([]);setLoadError("");
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-
-      if (user) {
-        let tName = user.user_metadata?.full_name || user.user_metadata?.name || "";
-
-        if (!tName) {
-          const { data: prof } = await supabase
-            .from("profiles")
-            .select("full_name")
-            .eq("id", user.id)
-            .maybeSingle();
-
-          if (prof?.full_name) tName = prof.full_name;
-        }
-
-        if (tName) {
-          setSearchTeacher(tName);
-          await fetchClubsByName(tName, dateStr);
-          setLoading(false);
-          return;
-        }
-      }
-    } catch (err) {
-      console.error("Error fetching user profile:", err);
-    }
-    setLoading(false);
-  };
-
-  // ค้นหาชุมนุมจากตาราง activities ตามชื่อครู
-  const fetchClubsByName = async (teacherName: string, dateStr: string) => {
-    if (!teacherName.trim()) {
-      setAssignedClubs([]);
-      setSelectedClub(null);
-      setStudents([]);
-      setHasSearched(false);
-      return;
-    }
-
-    setLoading(true);
-    setHasSearched(true);
-
-    try {
-      const { data: allActivities, error } = await supabase
-        .from("activities")
-        .select("*")
-        .limit(1000);
-
-      if (error) {
-        console.error("Error from activities table:", error.message);
-        setLoading(false);
-        return;
-      }
-
-      const keyword = teacherName.trim().toLowerCase();
-      const matched = (allActivities || []).filter((item: any) =>
-        String(item.teacher_name || "").toLowerCase().includes(keyword)
-      );
-
-      if (matched.length > 0) {
-        const uniqueList = matched.map((item: any) => ({
-          id: `CLUB_${item.id}`,
-          club_name: item.title,
-          teacher_name: item.teacher_name,
-        }));
-
-        setAssignedClubs(uniqueList);
-
-        if (uniqueList.length > 0) {
-          setSelectedClub(uniqueList[0]);
-          await loadClubStudents(uniqueList[0].club_name, dateStr);
-        } else {
-          setSelectedClub(null);
-          setStudents([]);
-        }
-      } else {
-        setAssignedClubs([]);
-        setSelectedClub(null);
-        setStudents([]);
-      }
-    } catch (err) {
-      console.error("Search clubs exception:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSearchInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    setSearchTeacher(val);
-    if (val.trim().length >= 2) {
-      fetchClubsByName(val, attendanceDate);
-    } else if (val.trim().length === 0) {
-      setAssignedClubs([]);
-      setSelectedClub(null);
-      setStudents([]);
-      setHasSearched(false);
-    }
-  };
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    fetchClubsByName(searchTeacher, attendanceDate);
+      const data=await activityPreview("CLUB");
+      if(seq!==identityRequest.current)return;
+      setSearchTeacher(data.teacherName);setAcademicYear(data.year);setReviewCount(data.review||0);setHasSearched(true);
+      setAssignedClubs(data.items);
+      if(data.items.length){setSelectedClub(data.items[0]);await loadClubStudents(data.items[0],dateStr);}
+    } catch(e) {
+      if(seq!==identityRequest.current)return;
+      setNeedsLogin(e instanceof ActivityPreviewError && e.status===401);
+      setIdentityError(e instanceof Error?e.message:"โหลดข้อมูลไม่สำเร็จ");
+    } finally {if(seq===identityRequest.current)setLoading(false);}
   };
 
   // รายชื่อชุมนุมจาก club_activities (ตามระบบเดิม) และประวัติจาก attendance_records
-  const loadClubStudents = async (clubName: string, dateStr: string) => {
+  const loadClubStudents = async (club: any, dateStr: string) => {
     const requestId = ++loadRequestId.current;
     setLoading(true);
-    setLoadError("");
+    setLoadError("");setUnmatched(0);
     setStudents([]);
     setAttendanceStatus({});
     setEvaluations({});
@@ -194,16 +79,8 @@ export default function TeacherClubPage() {
     setActiveGradeFilter("ALL");
 
     try {
-      const { data, error: rosterError } = await supabase
-        .from("club_activities")
-        .select("*")
-        .eq("club_name", clubName)
-        .limit(1000)
-        .order("grade_level", { ascending: true })
-        .order("classroom", { ascending: true })
-        .order("no", { ascending: true });
-      if (rosterError) throw new Error(`อ่านรายชื่อชุมนุมไม่ได้: ${rosterError.message}`);
-
+      const preview=await activityPreview("CLUB",club.id);
+      const data=preview.rows as any[];
       const formatted = (data || []).map((s: any, idx: number) => ({
         // ไม่ใช้ id ของแถวฐานข้อมูลแทนรหัสนักเรียน เพราะจะบันทึกประวัติผิดคน
         id: String(s.student_id ?? "").trim(),
@@ -217,8 +94,7 @@ export default function TeacherClubPage() {
         throw new Error("พบรายชื่อชุมนุมที่ไม่มีรหัสนักเรียน กรุณาตรวจข้อมูลใน club_activities ก่อนเช็คชื่อ");
       }
 
-      const activityKey = `CLUB_${clubName}`;
-      const history = await readAttendanceHistory("CLUB", activityKey);
+      const history = preview.history as Array<{student_key:string;attendance_date:string;status:string;evaluation:string|null}>;
       if (requestId !== loadRequestId.current) return false;
 
       const pastDates = new Map<string, Set<string>>();
@@ -245,6 +121,7 @@ export default function TeacherClubPage() {
         const total = past + (status === "มา" ? 1 : 0);
         evals[s.id] = savedToday?.evaluation || (total >= 14 ? "ผ" : "มผ");
       }
+      setUnmatched(Number(preview.unmatched)||0);
       setHistoryPresentMap(counts);
       setAttendanceStatus(statuses);
       setEvaluations(evals);
@@ -264,7 +141,7 @@ export default function TeacherClubPage() {
     if (!newDate) return;
     setAttendanceDate(newDate);
     if (selectedClub) {
-      loadClubStudents(selectedClub.club_name, newDate);
+      loadClubStudents(selectedClub, newDate);
     }
   };
 
@@ -298,62 +175,6 @@ export default function TeacherClubPage() {
 
     setAttendanceStatus(updatedSt);
     setEvaluations(updatedEv);
-  };
-
-  const handleSaveAttendance = async () => {
-    if (!selectedClub || !attendanceDate || students.length === 0 || loadError || loading || savingAttendance) return;
-
-    const marked = students.filter(s => VALID_STATUSES.has(attendanceStatus[s.id]));
-    if (marked.length === 0) {
-      await Swal.fire({ icon: "warning", title: "ยังไม่ได้เช็คชื่อ", text: "กรุณาเลือกสถานะนักเรียนก่อนกดบันทึก" });
-      return;
-    }
-    if (marked.length < students.length) {
-      const confirm = await Swal.fire({
-        icon: "question", title: "มีนักเรียนที่ยังไม่ได้เช็คชื่อ",
-        text: `เช็คแล้ว ${marked.length} จาก ${students.length} คน ระบบจะบันทึกเฉพาะคนที่เช็คแล้วเท่านั้น`,
-        showCancelButton: true, confirmButtonText: "บันทึกเฉพาะที่เช็คแล้ว", cancelButtonText: "กลับไปเช็คชื่อ",
-      });
-      if (!confirm.isConfirmed) return;
-    }
-
-    const payload = Array.from(new Map(marked.map(s => [s.id, {
-      activity_type: "CLUB",
-      activity_id: `CLUB_${selectedClub.club_name}`,
-      student_key: s.id,
-      attendance_date: attendanceDate,
-      status: attendanceStatus[s.id],
-      evaluation: evaluations[s.id] || "มผ",  // เกณฑ์เดิม 14 ครั้ง ยังไม่เปลี่ยนโดยไม่รับรองระเบียบ
-      updated_at: new Date().toISOString(),
-    }])).values());
-
-    setSavingAttendance(true);
-    try {
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError || !user) throw new Error("กรุณาเข้าสู่ระบบก่อนบันทึกการเช็คชื่อ");
-      const { error } = await supabase
-        .from("attendance_records")
-        .upsert(payload, { onConflict: "activity_type,activity_id,student_key,attendance_date" });
-      if (error) throw new Error(error.message);
-
-      const verified = await loadClubStudents(selectedClub.club_name, attendanceDate); // อ่านจากฐานข้อมูลอีกครั้งเพื่อยืนยันการทำงาน
-      if (!verified) {
-        await Swal.fire({ icon: "warning", title: "บันทึกแล้ว แต่ยังตรวจสอบผลไม่ได้", text: "ฐานข้อมูลตอบรับการบันทึก แต่การโหลดข้อมูลกลับล้มเหลว โปรดตรวจสอบก่อนบันทึกซ้ำ" });
-        return;
-      }
-      await Swal.fire({
-        icon: "success", title: "บันทึกเช็คชื่อสำเร็จ",
-        text: `บันทึกกิจกรรมชุมนุม ${marked.length} คน ประจำวันที่ ${attendanceDate}`,
-        confirmButtonColor: "#2563eb",
-      });
-    } catch (err) {
-      await Swal.fire({
-        icon: "error", title: "บันทึกไม่สำเร็จ",
-        text: err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการบันทึกข้อมูล",
-      });
-    } finally {
-      setSavingAttendance(false);
-    }
   };
 
   const displayedStudents = students.filter((s) => {
@@ -390,28 +211,17 @@ export default function TeacherClubPage() {
         {/* Search Component */}
         <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
           <h2 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-            <span>🔍</span> ค้นหากิจกรรมชุมนุมของคุณครู
+            <span>🔍</span> กิจกรรมชุมนุมที่ได้รับมอบหมาย
           </h2>
 
-          <form onSubmit={handleSearchSubmit} className="flex gap-2">
-            <input
-              type="text"
-              list="teacher-names-list"
-              placeholder="พิมพ์ชื่อ-สกุล คุณครู..."
-              value={searchTeacher}
-              onChange={handleSearchInputChange}
-              className="flex-1 px-4 py-2.5 border border-slate-200 rounded-xl text-xs focus:ring-2 focus:ring-purple-500 outline-none"
-            />
-            <datalist id="teacher-names-list">
-              {teacherDatalist.map((name, i) => (
-                <option key={`t-name-${i}`} value={name} />
-              ))}
-            </datalist>
-
-            <button type="submit" className="px-6 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all">
-              ค้นหา
-            </button>
-          </form>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
+            <div><p className="font-semibold">{searchTeacher || "บัญชีครู"}</p><p className="text-xs text-slate-500">{academicYear ? `ปีการศึกษา ${academicYear} · ` : ""}ตรวจสอบจากทะเบียนครูกลาง</p></div>
+            {needsLogin && <Link href="/login" className="rounded-xl bg-red-700 px-4 py-2 text-sm font-bold text-white">เข้าสู่ระบบ</Link>}
+            <button disabled={loading} onClick={()=>void loadIdentity(attendanceDate)} className="rounded-xl border bg-white px-4 py-2 text-sm font-bold disabled:opacity-50">รีเฟรช</button>
+          </div>
+          {identityError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{identityError}</p>}
+          {reviewCount>0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">พบ {reviewCount} รายการที่ต้องตรวจสอบการมอบหมายกับแอดมิน</p>}
+          <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">ทดสอบ Phase 2.4A: อ่านข้อมูลและทดลองเลือกสถานะได้ แต่ยังไม่บันทึกผลจริงจนกว่าจะตรวจสิทธิ์ฐานข้อมูลครบ</p>
 
           {loading ? (
             <p className="text-xs text-slate-400 py-4 text-center">กำลังค้นหากิจกรรมชุมนุม...</p>
@@ -424,7 +234,7 @@ export default function TeacherClubPage() {
                     key={club.id}
                     onClick={() => {
                       setSelectedClub(club);
-                      loadClubStudents(club.club_name, attendanceDate);
+                      loadClubStudents(club, attendanceDate);
                     }}
                     className={`px-4 py-2.5 rounded-2xl border text-xs font-bold transition-all flex items-center gap-2 ${
                       selectedClub?.id === club.id
@@ -496,6 +306,7 @@ export default function TeacherClubPage() {
               </div>
             </div>
 
+            {unmatched>0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{unmatched} รายการไม่ตรงกับทะเบียนนักเรียนปัจจุบันหรือซ้ำ จึงไม่แสดงในรอบทดสอบ กรุณาตรวจสอบกับแอดมิน</p>}
             {loadError && (
               <div role="alert" className="p-4 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-800 font-bold">
                 ⚠️ {loadError} — ยังไม่สามารถบันทึกได้
@@ -624,7 +435,7 @@ export default function TeacherClubPage() {
         {selectedClub && students.length > 0 && <div aria-hidden="true" className="h-40 sm:h-28" />}
       </div>
 
-      {/* แถบบันทึกติดขอบล่างหน้าจอ — ใช้ปุ่มและฟังก์ชันบันทึกเดิม */}
+      {/* แถบสถานะรอบทดสอบอ่านอย่างเดียว */}
       {selectedClub && students.length > 0 && (
         <div
           className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 pt-3 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md sm:px-6"
@@ -642,12 +453,12 @@ export default function TeacherClubPage() {
             </div>
             <button
               type="button"
-              onClick={handleSaveAttendance}
-              disabled={savingAttendance || loading || !!loadError}
+              
+              disabled
               className="w-full shrink-0 rounded-xl bg-purple-600 px-6 py-3 text-sm font-bold text-white shadow-md transition-colors hover:bg-purple-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-              aria-label="บันทึกหรืออัปเดตผลเช็คชื่อกิจกรรม"
+              aria-label="ยังไม่เปิดบันทึกผลจริง"
             >
-              {savingAttendance ? "⏳ กำลังบันทึก..." : "💾 บันทึก / อัปเดตการเช็คชื่อ"}
+              ยังไม่เปิดบันทึกผลจริง
             </button>
           </div>
         </div>

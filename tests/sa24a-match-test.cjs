@@ -1,0 +1,21 @@
+// Run with npm dependencies installed: node tests/sa24a-match-test.cjs
+const assert=require('node:assert/strict');const fs=require('node:fs');const ts=require('typescript');const path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../src/lib/sa-activity-match.ts'),'utf8');
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const mod={exports:{}};new Function('module','exports',js)(mod,mod.exports);const {matchesName,uniqueName,uniformMatch}=mod.exports;
+assert.equal(matchesName('ครูสมชาย ใจดี','นายสมชาย  ใจดี'),true);
+assert.equal(matchesName('"ครูสมชาย ใจดี",ครูสมหญิง ดีใจ','นางสาวสมหญิง ดีใจ'),true);
+assert.equal(matchesName('ครูสมชาย ใจดีมาก','นายสมชาย ใจดี'),false);
+assert.equal(matchesName('ครูสมชาย ใจดี','Somchai Jaidee'),false);
+assert.equal(matchesName('EMPTY',''),false);
+assert.equal(uniqueName([{full_name:'นายสมชาย ใจดี'},{full_name:'ครูสมชาย ใจดี'}],'นายสมชาย ใจดี'),false);
+assert.equal(uniqueName([{full_name:'นายสมชาย ใจดี'}],'นายสมชาย ใจดี'),true);
+const a={activity_name:'ลูกเสือ',grade_level:'ม.1',group_no:'1',division_no:'กอง 2'};
+const r={activity_name:'ลูกเสือ',grade_level:'1',level_1:'1',level_2:'กอง 2'};
+assert.equal(uniformMatch(r,a),true);
+assert.equal(uniformMatch({...r,level_2:'กอง 3'},a),false);
+assert.equal(uniformMatch({...r,level_1:'2'},a),false);
+assert.equal(uniformMatch({...r,grade_level:'2'},a),false);
+assert.equal(uniformMatch(r,{...a,division_no:''}),false);
+assert.equal(uniformMatch({...r,activity_name:'เนตรนารี'},a),false);
+console.log('SA 2.4A: 13 matching assertions passed');

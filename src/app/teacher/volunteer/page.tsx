@@ -1,9 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import Swal from "sweetalert2";
+import { activityPreview, ActivityPreviewError } from "@/lib/sa-activity-preview-client";
+
+// Temporary local verification phase: never mutate attendance or volunteer records.
+const PREVIEW_ONLY = true;
 
 export default function TeacherVolunteerApprovalPage() {
   const [pendingRecords, setPendingRecords] = useState<any[]>([]);
@@ -31,11 +35,22 @@ export default function TeacherVolunteerApprovalPage() {
   const [classDriveUrl, setClassDriveUrl] = useState("");
   const [submittingClass, setSubmittingClass] = useState(false);
 
+  const requestId=useRef(0);
   useEffect(() => {
-    fetchAdvisorRecords();
+    void fetchAdvisorRecords();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const {data:{subscription}}=supabase.auth.onAuthStateChange(event=>{
+      if(event!=="SIGNED_OUT"&&event!=="SIGNED_IN"&&event!=="USER_UPDATED")return;
+      ++requestId.current;clearTimeout(timer);
+      setAssignedClasses([]);setPendingRecords([]);setApprovedRecords([]);setStudentSummaries([]);setSelectedStudentCards([]);setShowClassModal(false);
+      if(event==="SIGNED_OUT") {setAdvisorState("needs-login");setAdvisorNotice("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");setLoading(false);}
+      else {setAdvisorState("loading");setLoading(true);timer=setTimeout(()=>void fetchAdvisorRecords(),0);}
+    });
+    return ()=>{++requestId.current;clearTimeout(timer);subscription.unsubscribe();};
   }, []);
 
   const fetchAdvisorRecords = async () => {
+    const seq=++requestId.current;
     setLoading(true);
     setAdvisorState("loading");
     setAdvisorNotice("");
@@ -47,81 +62,14 @@ export default function TeacherVolunteerApprovalPage() {
     setSelectedStudentCards([]);
 
     try {
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError) throw new Error(`ตรวจสอบบัญชีไม่สำเร็จ: ${authError.message}`);
-      const user = authData.user;
-      if (!user) {
-        setAdvisorState("needs-login");
-        setAdvisorNotice("กรุณาเข้าสู่ระบบกิจกรรมด้วยบัญชีครูที่ปรึกษาก่อน (การเปิดเบราว์เซอร์ด้วยบัญชี Google อย่างเดียวไม่เท่ากับเข้าสู่ Supabase Auth)");
-        return;
-      }
-
-      const userEmail = user.email?.trim().toLowerCase();
-      if (!userEmail) throw new Error("บัญชี Supabase Auth นี้ไม่มีอีเมลสำหรับตรวจสอบครูที่ปรึกษา");
-
-      // ไม่ประกอบ .or() เป็นข้อความเอง: ถ้าเงื่อนไขหนึ่งผิดจะไม่ทำให้ทั้งคำค้นล้มเหลว
-      // รองรับแถวเดิมที่ teacher_id เป็น NULL และยังเชื่อมผ่าน teacher_email ได้
-      const [{ data: byEmail, error: emailError }, { data: byId, error: idError }] =
-        await Promise.all([
-          supabase.from("classroom_advisors")
-            .select("grade_level, classroom")
-            .ilike("teacher_email", userEmail),
-          supabase.from("classroom_advisors")
-            .select("grade_level, classroom")
-            .eq("teacher_id", user.id),
-        ]);
-
-      if (emailError || idError) {
-        throw new Error(`ตรวจข้อมูลครูที่ปรึกษาไม่สำเร็จ: ${emailError?.message || idError?.message}`);
-      }
-
-      const foundRooms = [...(byEmail ?? []), ...(byId ?? [])];
-      const seen = new Set<string>();
-      const advisorMap = foundRooms.filter((room) => {
-        const key = `${String(room.grade_level).replace(/^ม\./, "").trim()}/${String(room.classroom).trim()}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-
-      if (advisorMap.length === 0) {
-        setAdvisorState("not-assigned");
-        setAdvisorNotice("เข้าสู่ระบบแล้ว แต่ยังไม่พบห้องที่ปรึกษาของบัญชีนี้ใน classroom_advisors กรุณาตรวจความตรงกันของอีเมลในทะเบียน (รวมช่องว่างหน้า/หลัง)");
-        return;
-      }
+      const result=await activityPreview("VOLUNTEER");
+      if(seq!==requestId.current)return;
+      const advisorMap=result.assignments as any[];
+      if(!advisorMap.length){setAdvisorState("not-assigned");setAdvisorNotice("ยังไม่พบห้องที่ปรึกษาปีปัจจุบันของบัญชีนี้");return;}
       setAssignedClasses(advisorMap);
-
-      const allStudents: any[] = [];
-      for (const room of advisorMap) {
-        const cleanGrade = String(room.grade_level).replace(/^ม\./, "").trim();
-        const gradeVariants = [cleanGrade, `ม.${cleanGrade}`];
-        const cleanClassroom = String(room.classroom).trim();
-
-        const { data: stds, error: studentError } = await supabase
-          .from("profiles")
-          .select("id, full_name, student_id_card, grade_level, classroom")
-          .in("grade_level", gradeVariants)
-          .eq("classroom", cleanClassroom)
-          .order("student_id_card", { ascending: true });
-        if (studentError) throw new Error(`ดึงรายชื่อนักเรียนห้อง ม.${cleanGrade}/${cleanClassroom} ไม่สำเร็จ: ${studentError.message}`);
-        if (stds) allStudents.push(...stds);
-      }
-      const uniqueStudents = [...new Map(allStudents.map((s) => [s.id, s])).values()];
-      const studentIds = uniqueStudents.map((s) => s.id);
-
-      if (studentIds.length === 0) {
-        setAdvisorNotice("พบห้องที่ปรึกษาแล้ว แต่ยังไม่พบนักเรียนของห้องนี้ใน profiles (อาจยังไม่มีบัญชีนักเรียนในระบบ) ต้องตรวจ student_database เพิ่มเติมก่อนจัดทำรายงาน");
-        setAdvisorState("ready");
-        return;
-      }
-
-      const { data: records, error: recordsError } = await supabase
-        .from("volunteer_records")
-        .select("*, profiles!inner(full_name, grade_level, classroom, student_id_card)")
-        .in("student_id", studentIds)
-        .order("created_at", { ascending: false });
-      if (recordsError) throw new Error(`อ่านคำขอจิตอาสาไม่สำเร็จ: ${recordsError.message}`);
-      const safeRecords = records ?? [];
+      const uniqueStudents=result.students as any[];
+      const safeRecords=result.records as any[];
+      if(result.missing>0)setAdvisorNotice(`ปีการศึกษา ${result.year} · มีนักเรียน ${result.missing} คนที่ยังจับคู่ Profiles ไม่ได้หรือข้อมูลขัดแย้ง แสดงรายชื่อครบจากทะเบียนกลาง แต่ยังสรุปประวัติและผลไม่ได้`);
       setPendingRecords(safeRecords.filter((r) => r.status === "PENDING"));
       setApprovedRecords(safeRecords.filter((r) => r.status !== "PENDING"));
 
@@ -140,18 +88,18 @@ export default function TeacherVolunteerApprovalPage() {
           approvedMinutes: totalMins % 60,
           totalMinutes: totalMins,
           requiredHours,
-          isPass: totalMins >= requiredHours * 60,
+          isPass: student.profileMatched ? totalMins >= requiredHours * 60 : null,
           recordCount: approved.length,
         };
       });
       setStudentSummaries(summaries);
       setAdvisorState("ready");
     } catch (err) {
-      console.error("Failed to load teacher volunteer advisor data", err);
-      setAdvisorState("error");
+      if(seq!==requestId.current)return;
+      setAdvisorState(err instanceof ActivityPreviewError && err.status===401 ? "needs-login" : "error");
       setAdvisorNotice(err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการอ่านข้อมูลครูที่ปรึกษา");
     } finally {
-      setLoading(false);
+      if(seq===requestId.current)setLoading(false);
     }
   };
 
@@ -207,6 +155,7 @@ export default function TeacherVolunteerApprovalPage() {
   };
 
   const handleForcePassStudent = async (student: any) => {
+    if (PREVIEW_ONLY) return;
     const confirm = await Swal.fire({
       title: `ประเมินผล "ผ" (ผ่าน)?`,
       text: `ต้องการปรับผลการประเมินของ "${student.full_name}" ให้เป็นผ่านเกณฑ์ใช่หรือไม่?`,
@@ -256,6 +205,7 @@ export default function TeacherVolunteerApprovalPage() {
   };
 
   const handleForceFailStudent = async (student: any) => {
+    if (PREVIEW_ONLY) return;
     const confirm = await Swal.fire({
       title: `ประเมินผล "มผ" (ไม่ผ่าน)?`,
       text: `ต้องการปรับผลการประเมินของ "${student.full_name}" ให้เป็นไม่ผ่านเกณฑ์ใช่หรือไม่?`,
@@ -289,6 +239,7 @@ export default function TeacherVolunteerApprovalPage() {
   };
 
   const handleBatchPassSelected = async () => {
+    if (PREVIEW_ONLY) return;
     if (selectedStudentCards.length === 0) return;
 
     const selectedStudents = studentSummaries.filter((s) =>
@@ -364,6 +315,7 @@ export default function TeacherVolunteerApprovalPage() {
   };
 
   const handleBatchFailSelected = async () => {
+    if (PREVIEW_ONLY) return;
     if (selectedStudentCards.length === 0) return;
 
     const selectedStudents = studentSummaries.filter((s) =>
@@ -424,6 +376,7 @@ export default function TeacherVolunteerApprovalPage() {
   };
 
   const handleBulkPassClass = async () => {
+    if (PREVIEW_ONLY) return;
     if (studentSummaries.length === 0) return;
 
     const confirm = await Swal.fire({
@@ -495,6 +448,7 @@ export default function TeacherVolunteerApprovalPage() {
   };
 
   const handleBulkFailClass = async () => {
+    if (PREVIEW_ONLY) return;
     if (studentSummaries.length === 0) return;
 
     const confirm = await Swal.fire({
@@ -555,6 +509,7 @@ export default function TeacherVolunteerApprovalPage() {
     newStatus: "APPROVED" | "REJECTED",
     studentName: string
   ) => {
+    if (PREVIEW_ONLY) return;
     const actionText = newStatus === "APPROVED" ? "อนุมัติ" : "ปฏิเสธ";
 
     const confirmResult = await Swal.fire({
@@ -591,6 +546,7 @@ export default function TeacherVolunteerApprovalPage() {
   };
 
   const handleApproveAll = async () => {
+    if (PREVIEW_ONLY) return;
     if (pendingRecords.length === 0) return;
 
     const confirmResult = await Swal.fire({
@@ -629,6 +585,7 @@ export default function TeacherVolunteerApprovalPage() {
   };
 
   const handleSaveClassActivity = async (e: React.FormEvent) => {
+    if (PREVIEW_ONLY) { e.preventDefault(); return; }
     e.preventDefault();
     if (studentSummaries.length === 0) {
       Swal.fire({
@@ -679,7 +636,7 @@ export default function TeacherVolunteerApprovalPage() {
   };
 
   const handleExportExcel = () => {
-    if (studentSummaries.length === 0) return;
+    if (studentSummaries.length === 0 || studentSummaries.some(s=>!s.profileMatched)) return;
 
     const headers = [
       "เลขประจำตัว",
@@ -790,6 +747,7 @@ export default function TeacherVolunteerApprovalPage() {
 
           <div className="flex flex-wrap gap-2">
             <button
+              disabled={PREVIEW_ONLY}
               onClick={() => setShowClassModal(true)}
               className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5"
             >
@@ -799,6 +757,7 @@ export default function TeacherVolunteerApprovalPage() {
           </div>
         </div>
 
+        <p className="rounded-xl bg-amber-50 border border-amber-200 p-4 text-sm text-amber-800">Phase 2.4A · ทดสอบการอ่านข้อมูลเท่านั้น ยังไม่อนุมัติหรือบันทึกชั่วโมงจริงจนกว่าจะตรวจสิทธิ์ฐานข้อมูลครบ</p>
         {advisorNotice && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" role="status">
             {advisorNotice}
@@ -848,6 +807,7 @@ export default function TeacherVolunteerApprovalPage() {
 
           {tab === "PENDING" && pendingRecords.length > 0 && (
             <button
+              disabled={PREVIEW_ONLY}
               onClick={handleApproveAll}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5"
             >
@@ -867,18 +827,20 @@ export default function TeacherVolunteerApprovalPage() {
                 </h2>
                 <div className="text-xs font-bold text-slate-500 flex gap-3 mt-1">
                   <span className="text-emerald-600">
-                    ผ่าน (ผ): {studentSummaries.filter((s) => s.isPass).length} คน
+                    ผ่าน (ผ): {studentSummaries.filter((s) => s.isPass === true).length} คน
                   </span>
                   <span className="text-rose-600">
-                    ไม่ผ่าน (มผ): {studentSummaries.filter((s) => !s.isPass).length} คน
+                    ไม่ผ่าน (มผ): {studentSummaries.filter((s) => s.isPass === false).length} คน
                   </span>
+                  <span className="text-amber-700">รอตรวจสอบ: {studentSummaries.filter(s=>s.isPass === null).length} คน</span>
+                  <span>ทั้งหมด: {studentSummaries.length} คน</span>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={handleBulkPassClass}
-                  disabled={studentSummaries.length === 0}
+                  disabled={PREVIEW_ONLY || studentSummaries.length === 0}
                   title="ปรับผลการประเมินนักเรียนทุกคนในห้องประจำชั้นเป็นผ่าน (ผ)"
                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1"
                 >
@@ -888,7 +850,7 @@ export default function TeacherVolunteerApprovalPage() {
 
                 <button
                   onClick={handleBulkFailClass}
-                  disabled={studentSummaries.length === 0}
+                  disabled={PREVIEW_ONLY || studentSummaries.length === 0}
                   title="ปรับผลการประเมินนักเรียนทุกคนในห้องประจำชั้นเป็นไม่ผ่าน (มผ)"
                   className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1"
                 >
@@ -898,7 +860,7 @@ export default function TeacherVolunteerApprovalPage() {
 
                 <button
                   onClick={handleExportExcel}
-                  disabled={studentSummaries.length === 0}
+                  disabled={studentSummaries.some(s=>!s.profileMatched) || studentSummaries.length === 0}
                   className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1.5"
                 >
                   <span>📥</span>
@@ -921,7 +883,8 @@ export default function TeacherVolunteerApprovalPage() {
 
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={handleBatchPassSelected}
+                    disabled={PREVIEW_ONLY}
+              onClick={handleBatchPassSelected}
                     className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1"
                   >
                     <span>✅</span>
@@ -929,7 +892,8 @@ export default function TeacherVolunteerApprovalPage() {
                   </button>
 
                   <button
-                    onClick={handleBatchFailSelected}
+                    disabled={PREVIEW_ONLY}
+              onClick={handleBatchFailSelected}
                     className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1"
                   >
                     <span>❌</span>
@@ -981,7 +945,7 @@ export default function TeacherVolunteerApprovalPage() {
 
                       return (
                         <tr
-                          key={s.id}
+                          key={s.rowKey}
                           className={`transition-colors ${
                             isSelected ? "bg-blue-50/70" : "hover:bg-slate-50"
                           }`}
@@ -1004,7 +968,7 @@ export default function TeacherVolunteerApprovalPage() {
                             ม.{s.grade_level?.toString().replace(/^ม\./, "")}/{s.classroom}
                           </td>
                           <td className="p-3 border-r text-center font-bold text-emerald-700">
-                            {s.approvedHours} ชม. {s.approvedMinutes} น.
+                            {s.profileMatched ? `${s.approvedHours} ชม. ${s.approvedMinutes} น.` : "—"}
                           </td>
                           <td className="p-3 border-r text-center text-slate-500">
                             {s.requiredHours} ชม.
@@ -1012,26 +976,28 @@ export default function TeacherVolunteerApprovalPage() {
                           <td className="p-3 border-r text-center">
                             <span
                               className={`px-3 py-1 rounded-lg font-black text-xs inline-block ${
-                                s.isPass
+                                s.isPass === null ? "bg-amber-100 text-amber-800 border border-amber-300" : s.isPass
                                   ? "bg-emerald-100 text-emerald-800 border border-emerald-300"
                                   : "bg-rose-100 text-rose-800 border border-rose-300"
                               }`}
                             >
-                              {s.isPass ? "ผ (ผ่าน)" : "มผ (ไม่ผ่าน)"}
+                              {s.isPass === null ? "รอตรวจสอบ" : s.isPass ? "ผ (ผ่าน)" : "มผ (ไม่ผ่าน)"}
                             </span>
                           </td>
 
                           <td className="p-3 text-center">
                             <div className="flex items-center justify-center gap-1">
                               <button
-                                onClick={() => handleForcePassStudent(s)}
+                                disabled={PREVIEW_ONLY}
+              onClick={() => handleForcePassStudent(s)}
                                 title="ปรับประเมินเป็นผ่าน (ผ)"
                                 className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold text-[11px] rounded-lg border border-emerald-300 transition-all"
                               >
                                 ✅ ผ
                               </button>
                               <button
-                                onClick={() => handleForceFailStudent(s)}
+                                disabled={PREVIEW_ONLY}
+              onClick={() => handleForceFailStudent(s)}
                                 title="ปรับประเมินเป็นไม่ผ่าน (มผ)"
                                 className="px-2 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-[11px] rounded-lg border border-rose-300 transition-all"
                               >
@@ -1112,6 +1078,7 @@ export default function TeacherVolunteerApprovalPage() {
                       {r.status === "PENDING" ? (
                         <div className="flex items-center gap-2 shrink-0 w-full md:w-auto">
                           <button
+                            disabled={PREVIEW_ONLY}
                             onClick={() =>
                               handleUpdateStatus(r.id, "APPROVED", student?.full_name)
                             }
@@ -1120,6 +1087,7 @@ export default function TeacherVolunteerApprovalPage() {
                             ✅ อนุมัติ
                           </button>
                           <button
+                            disabled={PREVIEW_ONLY}
                             onClick={() =>
                               handleUpdateStatus(r.id, "REJECTED", student?.full_name)
                             }
