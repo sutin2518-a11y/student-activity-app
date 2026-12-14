@@ -10,7 +10,7 @@ import { emptyPlacements, certificateAward, type CertificateContext, type Certif
 type DirectMember = {id:string;name:string;position:number|null};
 type DirectEntry = {id:string; school_name:string; entry_name:string; athletes:string[];members?:DirectMember[]};
 const isAthletics=(e:CertificateEvent)=>e.event_code?.startsWith("GS3-AT-")===true;
-type DirectContext = {event_id:string; allowed:boolean; reason:string; entries:DirectEntry[]; counts:number[]; three_team_exception?:boolean; boxing_direct?:boolean; athletics_direct?:boolean;athlete_count?:number};
+type DirectContext = {event_id:string; allowed:boolean; reason:string; entries:DirectEntry[]; counts:number[]; three_team_exception?:boolean; takraw_pending_bronze?:boolean; boxing_direct?:boolean; athletics_direct?:boolean;athlete_count?:number};
 type Label = CertificatePlacement & { school: string; entry_name: string };
 type Receipt = { consistent: boolean; ranks: number; medals: number; certificates: number };
 type Preview = { event_id: string; total: number; done: number; status: string; placements: CertificatePlacement[]; labels: Label[]; receipt: Receipt | null; can_record: boolean };
@@ -28,6 +28,46 @@ function validEventId(id:string){return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 function awardName(p:CertificatePlacement){return certificateAward(p.rank,"award")+(p.rank===3&&p.slot===2?" (ร่วม)":"");}
 const sports:Record<string,string>={FB:"football",FS:"futsal",BB:"basketball",VB:"volleyball",ST:"takraw",PT:"petanque",TT:"table-tennis",BX:"boxing",AT:"athletics",ES:"esports"};
 function sportHref(e:CertificateEvent){const code=e.event_code||"",key=code.split("-")[1];return sports[key]?`/group-sports/${sports[key]}?code=${encodeURIComponent(code)}${key==="ES"?"&tab=matches":""}`:"/group-sports";}
+
+// The only post-publication append path: missing second bronze in takraw UM 2569.
+type LateBronzeContext={event_id:string;pending:boolean;updated_at?:string;entries:DirectEntry[]};
+function TakrawLateBronze({eventId,onSaved}:{eventId:string;onSaved:(message:string)=>void}){
+  const [data,setData]=useState<LateBronzeContext|null>(null),[selected,setSelected]=useState("");
+  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState("");
+  const active=useRef(false),seq=useRef(0),mutation=useRef(false);
+  const refresh=useCallback(async()=>{
+    const request=++seq.current;setLoading(true);setError("");setSelected("");setData(null);
+    try{
+      const r=await supabase.rpc("sports_takraw_late_bronze_context_594l93",{p_event:eventId});if(r.error)throw r.error;
+      const d=r.data as LateBronzeContext;
+      if(!d||d.event_id!==eventId||!Array.isArray(d.entries)||(d.pending&&!d.updated_at))throw new Error("ข้อมูลรายการไม่ตรงกัน");
+      if(active.current&&request===seq.current)setData(d);
+    }catch(e){if(active.current&&request===seq.current)setError(errorText(e));}
+    finally{if(active.current&&request===seq.current)setLoading(false);}
+  },[eventId]);
+  useEffect(()=>{active.current=true;void refresh();return()=>{active.current=false;seq.current++;};},[refresh]);
+  async function append(){
+    if(mutation.current||busy||loading||!data?.pending||!data.updated_at)return;
+    const entry=data.entries.find(e=>e.id===selected);if(!entry)return;
+    mutation.current=true;setBusy(true);setError("");
+    try{
+      if(!await sportsConfirm(`รับรองว่า ${entry.school_name} ได้อันดับ 3 ร่วมตามผลจริง และส่งรายชื่อครบแล้ว? จะเพิ่มเฉพาะทีมนี้`))return;
+      const r=await supabase.rpc("sports_takraw_late_bronze_submit_594l93",{p_event:eventId,p_entry:entry.id,p_expected_updated_at:data.updated_at,p_confirm:true});if(r.error)throw r.error;
+      const receipt=r.data as Receipt&{new_certificates:number;numbering_enabled:boolean};
+      if(!receipt?.consistent||receipt.medals!==4)throw new Error("กรุณาโหลดผลล่าสุดเพื่อตรวจสอบ");
+      if(active.current)onSaved(`เพิ่มอันดับ 3 ร่วมสำเร็จ · ${receipt.new_certificates} เกียรติบัตรใหม่${receipt.numbering_enabled?"":" · ตรวจสอบการจัดสรรเลขในทะเบียนกลาง"}`);
+    }catch(e){if(active.current)setError(errorText(e));}
+    finally{mutation.current=false;if(active.current)setBusy(false);}
+  }
+  if(!loading&&!error&&!data?.pending)return null;
+  return <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 p-4 space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><b>🥉 อันดับ 3 ร่วม (ทีมที่ 2)</b><button type="button" className={secondary} disabled={loading||busy} onClick={()=>void refresh()}>โหลดรายชื่อใหม่</button></div>
+    {loading?<p className="text-sm">กำลังโหลดรายชื่อ...</p>:error?<p role="alert" className="text-sm text-red-800">{error}</p>:data?.entries.length===0?<p className="text-sm">รอโรงเรียนส่งรายชื่อ</p>:data?.pending?<>
+      <label className="block text-sm font-bold">โรงเรียน<select className="mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2" value={selected} disabled={busy} onChange={e=>setSelected(e.target.value)}><option value="">เลือกโรงเรียน</option>{data.entries.map(e=><option key={e.id} value={e.id}>{e.school_name} — {e.athletes.join(" / ")||e.entry_name}</option>)}</select></label>
+      <button type="button" className={primary} disabled={!selected||busy} onClick={()=>void append()}>{busy?"กำลังบันทึก...":"เพิ่มอันดับ 3 ร่วม"}</button>
+    </>:null}
+  </div>;
+}
 
 // Exactly one event. Never fall back to the first event on invalid links or missing rights.
 export default function ScopedSportAwards({eventId}:{eventId:string}) {
@@ -147,7 +187,7 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
     mutation.current=true;setBusy(true);setDirectError("");setNotice("");
     try{
       const summary=picks.map((p,i)=>{const en=direct?.entries.find(e=>e.id===p.entry_id);return `อันดับ ${p.rank}${p.slot===2?" ร่วม":""}: ${en?.school_name||""} ${(direct?.athletics_direct?selectedMembers(p,i).map(m=>m.name).join(" / "):en?.athletes.join(" / "))||en?.entry_name||""}`;}).join("\n");
-      if(!await sportsConfirm(`ยืนยันผลอย่างเป็นทางการของ ${event.sport_name}\n${summary}${direct?.three_team_exception?"\nรับรองว่ามีผู้แข่งขันจริง 3 ทีม และผู้จัดอนุญาตให้มีอันดับ 3 เพียงทีมเดียว":""}\nระบบจะประกาศผล เหรียญ และเกียรติบัตร โดยไม่สร้างคะแนนรายคู่${direct?.boxing_direct?"\nมวย: ประกาศแล้วจะล็อกการนำเข้าสาย/ผลชกย้อนหลัง และยังไม่มีเมนูแก้ไขผลมวยหลังประกาศ":""}`))return;
+      if(!await sportsConfirm(`ยืนยันผลอย่างเป็นทางการของ ${event.sport_name}\n${summary}${direct?.takraw_pending_bronze&&bronze===1?"\nรับรองว่าอันดับ 3 ร่วมอีกทีมยังไม่ส่งรายชื่อและจะเพิ่มภายหลัง":direct?.three_team_exception?"\nรับรองว่ามีผู้แข่งขันจริง 3 ทีม และผู้จัดอนุญาตให้มีอันดับ 3 เพียงทีมเดียว":""}\nระบบจะประกาศผล เหรียญ และเกียรติบัตร โดยไม่สร้างคะแนนรายคู่${direct?.boxing_direct?"\nมวย: ประกาศแล้วจะล็อกการนำเข้าสาย/ผลชกย้อนหลัง และยังไม่มีเมนูแก้ไขผลมวยหลังประกาศ":""}`))return;
       const r=direct?.athletics_direct
         ?await supabase.rpc("sports_ath_direct_submit_594i",{p_event:event.id,p_awards:picks.map((p,i)=>({...p,members:selectedMembers(p,i).map(m=>({id:m.id,name:m.name}))})),p_confirm:true})
         :await supabase.rpc("sports_direct_award_submit_v1",{p_event:event.id,p_awards:picks,p_bronze:bronze,p_confirm:true});if(r.error)throw r.error;
@@ -204,16 +244,17 @@ export default function ScopedSportAwards({eventId}:{eventId:string}) {
           {direct&&!direct.allowed&&<p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{direct.reason||"ยังไม่พร้อมบันทึกอันดับโดยตรง"}</p>}
           {direct?.allowed&&<>
             {direct.athletics_direct&&<p className="text-sm text-slate-700">เลือกอันดับและนักกีฬาตามผลจริงได้โดยตรง ไม่ต้องบันทึกรายงานตัวหรือปิดผลรอบชิงก่อน</p>}
-            {(direct.counts.length>1)&&<label className="block text-sm font-bold">จำนวนอันดับ 3<select className="mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2" disabled={busy} value={bronze??""} onChange={e=>chooseBronze(e.target.value===""?null:Number(e.target.value))}><option value="">เลือกจำนวนอันดับ 3</option>{direct.counts.map(n=><option key={n} value={n}>{n===2?"อันดับ 3 ร่วม (2 เหรียญทองแดง)":n===1?"อันดับ 3 เพียง 1 คน/ทีม":"ไม่มีอันดับ 3"}</option>)}</select></label>}
+            {(direct.counts.length>1)&&<label className="block text-sm font-bold">จำนวนอันดับ 3<select className="mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2" disabled={busy} value={bronze??""} onChange={e=>chooseBronze(e.target.value===""?null:Number(e.target.value))}><option value="">เลือกจำนวนอันดับ 3</option>{direct.counts.map(n=><option key={n} value={n}>{n===2?"อันดับ 3 ร่วม (2 เหรียญทองแดง)":n===1?(direct.takraw_pending_bronze?"บันทึก 3 ทีมก่อน (รออันดับ 3 ร่วมอีกทีม)":"อันดับ 3 เพียง 1 คน/ทีม"):"ไม่มีอันดับ 3"}</option>)}</select></label>}
             {picks.map((p,i)=><div key={`${p.rank}-${p.slot}`} className={`rounded-xl border p-3 ${p.rank===1?"border-amber-200 bg-amber-50":p.rank===2?"border-slate-200 bg-slate-50":"border-orange-200 bg-orange-50"}`}><label className="block font-bold" htmlFor={`direct-${i}`}>{p.rank===1?"🥇":p.rank===2?"🥈":"🥉"} อันดับ {p.rank}{p.slot===2?" ร่วม":""} — {awardName(p)}</label><select id={`direct-${i}`} className="mt-3 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm" disabled={busy} value={p.entry_id} onChange={e=>{const id=e.target.value;setConfirmed(false);setPicks(old=>old.map((x,j)=>j===i?{...x,entry_id:id}:x));const members=direct.entries.find(en=>en.id===id)?.members??[];setMemberPicks(old=>({...old,[i]:members.length===direct.athlete_count?members.map(m=>m.id):[]}));}}><option value="">เลือกโรงเรียน / ผู้แข่งขัน</option>{direct.entries.map(en=><option key={en.id} value={en.id} disabled={picks.some((x,j)=>j!==i&&x.entry_id===en.id)}>{en.school_name} — {en.athletes.join(" / ")||en.entry_name}</option>)}</select>{direct.athletics_direct&&p.entry_id&&<div className="mt-3 space-y-1"><p className="text-sm font-bold">ผู้ได้รับรางวัล ({selectedMembers(p,i).length}/{direct.athlete_count} คน)</p>{(direct.entries.find(en=>en.id===p.entry_id)?.members??[]).map(m=><label key={m.id} className="flex items-center gap-2 rounded-lg bg-white p-2 text-sm"><input type={direct.athlete_count===1?"radio":"checkbox"} name={`award-member-${i}`} checked={(memberPicks[i]??[]).includes(m.id)} disabled={busy||((direct.athlete_count??0)>1&&(memberPicks[i]??[]).length>=(direct.athlete_count??0)&&!(memberPicks[i]??[]).includes(m.id))} onChange={e=>{const checked=e.target.checked;setConfirmed(false);setMemberPicks(old=>({...old,[i]:direct.athlete_count===1?[m.id]:checked?[...(old[i]??[]),m.id]:(old[i]??[]).filter(id=>id!==m.id)}));}}/>{m.name}{m.position!=null&&m.position>(direct.athlete_count??1)?" (สำรอง)":""}</label>)}</div>}</div>)}
-            <label className="flex items-start gap-2 py-2 text-sm text-slate-700"><input type="checkbox" className="mt-1" checked={confirmed} disabled={busy||bronze===null} onChange={e=>setConfirmed(e.target.checked)}/>{direct.three_team_exception?"รับรองผลทางการ: แข่งขันสิ้นสุดแล้ว มี 3 ทีมจริง และผู้จัดอนุมัติอันดับ 3 เพียงทีมเดียว":direct.athletics_direct?"รับรองว่าแข่งขันเสร็จแล้ว อันดับและนักกีฬาที่เลือกคือผู้ลงแข่งขันจริงตามผลทางการ":direct.boxing_direct?"รับรองผลทางการ: แข่งขันสิ้นสุดแล้ว ผู้ได้รับรางวัลได้ชกจริง ทองแดงตรงกับผู้แพ้รอบรองที่ได้ชกจริง และยอมรับการล็อกสาย/ผลชกย้อนหลัง":"รับรองว่าการแข่งขันสิ้นสุดแล้ว และรายชื่อ อันดับ กติการางวัลตรงกับผลทางการ"}</label>
+            <label className="flex items-start gap-2 py-2 text-sm text-slate-700"><input type="checkbox" className="mt-1" checked={confirmed} disabled={busy||bronze===null} onChange={e=>setConfirmed(e.target.checked)}/>{direct.takraw_pending_bronze&&bronze===1?"รับรองผลจริง และอันดับ 3 ร่วมอีกทีมยังไม่ส่งรายชื่อ":direct.three_team_exception?"รับรองผลทางการ: แข่งขันสิ้นสุดแล้ว มี 3 ทีมจริง และผู้จัดอนุมัติอันดับ 3 เพียงทีมเดียว":direct.athletics_direct?"รับรองว่าแข่งขันเสร็จแล้ว อันดับและนักกีฬาที่เลือกคือผู้ลงแข่งขันจริงตามผลทางการ":direct.boxing_direct?"รับรองผลทางการ: แข่งขันสิ้นสุดแล้ว ผู้ได้รับรางวัลได้ชกจริง ทองแดงตรงกับผู้แพ้รอบรองที่ได้ชกจริง และยอมรับการล็อกสาย/ผลชกย้อนหลัง":"รับรองว่าการแข่งขันสิ้นสุดแล้ว และรายชื่อ อันดับ กติการางวัลตรงกับผลทางการ"}</label>
             <div className="flex flex-wrap items-center gap-3"><button type="button" className={primary} disabled={!directReady||busy||loading} onClick={()=>void publishDirect()}>{busy?"กำลังบันทึก...":"ยืนยันบันทึกอันดับรางวัล"}</button></div>
           </>}
           {direct&&role==="admin"&&<Link prefetch={false} href="/group-sports?section=registration" className="inline-block text-xs font-bold text-blue-800 underline">จัดการใบสมัคร</Link>}
         </div>:<>
         {exact&&preview&&preview.status!=="ready"&&preview.status!=="published"&&preview.status!=="no_permission"&&<p role="status" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{messages[preview.status]||"ยังไม่พร้อมยืนยันอันดับ กรุณาตรวจสอบผลการแข่งขัน"}</p>}
         {(ready||(exact&&preview?.status==="published"))&&<div className="mt-4 space-y-3">{rows.map(p=>{const label=(preview?.status==="published"?publishedLabels:ready?preview?.labels:[])?.find(l=>l.rank===p.rank&&l.slot===p.slot&&l.entry_id===p.entry_id);return <div key={`${p.rank}-${p.slot}`} className={`rounded-xl border p-3 ${p.rank===1?"border-amber-200 bg-amber-50":p.rank===2?"border-slate-200 bg-slate-50":"border-orange-200 bg-orange-50"}`}><div className="flex items-center gap-3"><span className="text-2xl" aria-hidden="true">{p.rank===1?"🥇":p.rank===2?"🥈":"🥉"}</span><div><p className="text-xs font-bold">อันดับ {p.rank}{p.slot===2?" ร่วม":""}</p><p className="font-bold">{awardName(p)}</p></div></div><div className="mt-3 rounded-lg border border-slate-200 bg-white p-3 text-sm" aria-label={awardName(p)}>{label?<><b>{label.school}</b>{label.entry_name&&<p className="mt-1 text-xs text-slate-600">{label.entry_name}</p>}</>:<span className="text-slate-500">รอผลการแข่งขันที่ยืนยันได้</span>}</div></div>;})}</div>}
-        {exact&&preview?.status==="published"?<div className="mt-4 rounded-xl bg-emerald-50 p-4"><b>ประกาศผลแล้ว · ไม่สามารถประกาศซ้ำ</b>{preview.receipt&&<p className="mt-2 text-sm">{preview.receipt.ranks} อันดับ · {preview.receipt.medals} เหรียญ · {preview.receipt.certificates} เกียรติบัตร · {preview.receipt.consistent?"ข้อมูลสอดคล้องกัน":"ต้องให้ผู้ดูแลตรวจสอบ"}</p>}{role==="admin"&&event.event_code?.startsWith("GS3-BX-")&&<p className="mt-2 text-sm text-amber-900">แก้ไขผลมวย: ติดต่อผู้ดูแล (ยังไม่มีเมนูแก้ไข)</p>}{role==="admin"&&!event.event_code?.startsWith("GS3-BX-")&&<Link href="/group-sports/results/corrections" className="mt-2 inline-block text-sm font-bold text-blue-800 underline">แก้ไขผลหลังประกาศ (ผู้ดูแล)</Link>}</div>:<button type="button" disabled={!ready||loading||busy} onClick={()=>void finalize()} className={`${primary} mt-3`}>{busy?"กำลังบันทึก...":"ยืนยันบันทึกอันดับรางวัล"}</button>}
+        {exact&&preview?.status==="published"?<div className="mt-4 rounded-xl bg-emerald-50 p-4"><b>{event.event_code==="GS3-ST-UM"&&preview.receipt?.ranks===3?"บันทึกแล้ว 3 ทีม · รออันดับ 3 ร่วม":"ประกาศผลแล้ว · ไม่สามารถประกาศซ้ำ"}</b>{preview.receipt&&<p className="mt-2 text-sm">{preview.receipt.ranks} อันดับ · {preview.receipt.medals} เหรียญ · {preview.receipt.certificates} เกียรติบัตร · {preview.receipt.consistent?"ข้อมูลสอดคล้องกัน":"ต้องให้ผู้ดูแลตรวจสอบ"}</p>}{role==="admin"&&event.event_code?.startsWith("GS3-BX-")&&<p className="mt-2 text-sm text-amber-900">แก้ไขผลมวย: ติดต่อผู้ดูแล (ยังไม่มีเมนูแก้ไข)</p>}{role==="admin"&&!event.event_code?.startsWith("GS3-BX-")&&!(event.event_code==="GS3-ST-UM"&&preview.receipt?.ranks===3)&&<Link href="/group-sports/results/corrections" className="mt-2 inline-block text-sm font-bold text-blue-800 underline">แก้ไขผลหลังประกาศ (ผู้ดูแล)</Link>}</div>:<button type="button" disabled={!ready||loading||busy} onClick={()=>void finalize()} className={`${primary} mt-3`}>{busy?"กำลังบันทึก...":"ยืนยันบันทึกอันดับรางวัล"}</button>}
+        {exact&&preview?.status==="published"&&event.event_code==="GS3-ST-UM"&&event.can_record&&preview.receipt?.ranks===3&&<TakrawLateBronze key={event.id} eventId={event.id} onSaved={message=>{setNotice(message);void load();}}/>}
         </>}
       </section>}
     </div>
