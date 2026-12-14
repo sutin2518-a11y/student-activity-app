@@ -1,5 +1,5 @@
 export type OrderEntry = { room: string; name: string; position: string };
-export type Teacher = { full_name: string | null; department: string | null };
+export type Teacher = { id: number; full_name: string; department: string | null; directory_email: string | null };
 export type Advisor = { id: number; teacher_id: string | null; grade_level: string | number | null; classroom: string | number | null; teacher_name: string | null; teacher_email: string | null; academic_year: string | number | null };
 export type RoomInput = { grade_level: string; classroom: string; count: number };
 export const clean = (value: unknown) => String(value ?? "").trim();

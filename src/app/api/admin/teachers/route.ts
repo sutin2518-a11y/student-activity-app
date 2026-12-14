@@ -69,8 +69,9 @@ export async function GET(req: NextRequest) {
       }
       throw new Error("Read limit: " + table);
     }
-    const [teachers, advisors, students, settings] = await Promise.all([
-      readAll("teachers", "full_name,department", ["full_name", "department"]),
+    const [teacherRows, directory, advisors, students, settings] = await Promise.all([
+      readAll("teachers", "id,full_name,department", ["full_name", "id"]),
+      readAll("sa_teacher_directory_22b", "teacher_id,directory_email", ["teacher_id"]),
       readAll("classroom_advisors", "id,teacher_id,grade_level,classroom,teacher_name,teacher_email,academic_year", ["academic_year", "grade_level", "classroom", "id"]),
       readAll("student_database", "grade_level,classroom", ["id"], true),
       admin.from("system_settings").select("academic_year").limit(1).maybeSingle(),
@@ -85,6 +86,8 @@ export async function GET(req: NextRequest) {
       room.count++;
       rooms.set(key, room);
     }
+    const emailById = new Map(directory.map(d => [String(d.teacher_id), d.directory_email]));
+    const teachers = teacherRows.map(t => ({ ...t, directory_email: emailById.get(String(t.id)) ?? null }));
     return reply({ teachers, advisors, order: ORDER_2569, rooms: [...rooms.values()], academicYear: String(settings.data?.academic_year ?? "2569"), settingsFallback: Boolean(settings.error || !settings.data?.academic_year) });
   } catch (error) {
     console.error("Teacher registry read failed", error instanceof Error ? error.message : "unknown");
@@ -98,27 +101,46 @@ export async function POST(req: NextRequest) {
     const auth = await requireAdministrator(req);
     if ("error" in auth) return auth.error;
     const body = await req.json();
+    if (body?.action === "teacher-master") {
+      const rows = body.rows;
+      const mode = body.mode;
+      if (!Array.isArray(rows) || rows.length < 1 || rows.length > 500 || !["edit", "import"].includes(mode) || (mode === "edit" && rows.length !== 1) || rows.some(r => !r || typeof r.full_name !== "string" || (r.id != null && (!Number.isSafeInteger(r.id) || r.id < 1)))) return reply({error:"ข้อมูลไม่ถูกต้อง"},400);
+      const {data,error} = await auth.admin.rpc("sa_teacher_master_save_22b", {p_rows:rows,p_mode:mode});
+      if (error) {
+        const messages: Record<string,string> = {SA22B_INVALID:"ตรวจสอบชื่อ กลุ่มสาระ และอีเมลโรงเรียน",SA22B_STALE:"ข้อมูลเปลี่ยนแปลงแล้ว กรุณารีเฟรชและตรวจสอบใหม่",SA22B_DUPLICATE:"พบชื่อหรืออีเมลซ้ำ กรุณาตรวจสอบ",SA22B_EMAIL_CONFLICT:"อีเมลไม่ตรงกับทะเบียนเดิม"};
+        return reply({error:messages[error.message] || "บันทึกทะเบียนครูไม่สำเร็จ กรุณาตรวจสอบ SA-11"},409);
+      }
+      return reply(data);
+    }
+    if (body?.action !== "advisor-crud") return reply({error:"กรุณารีเฟรชหน้าเว็บ"},400);
     const text = (v: unknown) => typeof v === "string" ? v.trim() : "";
     const year = text(body.year), grade = text(body.grade), room = text(body.room);
     const name = text(body.name), email = text(body.email).toLowerCase();
     const id = body.id == null ? null : Number(body.id);
-    if (!/^25[0-9]{2}$/.test(year) || !/^[1-6]$/.test(grade) || !/^(?:[1-9]|[12][0-9]|30)$/.test(room) || !name || name.length > 200 || (id !== null && (!Number.isSafeInteger(id) || id < 1)) || (email && !/^[a-z0-9._%+\-]+@chiangkham\.ac\.th$/.test(email))) {
-      return reply({ error: "กรุณาตรวจสอบปี ชั้น ห้อง ชื่อ และอีเมลโรงเรียน" }, 400);
+    const mode = body.mode;
+    if (!["save","remove"].includes(mode) || !/^25[0-9]{2}$/.test(year) ||
+       (id !== null && (!Number.isSafeInteger(id) || id < 1)) || (id !== null && (!body.old || typeof body.old !== "object")) ||
+       (mode === "remove" && (id === null || body.confirmRemove !== true)) ||
+       (mode === "save" && (!/^[1-6]$/.test(grade) || !/^(?:[1-9]|[12][0-9]|30)$/.test(room) || !name || name.length > 200 ||
+       (email && (email.length > 254 || !/^[a-z0-9._%+\-]+@chiangkham\.ac\.th$/.test(email))) || (email && body.confirmEmail !== true)))) {
+      return reply({error:"กรุณาตรวจสอบข้อมูลและยืนยันก่อนบันทึก"},400);
     }
-    if (email && body.confirmEmail !== true) return reply({ error: "กรุณายืนยันอีเมลก่อนบันทึก" }, 400);
-    const { data, error } = await auth.admin.rpc("sa_advisor_save_22", {
-      p_id: id, p_year: year, p_grade: grade, p_room: room, p_name: name,
-      p_email: email || null, p_old: body.old ?? null,
+    if (mode === "save" && id !== null && body.confirmChange !== true) return reply({error:"กรุณายืนยันการแก้ไขครูที่ปรึกษา"},400);
+    const {data,error} = await auth.admin.rpc("sa_advisor_crud_22c", {
+      p_action:mode,p_id:id,p_year:year,p_grade:grade||null,p_room:room||null,p_name:name||null,
+      p_email:email||null,p_old:body.old??null,p_actor:auth.userId,
     });
     if (error) {
       const messages: Record<string,string> = {
-        SA22_STALE: "ข้อมูลถูกเปลี่ยนแปลงแล้ว กรุณารีเฟรชก่อนแก้ไข",
-        SA22_LINKED: "รายการนี้ผูกกับบัญชีครูแล้ว ไม่สามารถเปลี่ยนบุคคลในหน้านี้",
-        SA22_DUPLICATE: "พบชื่อหรืออีเมลนี้ในปีการศึกษาเดียวกันแล้ว",
-        SA22_ROOM: "ไม่พบห้องเรียนในทะเบียนนักเรียนปัจจุบัน",
+        SA22C_STALE:"ข้อมูลเปลี่ยนแปลงแล้ว กรุณารีเฟรชก่อนแก้ไข",
+        SA22C_DUPLICATE:"พบชื่อหรืออีเมลนี้ในปีการศึกษาเดียวกันแล้ว",
+        SA22C_ROOM:"ไม่พบห้องเรียนในทะเบียนนักเรียนปัจจุบัน",
+        SA22C_YEAR:"แก้ไขได้เฉพาะปีการศึกษาปัจจุบัน",
+        SA22C_REFERENCED:"รายการมีความสัมพันธ์กับตารางอื่น จึงหยุดเพื่อรักษาประวัติ",
+        SA22C_INVALID:"ข้อมูลไม่ถูกต้อง",
       };
-      console.error("Advisor save failed", error.code);
-      return reply({error: messages[error.message] || "บันทึกไม่สำเร็จ กรุณาตรวจสอบ SQL SA-10"}, 409);
+      console.error("Advisor CRUD failed",error.code);
+      return reply({error:messages[error.message] || "บันทึกไม่สำเร็จ กรุณาตรวจสอบ SQL SA-12"},409);
     }
     return reply({id: data});
   } catch { return reply({error:"บันทึกไม่สำเร็จ"},500); }
