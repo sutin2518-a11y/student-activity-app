@@ -35,7 +35,7 @@ function config() {
 
 async function requireAdministrator(req: NextRequest) {
   const cfg = config();
-  if (!cfg) return { error: reply({ error: "ยังไม่ได้ตั้งค่า Server Environment สำหรับผู้ดูแลทะเบียนนักเรียน" }, 503) };
+  if (!cfg) return { error: reply({ error: "ยังไม่ได้ตั้งค่าระบบทะเบียนนักเรียน กรุณาตรวจสอบการตั้งค่าเซิร์ฟเวอร์", code: "STUDENT_MASTER_CONFIG" }, 503) };
   const bearer = req.headers.get("authorization") || "";
   const match = /^Bearer\s+([^\s]+)$/.exec(bearer);
   if (!match) return { error: reply({ error: "กรุณาเข้าสู่ระบบก่อน" }, 401) };
@@ -141,6 +141,26 @@ export async function GET(req: NextRequest) {
   if ("error" in auth) return auth.error;
 
   const params = req.nextUrl.searchParams;
+  // Admin-only snapshot; stable paging avoids Supabase's default 1,000-row limit.
+  // No shared cache or persisted browser storage. Fail rather than silently truncate.
+  if (params.get("mode") === "master") {
+    const fields = "id, student_id_card, full_name, grade_level, classroom, no, gender, is_active, created_at";
+    const rows: unknown[] = [];
+    const limit = 10000;
+    let lastId = 0;
+    while (true) {
+      const { data, error } = await auth.admin.from(TABLE).select(fields)
+        .gt("id", lastId).order("id", { ascending: true }).limit(500);
+      if (error) return databaseError(error.code, error.message);
+      if (!data?.length) break;
+      rows.push(...data);
+      if (rows.length > limit) return reply({ error: "จำนวนข้อมูลเกินขอบเขตที่รองรับ กรุณาติดต่อผู้ดูแลระบบ" }, 422);
+      const nextId = Number(data[data.length - 1].id);
+      if (!Number.isSafeInteger(nextId) || nextId <= lastId) return reply({ error: "ไม่สามารถจัดลำดับทะเบียนนักเรียนได้" }, 500);
+      lastId = nextId;
+    }
+    return reply({ students: rows });
+  }
   const page = Math.min(2000, Math.max(1, Number.parseInt(params.get("page") || "1", 10) || 1));
   const grade = params.get("grade") || "";
   const room = params.get("room") || "";

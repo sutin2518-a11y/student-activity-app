@@ -24,6 +24,11 @@ const adminMenus: MenuItem[] = [
     href: "/admin/students",
   },
   {
+    icon: "👩‍🏫",
+    title: "ทะเบียนครูและครูที่ปรึกษา",
+    href: "/admin/teachers",
+  },
+  {
     icon: "📥",
     title: "นำเข้าเครื่องแบบ (CSV)",
     href: "/admin/uniform-import",
@@ -119,15 +124,15 @@ export default function AdminLayout({
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 font-sans flex">
+    <div className="min-h-screen bg-slate-100 font-sans flex flex-col md:flex-row">
       {/* Sidebar */}
       <aside
         className={`${
-          isOpen ? "w-64" : "w-20"
+          isOpen ? "w-full md:w-64" : "w-full md:w-20"
         } bg-slate-900 text-slate-300
         transition-all duration-300
         shrink-0 flex flex-col
-        shadow-xl sticky top-0 h-screen`}
+        shadow-xl md:sticky md:top-0 md:h-screen`}
       >
         {/* ส่วนหัว */}
         <div
@@ -157,7 +162,7 @@ export default function AdminLayout({
         {/* รายการเมนู */}
         <nav
           aria-label="เมนูผู้ดูแลระบบ"
-          className="flex-1 p-3 space-y-1 overflow-y-auto"
+          className={`${isOpen ? "block" : "hidden md:block"} flex-1 p-3 space-y-1 overflow-y-auto`}
         >
           {isOpen && (
             <p className="text-[11px] font-bold
@@ -185,7 +190,7 @@ export default function AdminLayout({
         </nav>
 
         {/* กลับหน้าหลัก */}
-        <div className="p-3 border-t border-slate-800">
+        <div className={`${isOpen ? "block" : "hidden md:block"} p-3 border-t border-slate-800`}>
           <Link
             href="/"
             title="กลับหน้าหลัก"
@@ -209,7 +214,7 @@ export default function AdminLayout({
       </aside>
 
       {/* เนื้อหาหน้า Admin */}
-      <main className="flex-1 min-w-0 p-6 overflow-x-hidden">
+      <main className="flex-1 min-w-0 p-3 md:p-6 overflow-x-hidden">
         {children}
       </main>
     </div>

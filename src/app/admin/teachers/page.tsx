@@ -1,0 +1,95 @@
+"use client";
+
+import { useEffect, useMemo, useState, useCallback } from "react";
+import { supabase } from "@/lib/supabase";
+import { auditRooms, clean, emailKey, validEmail, type Teacher, type Advisor, type RoomInput, type OrderEntry } from "./registry";
+
+type Data = { order: OrderEntry[]; teachers: Teacher[]; advisors: Advisor[]; rooms: RoomInput[]; academicYear: string; settingsFallback: boolean };
+const panel = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm";
+const field = "rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800";
+const action = "rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer";
+const labels: Record<string,string> = { complete: "ครบตามคำสั่ง", missing: "ยังไม่ครบ", review: "ต่างจากคำสั่ง", untracked: "ไม่เทียบคำสั่ง" };
+const colors: Record<string,string> = { complete: "bg-emerald-50 text-emerald-800", missing: "bg-amber-50 text-amber-800", review: "bg-rose-50 text-rose-800", untracked: "bg-slate-100 text-slate-700" };
+export default function TeacherRegistryPage() {
+  const [data,setData] = useState<Data|null>(null);
+  const [year,setYear] = useState("2569");
+  const [tab,setTab] = useState<"rooms"|"teachers">("rooms");
+  const [grade,setGrade] = useState(""); const [status,setStatus] = useState("");
+  const [department,setDepartment] = useState(""); const [search,setSearch] = useState("");
+  const [loading,setLoading] = useState(true); const [error,setError] = useState(""); const [exporting,setExporting] = useState(false);
+  const [editing,setEditing] = useState<{id:number|null; grade:string; room:string; name:string; email:string; old:Advisor|null}|null>(null);
+  const [confirmed,setConfirmed] = useState(false);
+  const [saving,setSaving] = useState(false);
+  const [editError,setEditError] = useState("");
+  const load = useCallback(async (keepYear = false) => {
+    setLoading(true); setError(""); setData(null);
+    try {
+      const { data: session } = await supabase.auth.getSession();
+      if (!session.session) throw new Error("กรุณาเข้าสู่ระบบด้วยบัญชีผู้ดูแล");
+      const res = await fetch("/api/admin/teachers", { headers: { Authorization: `Bearer ${session.session.access_token}` }, cache: "no-store" });
+      const body = await res.json(); if (!res.ok) throw new Error(body.error || "โหลดข้อมูลไม่สำเร็จ");
+      setData(body as Data); if (!keepYear) setYear(clean(body.academicYear) || "2569");
+    } catch(e) { setError(e instanceof Error ? e.message : "โหลดข้อมูลไม่สำเร็จ"); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const audit = useMemo(() => auditRooms(data?.rooms ?? [], data?.advisors ?? [], year, data?.order ?? []), [data,year]);
+  const years = [...new Set([year, clean(data?.academicYear), ...(data?.advisors ?? []).map(a=>clean(a.academic_year))].filter(Boolean))].sort((a,b)=>b.localeCompare(a));
+  const depts = [...new Set((data?.teachers ?? []).map(t=>clean(t.department)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"th"));
+  const q = search.trim().toLowerCase();
+  const rooms = audit.rooms.filter(r=>(!grade || String(r.grade)===grade) && (!status || r.status===status) && (!q || `ม.${r.key}`.includes(q) || r.rows.some(a=>`${clean(a.teacher_name)} ${emailKey(a.teacher_email)}`.toLowerCase().includes(q))));
+  const teachers = (data?.teachers ?? []).filter(t=>(!department || clean(t.department)===department) && (!q || `${clean(t.full_name)} ${clean(t.department)}`.toLowerCase().includes(q)));
+  const complete = audit.rooms.filter(r=>r.status==="complete").length;
+  const slots = audit.rooms.reduce((n,r)=>n+r.matched,0);
+  const target = audit.rooms.reduce((n,r)=>n+r.expected.length,0);
+  const pending = audit.selected.filter(a=>!validEmail(a.teacher_email)).length;
+  function openEdit(r: typeof audit.rooms[number], a: Advisor|null) {
+    setEditError(""); setConfirmed(false);
+    setEditing({id:a?.id??null,grade:String(r.grade),room:String(r.classroom),name:clean(a?.teacher_name)||(!a ? (r.expected.find(x=>!r.rows.some(y=>clean(y.teacher_name).replace(/\s+/g,"")===clean(x.name).replace(/\s+/g,"")))?.name??"") : ""),email:clean(a?.teacher_email),old:a});
+  }
+  async function saveAdvisor() {
+    if (!editing || saving) return;
+    setSaving(true); setEditError("");
+    try {
+      const {data: session} = await supabase.auth.getSession();
+      if (!session.session) throw new Error("กรุณาเข้าสู่ระบบใหม่");
+      const res = await fetch("/api/admin/teachers",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.session.access_token}`},body:JSON.stringify({...editing,year,confirmEmail:confirmed})});
+      const body = await res.json(); if (!res.ok) throw new Error(body.error||"บันทึกไม่สำเร็จ");
+      setEditing(null); await load(true);
+    } catch(e) {setEditError(e instanceof Error?e.message:"บันทึกไม่สำเร็จ");} finally {setSaving(false);}
+  }
+  const stats = [["รายชื่อครู",data?.teachers.length],["ห้องเรียนปัจจุบัน",data ? audit.rooms.length : undefined],["ครบตามคำสั่ง",data && year==="2569" ? complete : undefined],["รออีเมล",data ? pending : undefined]] as const;
+  async function exportExcel() {
+    setExporting(true); setError("");
+    try {
+      const XLSX = await import("xlsx"); const wb = XLSX.utils.book_new();
+      if (tab === "teachers") XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["ชื่อ–นามสกุล","กลุ่มสาระ"],...teachers.map(t=>[clean(t.full_name),clean(t.department)])]),"ทะเบียนครู");
+      else {
+        XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["ปีการศึกษา","ชั้น/ห้อง","นักเรียนปัจจุบัน","จำนวนครูตามคำสั่ง","จำนวนรายชื่อจริง","สถานะ","ชื่อครู","อีเมล"],...rooms.flatMap(r=>(r.rows.length?r.rows:[null]).map(a=>[year,`ม.${r.key}`,r.count,r.expected.length||"",r.rows.length,labels[r.status],clean(a?.teacher_name),clean(a?.teacher_email)]))]),"ครูที่ปรึกษา");
+        if (audit.orphan.length) XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([["ชั้น","ห้อง","ชื่อครู","อีเมล"],...audit.orphan.map(a=>[clean(a.grade_level),clean(a.classroom),clean(a.teacher_name),clean(a.teacher_email)])]),"ห้องนอกทะเบียนปัจจุบัน");
+      }
+      XLSX.writeFile(wb,`ทะเบียน${tab==="teachers"?"ครู":"ครูที่ปรึกษา"}-${year}.xlsx`);
+    } catch { setError("ส่งออก Excel ไม่สำเร็จ"); } finally { setExporting(false); }
+  }
+  return <div className="space-y-4 text-slate-900">
+    <header className={`${panel} flex flex-wrap items-center justify-between gap-3`}><h1 className="text-xl font-bold">ทะเบียนครูและครูที่ปรึกษา</h1><div className="flex flex-wrap gap-2"><button className={action} onClick={()=>void load()} disabled={loading}>รีเฟรช</button><button className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-40 cursor-pointer" onClick={()=>void exportExcel()} disabled={!data||exporting||loading}>{exporting?"กำลังส่งออก…":"ส่งออก Excel"}</button></div></header>
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{stats.map(([name,value])=><div key={name} className={panel}><div className="text-xs text-slate-600">{name}</div><div className="mt-1 text-2xl font-bold tabular-nums">{value?.toLocaleString("th-TH")??"—"}</div></div>)}</div>
+    {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
+    <div className="flex flex-wrap items-center gap-2"><button onClick={()=>{setTab("rooms");setSearch("");}} className={`${action} ${tab==="rooms"?"!bg-slate-900 !text-white":""}`}>ครูที่ปรึกษา</button><button onClick={()=>{setTab("teachers");setSearch("");}} className={`${action} ${tab==="teachers"?"!bg-slate-900 !text-white":""}`}>ทะเบียนครู</button></div>
+    {tab==="rooms" && <div className={panel}><div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-semibold">รายชื่อตรงตามคำสั่ง {data&&target?`${slots} / ${target}`:"—"}</span><label className="flex items-center gap-2">ปีการศึกษา <select className={field} value={year} onChange={e=>setYear(e.target.value)}>{years.map(y=><option key={y}>{y}</option>)}</select></label></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full bg-emerald-600" style={{width:`${target?slots/target*100:0}%`}}/></div>{data && (audit.rooms.length!==72 || audit.invalidStudents>0 || audit.orphan.length>0 || audit.unassignedYear>0 || data.settingsFallback) && <p className="mt-2 text-xs text-amber-800">{audit.rooms.length!==72?`พบ ${audit.rooms.length} ห้อง (เป้าหมาย 72 ห้อง) · `:""}{audit.invalidStudents?`ข้อมูลชั้น/ห้องไม่ถูกต้อง ${audit.invalidStudents} คน · `:""}{audit.orphan.length?`ครูที่ปรึกษานอกห้องปัจจุบัน ${audit.orphan.length} รายการ · `:""}{audit.unassignedYear?`ไม่ระบุปี ${audit.unassignedYear} รายการ · `:""}{data.settingsFallback?"ใช้ปีตั้งต้น 2569":""}</p>}</div>}
+    <div className={`${panel} flex flex-wrap gap-2`}><input className={`${field} min-w-0 flex-1 basis-48`} value={search} onChange={e=>setSearch(e.target.value)} placeholder={tab==="rooms"?"ค้นหาห้อง ชื่อ หรืออีเมล":"ค้นหาชื่อหรือกลุ่มสาระ"}/>{tab==="rooms"?<><select aria-label="ระดับชั้น" className={field} value={grade} onChange={e=>setGrade(e.target.value)}><option value="">ทุกระดับชั้น</option>{[1,2,3,4,5,6].map(g=><option key={g} value={g}>ม.{g}</option>)}</select><select aria-label="สถานะ" className={field} value={status} onChange={e=>setStatus(e.target.value)}><option value="">ทุกสถานะ</option>{Object.entries(labels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></>:<select aria-label="กลุ่มสาระ" className={field} value={department} onChange={e=>setDepartment(e.target.value)}><option value="">ทุกกลุ่มสาระ</option>{depts.map(d=><option key={d}>{d}</option>)}</select>}</div>
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      {loading?<p className="p-8 text-center text-sm text-slate-500">กำลังโหลด…</p>:!data?<p className="p-8 text-center text-sm text-slate-500">ไม่สามารถโหลดข้อมูลได้</p>:tab==="rooms"?<><div className="overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead className="bg-slate-100 text-xs text-slate-600"><tr><th className="p-3">ชั้น/ห้อง</th><th className="p-3">นักเรียน</th><th className="p-3">ครูที่ปรึกษา</th><th className="p-3">สถานะ</th><th className="p-3">จัดการ</th></tr></thead><tbody>{rooms.map(r=><tr key={r.key} className="border-t border-slate-100 align-top"><td className="p-3 font-bold whitespace-nowrap">ม.{r.key}</td><td className="p-3 tabular-nums">{r.count}</td><td className="p-3 space-y-2">{r.rows.length?r.rows.map((a,i)=><div key={i}><div className="flex items-center gap-2"><span className="font-medium">{clean(a.teacher_name)||"ไม่ระบุชื่อ"}</span><button className="text-xs text-blue-700 hover:underline cursor-pointer" onClick={()=>openEdit(r,a)}>แก้ไข</button></div><div className={`break-all text-xs ${validEmail(a.teacher_email)?"text-slate-500":"text-rose-700"}`}>{clean(a.teacher_email)||"ไม่มีอีเมล"}</div></div>):<span className="text-slate-400">—</span>}</td><td className="p-3"><span className={`inline-block rounded-full px-2 py-1 text-xs font-semibold ${colors[r.status]}`}>{labels[r.status]}</span>{r.duplicate>0&&<div className="mt-1 text-xs text-rose-700">อีเมลซ้ำ {r.duplicate}</div>}{r.invalid>0&&<div className="mt-1 text-xs text-amber-700">รออีเมล {r.invalid}</div>}</td><td className="p-3"><button className={action} onClick={()=>openEdit(r,null)}>+ เพิ่มครู</button></td></tr>)}</tbody></table></div>{!rooms.length&&<p className="p-8 text-center text-sm text-slate-500">ไม่พบรายการ</p>}<div className="border-t p-3 text-xs text-slate-500">{rooms.length} ห้อง</div></>:<><div className="overflow-x-auto"><table className="w-full min-w-[320px] text-left text-sm"><thead className="bg-slate-100 text-xs text-slate-600"><tr><th className="p-3">ชื่อ–นามสกุล</th><th className="p-3">กลุ่มสาระ</th></tr></thead><tbody>{teachers.map((t,i)=><tr key={i} className="border-t border-slate-100"><td className="p-3 font-medium">{clean(t.full_name)||"—"}</td><td className="p-3">{clean(t.department)||"—"}</td></tr>)}</tbody></table></div>{!teachers.length&&<p className="p-8 text-center text-sm text-slate-500">ไม่พบรายชื่อ</p>}<div className="border-t p-3 text-xs text-slate-500">{teachers.length} รายการ</div></>}
+    </div>
+    {tab==="rooms" && audit.orphan.length>0 && <details className={panel}><summary className="cursor-pointer text-sm font-semibold">ครูที่ปรึกษานอกห้องนักเรียนปัจจุบัน ({audit.orphan.length})</summary><div className="mt-3 space-y-2 text-sm">{audit.orphan.map((a,i)=><div key={i} className="border-t border-slate-100 pt-2">{clean(a.grade_level)}/{clean(a.classroom)} · {clean(a.teacher_name)||"—"} · {clean(a.teacher_email)||"—"}</div>)}</div></details>}
+
+    {editing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="จัดการครูที่ปรึกษา"><form className="w-full max-w-lg max-h-[90vh] overflow-auto rounded-2xl bg-white p-5 shadow-xl space-y-3" onSubmit={e=>{e.preventDefault();void saveAdvisor();}}><div className="flex justify-between items-center"><h2 className="font-bold text-lg">{editing.id?"แก้ไข":"เพิ่ม"}ครูที่ปรึกษา ม.{editing.grade}/{editing.room}</h2><span className="text-sm text-slate-500">{year}</span></div>
+    <label className="block text-sm font-medium">ชื่อ–นามสกุล<input className={`${field} block w-full mt-1`} required maxLength={200} list="teacher-registry-names" value={editing.name} onChange={e=>{setEditing({...editing,name:e.target.value});setConfirmed(false);}} disabled={saving||!!editing.old?.teacher_id}/></label>
+    <datalist id="teacher-registry-names">{[...new Set((data?.teachers??[]).map(t=>clean(t.full_name)).filter(Boolean))].map(n=><option key={n} value={n}/>)}</datalist>
+    <label className="block text-sm font-medium">อีเมลโรงเรียน<input className={`${field} block w-full mt-1`} type="email" value={editing.email} onChange={e=>{setEditing({...editing,email:e.target.value});setConfirmed(false);}} placeholder="เว้นว่างหากยังไม่ยืนยัน" disabled={saving||!!editing.old?.teacher_id}/></label>
+    {editing.email && <label className="flex gap-2 items-start text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={saving}/><span>ยืนยันว่าอีเมลนี้เป็นของครูผู้ได้รับมอบหมาย</span></label>}
+    {editing.old?.teacher_id && <p className="text-sm text-amber-700">รายการนี้ผูกบัญชีแล้ว ไม่สามารถเปลี่ยนบุคคลได้</p>}
+    {editError&&<p role="alert" className="text-sm text-red-700">{editError}</p>}
+    <div className="flex justify-end gap-2"><button type="button" className={action} onClick={()=>setEditing(null)} disabled={saving}>ยกเลิก</button><button type="submit" disabled={saving||!!editing.old?.teacher_id||!editing.name.trim()||!!editing.email&&!confirmed} className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-40 cursor-pointer">{saving?"กำลังบันทึก…":"บันทึก"}</button></div></form></div>}
+  </div>;
+}
