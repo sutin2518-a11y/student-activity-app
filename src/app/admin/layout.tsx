@@ -48,11 +48,6 @@ const adminMenus: MenuItem[] = [
 // เมนูเข้าสู่ระบบกิจกรรม
 const activityMenus: MenuItem[] = [
   {
-    icon: "✅",
-    title: "เช็คชื่อประจำวัน",
-    href: "/teacher/attendance",
-  },
-  {
     icon: "👥",
     title: "เช็คชื่อชุมนุม",
     href: "/teacher/club",
@@ -182,7 +177,7 @@ export default function AdminLayout({
               text-slate-500 uppercase
               px-3 pt-2 pb-1"
             >
-              ระบบเช็คชื่อและกิจกรรม
+              กิจกรรมพัฒนาผู้เรียน
             </p>
           )}
 
