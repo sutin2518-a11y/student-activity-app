@@ -29,6 +29,11 @@ const adminMenus: MenuItem[] = [
     href: "/admin/teachers",
   },
   {
+    icon: "📚",
+    title: "ตรวจสอบทะเบียนชุมนุม",
+    href: "/admin/clubs",
+  },
+  {
     icon: "📥",
     title: "นำเข้าเครื่องแบบ (CSV)",
     href: "/admin/uniform-import",

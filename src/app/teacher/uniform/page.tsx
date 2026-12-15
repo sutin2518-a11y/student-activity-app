@@ -10,6 +10,7 @@ const VALID_STATUSES = new Set(["มา", "ลา", "ป่วย", "ขาด"]
 
 export default function TeacherUniformPage() {
   const [searchTeacher, setSearchTeacher] = useState("");
+  const [isAdminViewer, setIsAdminViewer] = useState(false);
   const [identityError, setIdentityError] = useState("");
   const [needsLogin, setNeedsLogin] = useState(false);
   const [reviewCount, setReviewCount] = useState(0);
@@ -26,9 +27,6 @@ export default function TeacherUniformPage() {
   const [unmatched, setUnmatched] = useState(0);
   const [duplicateCollapsed, setDuplicateCollapsed] = useState(0);
   const loadRequestId = useRef(0);
-
-  // ตัวกรองระดับชั้น (ม.1 - ม.3)
-  const [activeGradeFilter, setActiveGradeFilter] = useState<string>("ALL");
 
   // ตัวกรองย่อย ระดับ 1, 2, 3
   const [selectedL1, setSelectedL1] = useState<string>("ALL");
@@ -49,7 +47,7 @@ export default function TeacherUniformPage() {
     const {data:{subscription}} = supabase.auth.onAuthStateChange((event) => {
       if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") {
         ++identityRequest.current; ++loadRequestId.current; clearTimeout(timer);
-        setAssignedActivities([]); setSelectedActivity(null); setStudents([]); setSearchTeacher(""); setAcademicYear(""); setReviewCount(0);
+        setAssignedActivities([]); setSelectedActivity(null); setStudents([]); setSearchTeacher(""); setIsAdminViewer(false); setAcademicYear(""); setReviewCount(0);
         setHasSearched(false); setIdentityError(""); setLoading(event !== "SIGNED_OUT");
         if(event === "SIGNED_OUT") {setNeedsLogin(true);setIdentityError("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");}
         else timer=setTimeout(()=>{const date=new Date(Date.now()-new Date().getTimezoneOffset()*60_000).toISOString().slice(0,10);setAttendanceDate(date);void loadIdentity(date);},0);
@@ -61,11 +59,11 @@ export default function TeacherUniformPage() {
   const loadIdentity = async (dateStr: string) => {
     const seq=++identityRequest.current; ++loadRequestId.current;
     setLoading(true);setIdentityError("");setNeedsLogin(false);setReviewCount(0);setHasSearched(false);setSearchTeacher("");setAcademicYear("");
-    setAssignedActivities([]);setSelectedActivity(null);setStudents([]);setLoadError("");
+    setAssignedActivities([]);setSelectedActivity(null);setStudents([]);setLoadError("");setIsAdminViewer(false);
     try {
       const data=await activityPreview("UNIFORM");
       if(seq!==identityRequest.current)return;
-      setSearchTeacher(data.teacherName);setAcademicYear(data.year);setReviewCount(data.review||0);setHasSearched(true);
+      setSearchTeacher(data.teacherName);setIsAdminViewer(data.accessMode === "ADMIN_ALL");setAcademicYear(data.year);setReviewCount(data.review||0);setHasSearched(true);
       setAssignedActivities(data.items);
       if(data.items.length){setSelectedActivity(data.items[0]);await loadUniformStudents(data.items[0],dateStr);}
     } catch(e) {
@@ -229,11 +227,6 @@ export default function TeacherUniformPage() {
   const leaveCount = displayedStudents.filter((s) => attendanceStatus[s.id] === "ลา" || attendanceStatus[s.id] === "ป่วย").length;
   const absentCount = displayedStudents.filter((s) => attendanceStatus[s.id] === "ขาด").length;
 
-  const filteredActivities = assignedActivities.filter((a) => {
-    if (activeGradeFilter === "ALL") return true;
-    return a.grade_level === activeGradeFilter;
-  });
-
   return (
     <div className="min-h-screen bg-slate-50 font-sans p-6 text-slate-800">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -246,8 +239,8 @@ export default function TeacherUniformPage() {
             </Link>
             <div className="flex items-center gap-3 mt-1">
               <h1 className="text-2xl font-bold text-slate-900">⚜️ เช็คชื่อกิจกรรมเครื่องแบบ</h1>
-              <span className="px-3 py-1 bg-purple-100 text-purple-800 text-xs font-bold rounded-full border border-purple-200">
-                เฉพาะระดับชั้น ม.1 - ม.3
+              <span className={`px-3 py-1 text-xs font-bold rounded-full border ${isAdminViewer ? "bg-blue-100 text-blue-800 border-blue-200" : "bg-purple-100 text-purple-800 border-purple-200"}`}>
+                {isAdminViewer ? "ผู้ดูแลระบบ · ทุกระดับชั้น (อ่านอย่างเดียว)" : "เฉพาะระดับชั้นที่ได้รับมอบหมาย"}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
@@ -259,50 +252,29 @@ export default function TeacherUniformPage() {
         {/* Search Component with Auto-complete Datalist */}
         <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-4">
           <h2 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-            <span>🔍</span> กิจกรรมเครื่องแบบที่ได้รับมอบหมาย
+            <span>🔍</span> {isAdminViewer ? "กิจกรรมเครื่องแบบทั้งหมด" : "กิจกรรมเครื่องแบบที่ได้รับมอบหมาย"}
           </h2>
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
-            <div><p className="font-semibold">{searchTeacher || "บัญชีครู"}</p><p className="text-xs text-slate-500">{academicYear ? `ปีการศึกษา ${academicYear} · ` : ""}ตรวจสอบจากทะเบียนครูเครื่องแบบ SA-30</p></div>
+            <div><p className="font-semibold">{searchTeacher || "บัญชีครู"}</p><p className="text-xs text-slate-500">{academicYear ? `ปีการศึกษา ${academicYear} · ` : ""}{isAdminViewer ? "สิทธิ์ผู้ดูแลระบบ ไม่ถือเป็นการมอบหมายการสอน" : "ตรวจสอบจากทะเบียนครูเครื่องแบบ SA-30"}</p></div>
             {needsLogin && <Link href="/login" className="rounded-xl bg-red-700 px-4 py-2 text-sm font-bold text-white">เข้าสู่ระบบ</Link>}
             <button disabled={loading} onClick={()=>void loadIdentity(attendanceDate)} className="rounded-xl border bg-white px-4 py-2 text-sm font-bold disabled:opacity-50">รีเฟรช</button>
           </div>
           {identityError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{identityError}</p>}
           {reviewCount>0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">พบ {reviewCount} รายการที่ต้องตรวจสอบการมอบหมายกับแอดมิน</p>}
-          <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">ทดสอบ SA-31: ดูนักเรียนทุกหน่วยในกิจกรรมและระดับชั้นที่ได้รับมอบหมาย ใช้ตัวกรองกลุ่ม/กอง/หมู่ได้ ยังไม่เปิดบันทึกจริง และประวัติการเข้าเรียนเดิมยังไม่แยกปี</p>
+          {isAdminViewer ? (
+            <p className="rounded-xl bg-blue-50 p-3 text-xs text-blue-800">โหมดผู้ดูแลระบบ: ตรวจสอบรายชื่อนักเรียนได้ทุกกิจกรรมและทุกระดับชั้นในปีการศึกษาปัจจุบัน โดยไม่ถือเป็นครูผู้สอน และไม่สามารถแก้ไขหรือบันทึกผลจากหน้านี้</p>
+          ) : (
+            <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">ทดสอบ SA-31: ดูนักเรียนทุกหน่วยในกิจกรรมและระดับชั้นที่ได้รับมอบหมาย ใช้ตัวกรองกลุ่ม/กอง/หมู่ได้ ยังไม่เปิดบันทึกจริง และประวัติการเข้าเรียนเดิมยังไม่แยกปี</p>
+          )}
 
           {loading ? (
             <p className="text-xs text-slate-400 py-4 text-center">กำลังค้นหากิจกรรมเครื่องแบบ...</p>
           ) : assignedActivities.length > 0 ? (
             <div className="space-y-3 pt-3 border-t border-slate-100">
               
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-500">เลือกชั้น:</span>
-                <div className="flex gap-1.5">
-                  <button
-                    onClick={() => setActiveGradeFilter("ALL")}
-                    className={`px-3 py-1 rounded-xl text-xs font-bold transition-all border ${
-                      activeGradeFilter === "ALL" ? "bg-purple-600 text-white border-purple-600 shadow-sm" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    ทั้งหมด (ม.1-ม.3)
-                  </button>
-                  {["ม.1", "ม.2", "ม.3"].map((g) => (
-                    <button
-                      key={g}
-                      onClick={() => setActiveGradeFilter(g)}
-                      className={`px-3 py-1 rounded-xl text-xs font-bold transition-all border ${
-                        activeGradeFilter === g ? "bg-purple-600 text-white border-purple-600 shadow-sm" : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                      }`}
-                    >
-                      {g}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               <div className="flex flex-wrap gap-2">
-                {filteredActivities.map((act) => (
+                {assignedActivities.map((act) => (
                   <button
                     key={act.id}
                     onClick={() => {
@@ -324,7 +296,7 @@ export default function TeacherUniformPage() {
             </div>
           ) : hasSearched && searchTeacher ? (
             <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 text-center">
-              <p className="text-xs font-bold text-amber-800">⚠️ ไม่พบรายการกิจกรรมเครื่องแบบ (ม.1 - ม.3) สำหรับคุณครู "{searchTeacher}"</p>
+              <p className="text-xs font-bold text-amber-800">⚠️ {isAdminViewer ? "ไม่พบข้อมูลกิจกรรมเครื่องแบบในปีการศึกษาปัจจุบัน" : `ไม่พบรายการกิจกรรมเครื่องแบบสำหรับคุณครู "${searchTeacher}"`}</p>
             </div>
           ) : null}
         </div>
@@ -338,7 +310,7 @@ export default function TeacherUniformPage() {
                 <h3 className="font-bold text-base text-slate-900">
                   📋 รายชื่อนักเรียน: {selectedActivity.activity_name} ({selectedActivity.grade_level}) · ทุกหน่วย
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">{selectedActivity.assignment_role === "ACTIVITY_HEAD" ? "หัวหน้างาน" : "ครูผู้ดูแล"}: {selectedActivity.teacher_name || searchTeacher}</p>
+                <p className="text-xs text-slate-500 mt-0.5">{isAdminViewer ? "ผู้ดูแลระบบ · ตรวจสอบข้อมูลทุกระดับชั้น (อ่านอย่างเดียว)" : `${selectedActivity.assignment_role === "ACTIVITY_HEAD" ? "หัวหน้างาน" : "ครูผู้ดูแล"}: ${selectedActivity.teacher_name || searchTeacher}`}</p>
               </div>
 
               <div className="flex items-center gap-3">
@@ -461,16 +433,17 @@ export default function TeacherUniformPage() {
               — ไม่มีสถานะเริ่มต้นเป็น “มา” จนกว่าครูจะเลือก
             </p>
             <div className="flex justify-between items-center pt-2">
-              <button
-                onClick={handleMarkAllPresent}
-                className="px-3.5 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold text-xs rounded-xl border border-emerald-300 transition-all flex items-center gap-1"
-              >
-                <span>✅</span>
-                <span>เช็คมาทั้งหมด ({displayedStudents.length} คน)</span>
-              </button>
-
+              {!isAdminViewer && (
+                <button
+                  onClick={handleMarkAllPresent}
+                  className="px-3.5 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold text-xs rounded-xl border border-emerald-300 transition-all flex items-center gap-1"
+                >
+                  <span>✅</span>
+                  <span>เช็คมาทั้งหมด ({displayedStudents.length} คน)</span>
+                </button>
+              )}
               <span className="text-xs text-slate-500 font-medium">
-                💡 เกณฑ์เดิม: มาเรียนสะสม 14/18 ครั้ง (77.8%) จึงเป็น "ผ" — ต้องยืนยันเกณฑ์ก่อนใช้งานจริง
+                {isAdminViewer ? "โหมดผู้ดูแลระบบ: อ่านข้อมูลเท่านั้น" : "💡 เกณฑ์เดิม: มาเรียนสะสม 14/18 ครั้ง (77.8%) จึงเป็น ผ — ต้องยืนยันเกณฑ์ก่อนใช้งานจริง"}
               </span>
             </div>
 
@@ -514,6 +487,7 @@ export default function TeacherUniformPage() {
                               {["มา", "ลา", "ป่วย", "ขาด"].map((st) => (
                                 <button
                                   key={st}
+                                  disabled={isAdminViewer}
                                   onClick={() => handleStatusChange(s.id, st)}
                                   className={`px-3 py-1 text-[11px] font-bold rounded-xl border transition-all ${
                                     attendanceStatus[s.id] === st
@@ -534,6 +508,7 @@ export default function TeacherUniformPage() {
                             <div className="flex flex-col items-center gap-1">
                               <select
                                 value={evaluations[s.id] || "มผ"}
+                                disabled={isAdminViewer}
                                 onChange={(e) => setEvaluations((p) => ({ ...p, [s.id]: e.target.value }))}
                                 className={`px-2.5 py-1 border rounded-xl text-xs font-black outline-none transition-all ${
                                   evaluations[s.id] === "ผ"
@@ -577,19 +552,13 @@ export default function TeacherUniformPage() {
                 💾 {`${selectedActivity.activity_name} (${selectedActivity.grade_level})`}
               </p>
               <p className="text-[11px] text-slate-600">
-                วันที่ {attendanceDate} · เช็คชื่อแล้ว {students.filter(s => VALID_STATUSES.has(attendanceStatus[s.id])).length}/{students.length} คน
+                {isAdminViewer ? `ปีการศึกษา ${academicYear} · โหมดตรวจสอบอ่านอย่างเดียว · ${students.length} คน` : `วันที่ ${attendanceDate} · เช็คชื่อแล้ว ${students.filter(s => VALID_STATUSES.has(attendanceStatus[s.id])).length}/${students.length} คน`}
               </p>
               {loadError && <p role="alert" className="text-[11px] font-semibold text-rose-700">อ่านข้อมูลผิดพลาด — ไม่สามารถบันทึกได้</p>}
             </div>
-            <button
-              type="button"
-              
-              disabled
-              className="w-full shrink-0 rounded-xl bg-purple-600 px-6 py-3 text-sm font-bold text-white shadow-md transition-colors hover:bg-purple-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-              aria-label="ยังไม่เปิดบันทึกผลจริง"
-            >
-              ยังไม่เปิดบันทึกผลจริง
-            </button>
+            <div className="w-full shrink-0 rounded-xl bg-slate-100 px-6 py-3 text-center text-sm font-bold text-slate-600 sm:w-auto" aria-label={isAdminViewer ? "โหมดผู้ดูแลระบบอ่านอย่างเดียว" : "ยังไม่เปิดบันทึกผลจริง"}>
+              {isAdminViewer ? "ผู้ดูแลระบบ · อ่านอย่างเดียว" : "ยังไม่เปิดบันทึกผลจริง"}
+            </div>
           </div>
         </div>
       )}

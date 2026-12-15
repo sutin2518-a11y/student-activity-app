@@ -32,7 +32,7 @@ async function verifiedCaller(req:NextRequest){
   if(error||!user)throw new Denied("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่",401);
   const email=clean(user.email).toLowerCase();
   if(!/^[a-z0-9._%+\-]+@chiangkham\.ac\.th$/.test(email)||!user.email_confirmed_at||!user.identities?.some(i=>i.provider==="google"))throw new Denied("ต้องใช้บัญชี Google โรงเรียนที่ยืนยันแล้ว");
-  return {caller,email,url,secret,auth};
+  return {caller,email,url,secret,auth,userId:user.id};
 }
 async function identity(req:NextRequest){
   const {caller,email,url,secret,auth}=await verifiedCaller(req);
@@ -64,10 +64,47 @@ async function clubAssignments(caller:SupabaseClient, teacherName:string):Promis
 }
 // SA-31: use only the private SA-30 registry and verified school account, never the legacy name or unit match.
 async function uniformAssignments(req:NextRequest){
-  const {caller,email,url,secret,auth}=await verifiedCaller(req);
+  const {caller,email,url,secret,auth,userId}=await verifiedCaller(req);
   const privateClient=createClient(url,secret,{auth});
-  const {data:directory,error}=await privateClient.from("sa_teacher_directory_22b").select("teacher_id").eq("directory_email",email).maybeSingle();
-  if(error)throw new Error("directory lookup failed");
+  // The app's actual staff role is stored in profiles. Admin-wide access is granted
+  // only when BOTH the server allowlist and the authenticated profile role agree.
+  const {data:profile,error:profileError}=await caller.from("profiles").select("role,full_name").eq("id",userId).maybeSingle();
+  if(profileError)throw new Error("profile role lookup failed");
+  const profileRole=clean(profile?.role).toLowerCase();
+  const adminEmails=(process.env.STUDENT_ADMIN_EMAILS||"").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean);
+  if(profileRole==="admin"){
+    if(!adminEmails.includes(email))throw new Denied("บัญชีนี้เป็นแอดมิน แต่ยังไม่ได้รับอนุญาตให้อ่านข้อมูลกิจกรรมทุกระดับชั้น กรุณาตรวจ STUDENT_ADMIN_EMAILS");
+    const year=await currentYear(privateClient);
+    // Build admin navigation from real current-year roster combinations, not fabricated teacher assignments.
+    const [registryRows,roster]=await Promise.all([
+      readAll(privateClient,"sa_uniform_teacher_registry_24b","source_key,activity_name,grade","source_key",q=>q.eq("academic_year",year)),
+      readAll(privateClient,"uniform_activities","id,activity_name,grade_level","id",q=>q.eq("academic_year",year)),
+    ]);
+    const allowed=new Set(["ลูกเสือ","เนตรนารี","ยุวกาชาด","ผู้บำเพ็ญประโยชน์"]);
+    const pairs=new Map<string,{activity:string;grade:string}>();
+    // Union actual teacher registry assignments with student roster combinations so
+    // admins can inspect an authorized activity/grade even when its roster is empty.
+    for(const row of registryRows){
+      const activity=clean(row.activity_name),grade=clean(row.grade);
+      if(!allowed.has(activity)||!["1","2","3"].includes(grade))continue;
+      pairs.set(JSON.stringify([activity,grade]),{activity,grade});
+    }
+    for(const row of roster){
+      const activity=clean(row.activity_name),grade=gradeKey(row.grade_level);
+      if(!allowed.has(activity)||!["1","2","3"].includes(grade))continue;
+      pairs.set(JSON.stringify([activity,grade]),{activity,grade});
+    }
+    const items:Activity[]=[...pairs.values()]
+      .sort((a,b)=>a.activity.localeCompare(b.activity,"th")||Number(a.grade)-Number(b.grade))
+      .map(({activity,grade})=>({
+        id:`UNIFORM_ADMIN_${encodeURIComponent(activity)}_M${grade}`,
+        activity_name:activity,grade_level:`ม.${grade}`,cleanGradeNum:grade,
+        teacher_name:clean(profile?.full_name)||"ผู้ดูแลระบบ",access_scope:"GRADE",assignment_role:"ADMIN",
+      }));
+    return {caller:privateClient,teacherName:clean(profile?.full_name)||"ผู้ดูแลระบบ",items,review:0,year,accessMode:"ADMIN_ALL" as const};
+  }
+  const {data:directory,error:directoryError}=await privateClient.from("sa_teacher_directory_22b").select("teacher_id").eq("directory_email",email).maybeSingle();
+  if(directoryError)throw new Error("directory lookup failed");
   if(!directory)throw new Denied("ยังไม่พบอีเมลนี้ในทะเบียนครูกลาง กรุณาติดต่อแอดมิน");
   const year=await currentYear(caller);
   const all=await readAll(privateClient,"sa_uniform_teacher_registry_24b","source_key,source_name,activity_name,grade,assignment_role,level_1,level_2,level_3","source_key",q=>q.eq("academic_year",year).eq("master_teacher_id",directory.teacher_id));
@@ -80,7 +117,7 @@ async function uniformAssignments(req:NextRequest){
     const key=JSON.stringify([activity,grade]);if(seen.has(key)){review++;continue;}seen.add(key);
     items.push({id:`UNIFORM_REG_${String(a.source_key)}`,activity_name:activity,grade_level:`ม.${grade}`,cleanGradeNum:grade,teacher_name:clean(a.source_name),access_scope:"GRADE",assignment_role:role});
   }
-  return {caller,teacherName:clean(all[0]?.source_name)||"บัญชีครู",items,review,year};
+  return {caller,teacherName:clean(all[0]?.source_name)||"บัญชีครู",items,review,year,accessMode:"TEACHER_ASSIGNED" as const};
 }
 async function detail(caller:SupabaseClient,kind:string,selected:Activity,year:string){
   const legacyRows=kind==="CLUB" ? await readAll(caller,"club_activities","id,student_id,full_name,grade_level,classroom,no,club_name","id",q=>q.eq("club_name",selected.club_name)) :
@@ -170,9 +207,9 @@ export async function GET(req:NextRequest){
     const kind=req.nextUrl.searchParams.get("kind");
     if(kind==="VOLUNTEER")return reply(await volunteer(req));
     if(kind!=="CLUB"&&kind!=="UNIFORM")return reply({error:"ประเภทกิจกรรมไม่ถูกต้อง"},400);
-    let caller:SupabaseClient,teacherName:string,result:{items:Activity[];review:number;year:string};
+    let caller:SupabaseClient,teacherName:string,result:{items:Activity[];review:number;year:string;accessMode?:"ADMIN_ALL"|"TEACHER_ASSIGNED"};
     if(kind==="UNIFORM"){
-      const u=await uniformAssignments(req);caller=u.caller;teacherName=u.teacherName;result={items:u.items,review:u.review,year:u.year};
+      const u=await uniformAssignments(req);caller=u.caller;teacherName=u.teacherName;result={items:u.items,review:u.review,year:u.year,accessMode:u.accessMode};
     }else{
       const i=await identity(req);caller=i.caller;teacherName=i.teacherName;result=await clubAssignments(caller,teacherName);
     }

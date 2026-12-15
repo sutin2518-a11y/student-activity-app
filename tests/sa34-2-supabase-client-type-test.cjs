@@ -1,0 +1,15 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const src = fs.readFileSync(path.join(__dirname, '../src/app/api/admin/clubs/route.ts'), 'utf8');
+assert.match(src, /function createAdminClient\(url: string, privateKey: string\)/);
+assert.match(src, /type AdminClient = ReturnType<typeof createAdminClient>;/);
+assert.match(src, /const admin = createAdminClient\(cfg\.url, cfg\.privateKey\);/);
+assert.doesNotMatch(src, /ReturnType<typeof createClient>/);
+assert.doesNotMatch(src, /export const dynamic\s*=/);
+assert.match(src, /!cfg\.allowed\.includes\(email\) \|\| !user\.email_confirmed_at/);
+assert.match(src, /publicClient\.auth\.getUser\(match\[1\]\)/);
+assert.equal((src.match(/readAll\(auth\.admin,/g) || []).length, 5);
+assert.match(src, /Cache-Control": "no-store, private"/);
+assert.match(src, /sa_club_registry_admin_mutate_24b/);
+console.log('PASS_SA34_2_SUPABASE_CLIENT_TYPE_STATIC');
