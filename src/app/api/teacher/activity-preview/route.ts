@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { clean, matchesName, uniqueName, gradeKey, groupKey, uniformMatch, volunteerProfile } from "@/lib/sa-activity-match";
+import { clean, matchesName, uniqueName, gradeKey, volunteerProfile } from "@/lib/sa-activity-match";
 
 type Row = Record<string, unknown>;
-type Activity = {id:string; club_name?:string; activity_name?:string; grade_level?:string; cleanGradeNum?:string; teacher_name:string; group_no?:string; division_no?:string};
+type Activity = {id:string; club_name?:string; activity_name?:string; grade_level?:string; cleanGradeNum?:string; teacher_name:string; group_no?:string; division_no?:string; access_scope?:"GRADE"; assignment_role?:string};
 function reply(body:unknown,status=200) {return NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});}
 class Denied extends Error { constructor(message:string, readonly status=403){super(message);} }
 // Page through legacy tables without raising the default Supabase row limit.
@@ -46,35 +46,45 @@ async function identity(req:NextRequest){
   if(!teacher||!uniqueName(teachers.map(t=>({full_name:t.full_name})),teacher.full_name))throw new Denied("ชื่อในทะเบียนครูไม่ชัดเจนหรือซ้ำ กรุณาติดต่อแอดมิน");
   return {caller,teacherName:clean(teacher.full_name)};
 }
-async function assignments(caller:SupabaseClient, teacherName:string, kind:string):Promise<{items:Activity[];review:number;year:string}> {
+async function currentYear(caller:SupabaseClient){
   const settings=await readAll(caller,"system_settings","academic_year","academic_year");
   const years=[...new Set(settings.map(x=>clean(x.academic_year)).filter(Boolean))];
   if(years.length!==1||!/^25\d{2}$/.test(years[0]))throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน",409);
-  const year=years[0]; let review=0; const items:Activity[]=[];
-  if(kind==="CLUB"){
-    const all=await readAll(caller,"activities","id,title,teacher_name,academic_year,category","id",q=>q.eq("category","CLUB"));
-    for(const a of all.filter(a=>clean(a.academic_year)===year&&matchesName(a.teacher_name,teacherName))){
-      const title=clean(a.title);
-      // club_activities and legacy history use title only, not academic year or activity id.
-      if(!title||all.filter(x=>clean(x.title)===title).length!==1){review++;continue;}
-      items.push({id:`CLUB_${String(a.id)}`,club_name:title,teacher_name:clean(a.teacher_name)});
-    }
-  }else{
-    const all=await readAll(caller,"uniform_teachers","id,teacher_name,activity_name,grade_level,group_no,division_no","id");
-    const seen=new Set<string>();
-    for(const a of all.filter(a=>matchesName(a.teacher_name,teacherName))){
-      const grade=gradeKey(a.grade_level), activity=clean(a.activity_name), group=clean(a.group_no), division=clean(a.division_no);
-      if(!["1","2","3"].includes(grade)||!activity||!group||!division){review++;continue;}
-      const key=JSON.stringify([activity,grade,groupKey(group),groupKey(division)]);
-      if(seen.has(key))continue;seen.add(key);
-      items.push({id:`UNIFORM_${String(a.id)}`,activity_name:activity,grade_level:`ม.${grade}`,cleanGradeNum:grade,group_no:group,division_no:division,teacher_name:clean(a.teacher_name)});
-    }
+  return years[0];
+}
+async function clubAssignments(caller:SupabaseClient, teacherName:string):Promise<{items:Activity[];review:number;year:string}> {
+  const year=await currentYear(caller); let review=0; const items:Activity[]=[];
+  const all=await readAll(caller,"activities","id,title,teacher_name,academic_year,category","id",q=>q.eq("category","CLUB"));
+  for(const a of all.filter(a=>clean(a.academic_year)===year&&matchesName(a.teacher_name,teacherName))){
+    const title=clean(a.title);
+    if(!title||all.filter(x=>clean(x.title)===title).length!==1){review++;continue;}
+    items.push({id:`CLUB_${String(a.id)}`,club_name:title,teacher_name:clean(a.teacher_name)});
   }
   return {items,review,year};
 }
-async function detail(caller:SupabaseClient,kind:string,selected:Activity){
+// SA-31: use only the private SA-30 registry and verified school account, never the legacy name or unit match.
+async function uniformAssignments(req:NextRequest){
+  const {caller,email,url,secret,auth}=await verifiedCaller(req);
+  const privateClient=createClient(url,secret,{auth});
+  const {data:directory,error}=await privateClient.from("sa_teacher_directory_22b").select("teacher_id").eq("directory_email",email).maybeSingle();
+  if(error)throw new Error("directory lookup failed");
+  if(!directory)throw new Denied("ยังไม่พบอีเมลนี้ในทะเบียนครูกลาง กรุณาติดต่อแอดมิน");
+  const year=await currentYear(caller);
+  const all=await readAll(privateClient,"sa_uniform_teacher_registry_24b","source_key,source_name,activity_name,grade,assignment_role,level_1,level_2,level_3","source_key",q=>q.eq("academic_year",year).eq("master_teacher_id",directory.teacher_id));
+  const items:Activity[]=[];let review=0;const seen=new Set<string>();
+  const allowed=new Set(["ลูกเสือ","เนตรนารี","ยุวกาชาด","ผู้บำเพ็ญประโยชน์"]);
+  for(const a of all){
+    const grade=clean(a.grade),activity=clean(a.activity_name),role=clean(a.assignment_role);
+    // A future unit-specific assignment must not silently expand to a whole-grade grant.
+    if(!allowed.has(activity)||!["1","2","3"].includes(grade)||!["TEACHER","ACTIVITY_HEAD"].includes(role)||[a.level_1,a.level_2,a.level_3].some(v=>v!==null&&v!==undefined)){review++;continue;}
+    const key=JSON.stringify([activity,grade]);if(seen.has(key)){review++;continue;}seen.add(key);
+    items.push({id:`UNIFORM_REG_${String(a.source_key)}`,activity_name:activity,grade_level:`ม.${grade}`,cleanGradeNum:grade,teacher_name:clean(a.source_name),access_scope:"GRADE",assignment_role:role});
+  }
+  return {caller,teacherName:clean(all[0]?.source_name)||"บัญชีครู",items,review,year};
+}
+async function detail(caller:SupabaseClient,kind:string,selected:Activity,year:string){
   const legacyRows=kind==="CLUB" ? await readAll(caller,"club_activities","id,student_id,full_name,grade_level,classroom,no,club_name","id",q=>q.eq("club_name",selected.club_name)) :
-    (await readAll(caller,"uniform_activities","id,student_id_card,full_name,grade_level,classroom,no,activity_name,level_1,level_2,level_3","id",q=>q.eq("activity_name",selected.activity_name))).filter(r=>uniformMatch(r,selected));
+    (await readAll(caller,"uniform_activities","id,student_id_card,full_name,grade_level,classroom,no,activity_name,level_1,level_2,level_3","id",q=>q.eq("activity_name",selected.activity_name).eq("academic_year",year))).filter(r=>selected.access_scope==="GRADE"&&clean(r.activity_name)===selected.activity_name&&gradeKey(r.grade_level)===selected.cleanGradeNum);
   // Current active master roster is used as a second check, not an implicit import or data repair.
   const studentKey=(r:Row)=>clean(kind==="CLUB"?r.student_id:r.student_id_card);
   const candidates=[...new Set(legacyRows.map(studentKey).filter(Boolean))];
@@ -83,10 +93,23 @@ async function detail(caller:SupabaseClient,kind:string,selected:Activity){
     const chunk=candidates.slice(start,start+80);
     master.push(...await readAll(caller,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.in("student_id_card",chunk).eq("is_active",true)));
   }
+  const scopeRows:Row[]=[];
+  if(kind==="UNIFORM"){
+    for(let start=0;start<candidates.length;start+=80){
+      scopeRows.push(...await readAll(caller,"uniform_activities","id,student_id_card,activity_name,grade_level,classroom,level_1,level_2,level_3","id",q=>q.eq("academic_year",year).in("student_id_card",candidates.slice(start,start+80))));
+    }
+  }
+  const scopeKey=(r:Row)=>JSON.stringify([clean(r.activity_name),gradeKey(r.grade_level),clean(r.classroom),clean(r.level_1),clean(r.level_2),clean(r.level_3)]);
+  const emitted=new Set<string>();let duplicateCollapsed=0;
   const rows:Row[]=[];let unmatched=0;
   for(const r of legacyRows){
     const key=studentKey(r), found=master.filter(m=>clean(m.student_id_card)===key);
-    if(!key||found.length!==1||legacyRows.filter(x=>studentKey(x)===key).length!==1||gradeKey(r.grade_level)!==gradeKey(found[0].grade_level)||clean(r.classroom)!==clean(found[0].classroom)){unmatched++;continue;}
+    if(!key||found.length!==1||gradeKey(r.grade_level)!==gradeKey(found[0].grade_level)||clean(r.classroom)!==clean(found[0].classroom)){unmatched++;continue;}
+    if(kind==="UNIFORM"){
+      const scopes=scopeRows.filter(x=>studentKey(x)===key);
+      if(scopes.length===0||scopes.some(x=>scopeKey(x)!==scopeKey(r))){unmatched++;continue;}
+      if(emitted.has(key)){duplicateCollapsed++;continue;}emitted.add(key);
+    }else if(legacyRows.filter(x=>studentKey(x)===key).length!==1){unmatched++;continue;}
     rows.push({...r,full_name:found[0].full_name,grade_level:found[0].grade_level,classroom:found[0].classroom,no:found[0].no});
   }
   const ids=new Set(rows.map(studentKey));
@@ -106,7 +129,7 @@ async function detail(caller:SupabaseClient,kind:string,selected:Activity){
     }
   }
   rows.sort((a,b)=>Number(gradeKey(a.grade_level))-Number(gradeKey(b.grade_level))||Number(a.classroom)-Number(b.classroom)||Number(a.no)-Number(b.no));
-  return {rows,history,unmatched,matchedRosterCount:legacyRows.length};
+  return {rows,history,unmatched,duplicateCollapsed,matchedRosterCount:legacyRows.length};
 }
 async function volunteer(req:NextRequest){
   const {caller}=await verifiedCaller(req);
@@ -147,12 +170,16 @@ export async function GET(req:NextRequest){
     const kind=req.nextUrl.searchParams.get("kind");
     if(kind==="VOLUNTEER")return reply(await volunteer(req));
     if(kind!=="CLUB"&&kind!=="UNIFORM")return reply({error:"ประเภทกิจกรรมไม่ถูกต้อง"},400);
-    const {caller,teacherName}=await identity(req);
-    const result=await assignments(caller,teacherName,kind);
+    let caller:SupabaseClient,teacherName:string,result:{items:Activity[];review:number;year:string};
+    if(kind==="UNIFORM"){
+      const u=await uniformAssignments(req);caller=u.caller;teacherName=u.teacherName;result={items:u.items,review:u.review,year:u.year};
+    }else{
+      const i=await identity(req);caller=i.caller;teacherName=i.teacherName;result=await clubAssignments(caller,teacherName);
+    }
     const id=req.nextUrl.searchParams.get("id");
     if(!id)return reply({...result,teacherName});
     const selected=result.items.find(a=>a.id===id);
     if(!selected)throw new Denied("กิจกรรมนี้ไม่อยู่ในรายการที่จับคู่ได้");
-    return reply(await detail(caller,kind,selected));
-  }catch(e){if(e instanceof Denied)return reply({error:e.message},e.status);console.error("SA24A preview",e instanceof Error?e.message:"unknown");return reply({error:"โหลดข้อมูลไม่สำเร็จ กรุณาตรวจสอบทะเบียนและสิทธิ์ฐานข้อมูล"},500);}
+    return reply(await detail(caller,kind,selected,result.year));
+  }catch(e){if(e instanceof Denied)return reply({error:e.message},e.status);console.error("SA31 preview",e instanceof Error?e.message:"unknown");return reply({error:"โหลดข้อมูลไม่สำเร็จ กรุณาตรวจสอบทะเบียนและสิทธิ์ฐานข้อมูล"},500);}
 }

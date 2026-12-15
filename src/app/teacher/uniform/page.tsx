@@ -24,6 +24,7 @@ export default function TeacherUniformPage() {
   
   const [loadError, setLoadError] = useState("");
   const [unmatched, setUnmatched] = useState(0);
+  const [duplicateCollapsed, setDuplicateCollapsed] = useState(0);
   const loadRequestId = useRef(0);
 
   // ตัวกรองระดับชั้น (ม.1 - ม.3)
@@ -93,7 +94,7 @@ export default function TeacherUniformPage() {
   const loadUniformStudents = async (act: any, dateStr: string) => {
     const requestId = ++loadRequestId.current;
     setLoading(true);
-    setLoadError("");setUnmatched(0);
+    setLoadError("");setUnmatched(0);setDuplicateCollapsed(0);
     setStudents([]);
     setAttendanceStatus({});
     setEvaluations({});
@@ -146,8 +147,8 @@ export default function TeacherUniformPage() {
         const total = past + (status === "มา" ? 1 : 0);
         evals[s.id] = savedToday?.evaluation || (total >= 14 ? "ผ" : "มผ");
       }
-      setUnmatched(Number(preview.unmatched)||0);
-      if(Number(preview.matchedRosterCount)===0)setLoadError("ไม่พบรายการนักเรียนในทะเบียนเครื่องแบบที่ตรงกิจกรรม ชั้น กลุ่ม และกอง กรุณาตรวจสอบข้อมูลต้นทาง (SA-18)");
+      setUnmatched(Number(preview.unmatched)||0);setDuplicateCollapsed(Number(preview.duplicateCollapsed)||0);
+      if(Number(preview.matchedRosterCount)===0)setLoadError("ไม่พบรายการนักเรียนในทะเบียนเครื่องแบบที่ตรงกิจกรรมและระดับชั้นในปีการศึกษาปัจจุบัน กรุณาตรวจสอบข้อมูลต้นทาง");
       setHistoryPresentMap(counts);
       setAttendanceStatus(statuses);
       setEvaluations(evals);
@@ -262,13 +263,13 @@ export default function TeacherUniformPage() {
           </h2>
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4">
-            <div><p className="font-semibold">{searchTeacher || "บัญชีครู"}</p><p className="text-xs text-slate-500">{academicYear ? `ปีการศึกษา ${academicYear} · ` : ""}ตรวจสอบจากทะเบียนครูกลาง</p></div>
+            <div><p className="font-semibold">{searchTeacher || "บัญชีครู"}</p><p className="text-xs text-slate-500">{academicYear ? `ปีการศึกษา ${academicYear} · ` : ""}ตรวจสอบจากทะเบียนครูเครื่องแบบ SA-30</p></div>
             {needsLogin && <Link href="/login" className="rounded-xl bg-red-700 px-4 py-2 text-sm font-bold text-white">เข้าสู่ระบบ</Link>}
             <button disabled={loading} onClick={()=>void loadIdentity(attendanceDate)} className="rounded-xl border bg-white px-4 py-2 text-sm font-bold disabled:opacity-50">รีเฟรช</button>
           </div>
           {identityError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{identityError}</p>}
           {reviewCount>0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">พบ {reviewCount} รายการที่ต้องตรวจสอบการมอบหมายกับแอดมิน</p>}
-          <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">ทดสอบ Phase 2.4A: อ่านข้อมูลและทดลองเลือกสถานะได้ แต่ยังไม่บันทึกผลจริงจนกว่าจะตรวจสิทธิ์ฐานข้อมูลครบ</p>
+          <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">ทดสอบ SA-31: ดูนักเรียนทุกหน่วยในกิจกรรมและระดับชั้นที่ได้รับมอบหมาย ใช้ตัวกรองกลุ่ม/กอง/หมู่ได้ ยังไม่เปิดบันทึกจริง และประวัติการเข้าเรียนเดิมยังไม่แยกปี</p>
 
           {loading ? (
             <p className="text-xs text-slate-400 py-4 text-center">กำลังค้นหากิจกรรมเครื่องแบบ...</p>
@@ -315,7 +316,7 @@ export default function TeacherUniformPage() {
                     }`}
                   >
                     <span>⚜️</span>
-                    <span>{act.activity_name} ({act.grade_level}) · {act.group_no} / {act.division_no}</span>
+                    <span>{act.activity_name} ({act.grade_level}) · ทุกหน่วย</span>
                   </button>
                 ))}
               </div>
@@ -335,9 +336,9 @@ export default function TeacherUniformPage() {
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-slate-50 p-4 rounded-2xl border border-slate-200 gap-3">
               <div>
                 <h3 className="font-bold text-base text-slate-900">
-                  📋 รายชื่อนักเรียน: {selectedActivity.activity_name} ({selectedActivity.grade_level}) · {selectedActivity.group_no} / {selectedActivity.division_no}
+                  📋 รายชื่อนักเรียน: {selectedActivity.activity_name} ({selectedActivity.grade_level}) · ทุกหน่วย
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">ครูผู้ดูแล: {selectedActivity.teacher_name || searchTeacher}</p>
+                <p className="text-xs text-slate-500 mt-0.5">{selectedActivity.assignment_role === "ACTIVITY_HEAD" ? "หัวหน้างาน" : "ครูผู้ดูแล"}: {selectedActivity.teacher_name || searchTeacher}</p>
               </div>
 
               <div className="flex items-center gap-3">
@@ -428,7 +429,8 @@ export default function TeacherUniformPage() {
               </div>
             )}
 
-            {unmatched>0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{unmatched} รายการไม่ตรงกับทะเบียนนักเรียนปัจจุบันหรือซ้ำ จึงไม่แสดงในรอบทดสอบ กรุณาตรวจสอบกับแอดมิน</p>}
+            {duplicateCollapsed>0 && <p role="status" className="rounded-xl bg-sky-50 p-3 text-sm text-sky-800">รวมรายการซ้ำในหน่วยเดียวกัน {duplicateCollapsed} แถวเพื่อแสดงนักเรียนคนละหนึ่งครั้งเท่านั้น ไม่ได้ลบข้อมูลในฐานข้อมูล</p>}
+            {unmatched>0 && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">{unmatched} รายการไม่ตรงกับทะเบียนนักเรียนปัจจุบันหรือมีสังกัดขัดแย้ง จึงไม่แสดงในรอบทดสอบ กรุณาตรวจสอบกับแอดมิน</p>}
             {loadError && (
               <div role="alert" className="p-4 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-800 font-bold">
                 ⚠️ {loadError} — ยังไม่สามารถบันทึกได้
