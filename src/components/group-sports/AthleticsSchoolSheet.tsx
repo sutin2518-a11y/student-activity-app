@@ -1,4 +1,5 @@
 'use client';
+import RegisteredSchoolsList from "@/components/group-sports/RegisteredSchoolsList";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -356,6 +357,7 @@ export default function AthleticsSchoolSheet({onOpenStandardRegistration,onSaved
         </div>
       </form>}
     </section>
+    <RegisteredSchoolsList events={currentEvents.filter(e=>e.status!=="draft")} busy={busy}/>
     {portalTarget&&school&&printPages.length>0&&createPortal(<div className="ath-print-area ath-school-print-area" aria-label="ใบแยกประเภทโรงเรียน">
       {printPages.map(page=><article className="ath-school-sheet" key={page.key}>
         <h2>ใบแยกประเภทนักกรีฑา</h2><p className="ath-school-center">กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30 · ประจำปี 2569</p>

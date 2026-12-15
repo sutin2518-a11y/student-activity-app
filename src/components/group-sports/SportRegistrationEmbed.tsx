@@ -70,7 +70,7 @@ export default function SportRegistrationEmbed({ sport, title, onOpenAthleticsSh
         src={src}
         title={`แบบฟอร์มลงทะเบียนนักกีฬา ${title}`}
         loading="eager"
-        scrolling="no"
+        scrolling="auto"
         className="block w-full border-0 bg-[#eaf5ed]"
         style={{ height: `${height}px` }}
       />

@@ -40,13 +40,15 @@ function validMapsLink(value: string): string | null {
 export default function ParadeRouteShortcut({ competitionId, canManage, variant = "header" }: {
   competitionId: string | null;
   canManage: boolean;
-  variant?: "header" | "home";
+  variant?: "header" | "home" | "information";
 }) {
-  const [open, setOpen] = useState(false);
+  const inline = variant === "information";
+  const [open, setOpen] = useState(inline);
   const home = variant === "home";
   const choicesId = useId();
   const urlId = useId();
   const [loading, setLoading] = useState(true);
+  const [retry, setRetry] = useState(0);
   const [loadedCompetition, setLoadedCompetition] = useState<string | null>(null);
   const [destinations, setDestinations] = useState<NavigationRow[]>([]);
   const [destinationCompetition, setDestinationCompetition] = useState<string | null>(null);
@@ -79,16 +81,16 @@ export default function ParadeRouteShortcut({ competitionId, canManage, variant 
         }
         setLinks(next); setLoadedCompetition(competitionId);
       } catch {
-        if (active) setError("โหลดลิงก์นำทางไม่สำเร็จ กรุณาปิดแล้วเปิดเมนูใหม่");
+        if (active) setError("โหลดลิงก์นำทางไม่สำเร็จ กรุณาเปิดเมนูใหม่");
       } finally { if (active) setLoading(false); }
     })();
     return () => { active = false; };
-  }, [open, competitionId]);
+  }, [open, competitionId, retry]);
 
   // Read the same published navigation records as SchoolInformationHub.
   // Independent fetch: if either source fails, the other remains usable.
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     let active = true;
     setDestinations([]); setDestinationCompetition(null); setDestinationError("");
     if (!competitionId) { setDestinationLoading(false); return; }
@@ -109,10 +111,10 @@ export default function ParadeRouteShortcut({ competitionId, canManage, variant 
       } finally { if (active) setDestinationLoading(false); }
     })();
     return () => { active = false; };
-  }, [open, competitionId]);
+  }, [open, competitionId, inline]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     const outside = (event: PointerEvent) => {
       if (event.target instanceof Node && !container.current?.contains(event.target)) {
         setOpen(false); setEditNumber(null);
@@ -126,7 +128,7 @@ export default function ParadeRouteShortcut({ competitionId, canManage, variant 
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", escape);
     return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", escape); };
-  }, [open]);
+  }, [open, inline]);
 
   const beginEdit = (number: RouteNumber) => {
     setEditNumber(number); setDraft(links[number]); setError(""); setMessage("");
@@ -153,8 +155,8 @@ export default function ParadeRouteShortcut({ competitionId, canManage, variant 
   };
 
   return (
-    <div ref={container} className={home ? "sports-games-parade-menu-home relative z-[60] w-full text-left" : "relative z-[60] w-full max-w-[340px] text-left sm:w-auto"}>
-      <button
+    <div ref={container} className={inline ? "w-full text-left" : home ? "sports-games-parade-menu-home relative z-[60] w-full text-left" : "relative z-[60] w-full max-w-[340px] text-left sm:w-auto"}>
+      {!inline && <button
         ref={trigger}
         type="button"
         aria-haspopup="true"
@@ -166,10 +168,10 @@ export default function ParadeRouteShortcut({ competitionId, canManage, variant 
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true" className="h-5 w-5 shrink-0"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15m6-12v15"/><path d="M17 10h.01"/></svg>
         {home ? "ตำแหน่งนำทางสู่จุดตั้งขบวน" : "แผนที่และการนำทาง"}
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true" className={`h-4 w-4 transition-transform duration-200 ${open?"rotate-180":""}`}><path d="m6 9 6 6 6-6"/></svg>
-      </button>
+      </button>}
       {open && (
-        <div id={choicesId} role="group" aria-label="เลือกเส้นทางขบวนพาเหรด" className={`absolute top-full z-[70] mt-3 max-h-[65dvh] overflow-y-auto overscroll-contain w-[min(354px,calc(100vw-2rem))] rounded-2xl border border-rose-100 bg-white p-3 text-slate-800 shadow-[0_18px_45px_rgba(55,0,18,0.27)] ${home ? "sports-games-parade-home-choices" : "right-0"}`}>
-          <h2 className="px-1 text-sm font-extrabold text-[#7f1d1d]">เลือกเส้นทางและจุดตั้งขบวน</h2>
+        <div id={choicesId} role="group" aria-label="เลือกเส้นทางขบวนพาเหรด" className={inline ? "rounded-xl border border-slate-200 bg-white p-4 text-slate-800 sm:p-5" : `absolute top-full z-[70] mt-3 max-h-[65dvh] overflow-y-auto overscroll-contain w-[min(354px,calc(100vw-2rem))] rounded-2xl border border-rose-100 bg-white p-3 text-slate-800 shadow-[0_18px_45px_rgba(55,0,18,0.27)] ${home ? "sports-games-parade-home-choices" : "right-0"}`}>
+          <h2 className="px-1 text-sm font-extrabold text-[#7f1d1d]">{inline ? "ตำแหน่งนำทางสู่จุดตั้งขบวน" : "เลือกเส้นทางและจุดตั้งขบวน"}</h2>
           <p className="mb-3 mt-1 px-1 text-xs leading-5 text-slate-500">เลือกเส้นทางแล้วเปิด Google Maps ได้ทันที</p>
           {loading && <p role="status" className="p-2 text-sm text-slate-600">กำลังโหลดลิงก์นำทาง...</p>}
           <div className="space-y-2">
@@ -216,6 +218,7 @@ export default function ParadeRouteShortcut({ competitionId, canManage, variant 
             </form>
           )}
           {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-xs text-red-800">{error}</p>}
+          {inline && !!competitionId && !loading && loadedCompetition !== competitionId && <button type="button" onClick={() => setRetry(value => value + 1)} className="mt-3 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700">โหลดเส้นทางอีกครั้ง</button>}
           {message && <p role="status" className="mt-3 rounded-lg bg-emerald-50 p-2 text-xs text-emerald-800">{message}</p>}
         </div>
       )}

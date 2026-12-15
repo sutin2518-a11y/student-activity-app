@@ -3,6 +3,7 @@ import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
 import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { supabase } from "@/lib/supabase";
+import ParadeRouteShortcut from "@/components/group-sports/ParadeRouteShortcut";
 import SchoolParadeReference, { getSchoolParadeReference, hasSchoolParadeReference, type ParadeReferenceOverride } from "@/components/group-sports/SchoolParadeReference";
 
 export const SCHOOL_INFORMATION_SECTIONS = [
@@ -81,6 +82,7 @@ export default function SchoolInformationHub({ competitionId, section, canManage
   customTitle?: string;
   customHint?: string;
 }) {
+  const isNavigation = section === "navigation" && !customMenuId;
   const [rows, setRows] = useState<Bulletin[]>([]);
   const [fileLinks, setFileLinks] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
@@ -100,7 +102,8 @@ export default function SchoolInformationHub({ competitionId, section, canManage
         .select("id,competition_id,section,menu_id,title,details,attachment_path,attachment_name,attachment_mime,maps_url,is_published,is_primary,published_at,created_at,updated_at")
         .eq("competition_id", competitionId).eq("section", section);
       query = customMenuId ? query.eq("menu_id", customMenuId) : query.is("menu_id", null);
-      const response = await query.order("created_at", { ascending: false });
+      if (isNavigation && !canManage) query = query.eq("is_published", true);
+      const response = await query.order("created_at", { ascending: isNavigation });
       if (response.error) throw response.error;
       const items = (response.data ?? []) as Bulletin[];
       setRows(items);
@@ -116,7 +119,7 @@ export default function SchoolInformationHub({ competitionId, section, canManage
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [competitionId,section,customMenuId]);
+  }, [competitionId,section,customMenuId,isNavigation,canManage]);
 
   // Refresh when another administrator edits content in another tab/device.
   // The public view checks periodically and when the tab becomes active again.
@@ -236,7 +239,7 @@ export default function SchoolInformationHub({ competitionId, section, canManage
 
   const isReference = !customMenuId && hasSchoolParadeReference(section);
   const primary = isReference ? rows.find(item => item.is_primary) : undefined;
-  const visibleRows = rows.filter(item => !item.is_primary && (!canManage || filter === "all" || (filter === "published" ? item.is_published : !item.is_published)));
+  const visibleRows = rows.filter(item => !item.is_primary && (!canManage ? (!isNavigation || item.is_published) : filter === "all" || (filter === "published" ? item.is_published : !item.is_published)));
   const visiblePrimary = primary && (canManage || primary.is_published) ? primary : undefined;
   const primaryImage = visiblePrimary?.attachment_mime?.startsWith("image/") && visiblePrimary?.attachment_path
     ? fileLinks[visiblePrimary.id] : undefined;
@@ -305,6 +308,10 @@ export default function SchoolInformationHub({ competitionId, section, canManage
       <select aria-label="กรองสถานะประกาศ" value={filter} onChange={e => setFilter(e.target.value as typeof filter)} className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-sm">
         <option value="all">ทั้งหมด</option><option value="published">เผยแพร่แล้ว</option><option value="draft">ฉบับร่าง</option>
       </select>
+    </div>}
+    {isNavigation && <div className="mb-5 space-y-4">
+      <ParadeRouteShortcut key={competitionId ?? "pending"} competitionId={competitionId} canManage={canManage} variant="information" />
+      <h3 className="text-base font-extrabold text-blue-900">จุดหมายและเส้นทางเพิ่มเติม</h3>
     </div>}
     {isReference && <div className="mb-5">
       <SchoolParadeReference section={section} override={primaryOverride} />

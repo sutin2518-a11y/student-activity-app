@@ -1,4 +1,5 @@
 "use client";
+import RegisteredSchoolsList from "@/components/group-sports/RegisteredSchoolsList";
 import McAwardsExport from "@/components/group-sports/McAwardsExport";
 import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
@@ -14,7 +15,6 @@ import SportsGamesHome, { type SportsGamesHomeProps } from "@/components/group-s
 import SchoolInformationHub, { SCHOOL_INFORMATION_SECTIONS, type BuiltInSchoolInformationSection, type SchoolInformationSection } from "@/components/group-sports/SchoolInformationHub";
 import { schoolInformationMenuIdFromKey, schoolInformationMenuKey, type SchoolInformationMenu } from "@/lib/group-sports/school-information-menus";
 import SchoolParadeReference, { hasSchoolParadeReference } from "@/components/group-sports/SchoolParadeReference";
-import ParadeRouteShortcut from "@/components/group-sports/ParadeRouteShortcut";
 import { uploadAthletePhoto, verifyPhotoFile } from "@/lib/group-sports/rov-photos";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type SVGProps } from "react";
 import { supabase } from "@/lib/supabase";
@@ -2143,6 +2143,7 @@ export default function GroupSportsDashboard() {
                   <div className="flex gap-2"><button type="button" disabled={busy||athCurrentPage<=1} onClick={()=>{setAthSearchPage(athCurrentPage-1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);}} className="rounded-lg border border-blue-200 px-3 py-2 font-bold text-blue-900 disabled:opacity-40">ก่อนหน้า</button><button type="button" disabled={busy||athCurrentPage>=athPageCount} onClick={()=>{setAthSearchPage(athCurrentPage+1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);}} className="rounded-lg border border-blue-200 px-3 py-2 font-bold text-blue-900 disabled:opacity-40">ถัดไป</button></div>
                 </div>}
               </section>
+              {!isDemo && <RegisteredSchoolsList events={registrationEvents.filter(e=>e.status!=="draft")} eventId={formOpen?eventChoice:(athSearchEvent||eventChoice)} busy={busy} revision={entryReload}/>}
             </>
           )}
         </div>
@@ -2395,12 +2396,9 @@ export default function GroupSportsDashboard() {
           <div className="sports-games-home-hero">
             <img src="/images/group-sports/group-sports-30-banner-v2.webp" width={2172} height={302} alt="กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา ครั้งที่ 30 ประจำปี 2569" />
           </div>
-          <div className="sports-games-home-hero-cta-wrap">
-            <ParadeRouteShortcut key={competition?.id ?? "pending"} competitionId={competition?.id ?? null} canManage={canManageAccounts} variant="home" />
-          </div>
         </div> : <div className="sports-games-inner-banner">
           <div><small>PHAYAO GAMES 2026</small><h1>กีฬากลุ่มโรงเรียนมัธยมศึกษาจังหวัดพะเยา</h1><p>ระบบบริหารจัดการแข่งขัน ครั้งที่ 30 • ประจำปี 2569</p></div>
-          <div className="sports-games-inner-actions">{headerAction()}<ParadeRouteShortcut competitionId={competition?.id ?? null} canManage={canManageAccounts}/></div>
+          <div className="sports-games-inner-actions">{headerAction()}</div>
         </div>}
       </header>
 
@@ -2566,6 +2564,7 @@ export default function GroupSportsDashboard() {
                   <span>หน้า {athCurrentPage} / {athPageCount} · แสดง {(athCurrentPage-1)*athPageSize+1}–{Math.min(athCurrentPage*athPageSize,registrationRows.length)} จาก {registrationRows.length} ใบสมัคร</span>
                   <div className="flex gap-2"><button type="button" disabled={busy||athCurrentPage<=1} onClick={()=>{setAthSearchPage(athCurrentPage-1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);}} className="rounded-lg border border-blue-200 px-3 py-2 font-bold text-blue-900 disabled:opacity-40">ก่อนหน้า</button><button type="button" disabled={busy||athCurrentPage>=athPageCount} onClick={()=>{setAthSearchPage(athCurrentPage+1);setDetail(null);setRosterTargetId(null);setRosterError("");setAthMove(null);}} className="rounded-lg border border-blue-200 px-3 py-2 font-bold text-blue-900 disabled:opacity-40">ถัดไป</button></div>
                 </div>}
+                {!isDemo && (registrationScope || listSport) && <RegisteredSchoolsList events={listEvents.filter(e=>e.status!=="draft")} eventId={formOpen?eventChoice:(athSearchEvent||eventChoice)} busy={busy} revision={entryReload}/>}
               </section>
             )}
 

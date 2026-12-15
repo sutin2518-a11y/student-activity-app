@@ -1,4 +1,5 @@
 "use client";
+import RegisteredSchoolsList from "@/components/group-sports/RegisteredSchoolsList";
 import {RegistrationEntrySearch,useRegistrationEntrySearch,readRegistrationEntries} from "@/components/group-sports/RegistrationEntrySearch";
 import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
 import { Fragment as InlineMatchFragment } from "react";
@@ -405,7 +406,7 @@ export default function FootballDashboard(){
        {!isAdmin&&savedEntries.map(x=><SchoolLateRosterAppend key={`append:${x.id}`} entryId={x.id} onSaved={()=>{void loadEntries();}}/>)}
        
       </div>}
-    </section>}
+    <RegisteredSchoolsList eventId={selectedEvent?.id} title={config.title} busy={busy}/></section>}
     {tab==="rules"&&<section className={panel}><h2 className="text-lg font-black">ระเบียบการแข่งขันและแบบฟอร์ม</h2><p className="mt-2 text-sm leading-7 text-slate-600">ระบบแสดงระเบียบต้นฉบับเป็นเอกสารให้โรงเรียนอ่าน ไม่ใช้กติกาการเปลี่ยนตัว อายุที่เคยสังกัด หรือประวัติผู้เล่นมาตรวจสอบหรือบล็อกการสมัครอัตโนมัติ</p>
      <Link href={config.source} target="_blank" className={`${redButton} mt-4 inline-flex`}>เปิด PDF โปรแกรมและระเบียบฉบับเต็ม ↗</Link>
      <p className="mt-3 text-xs text-slate-500">เอกสารประกอบการส่งรายชื่อ แผงรูป และลายเซ็นผู้จัดการทีมอยู่ในไฟล์เดียวกันและในหน้าพิมพ์ใบสมัคร</p>

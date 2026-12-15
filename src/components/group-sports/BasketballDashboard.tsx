@@ -1,4 +1,5 @@
 "use client";
+import RegisteredSchoolsList from "@/components/group-sports/RegisteredSchoolsList";
 import {RegistrationEntrySearch,useRegistrationEntrySearch,readRegistrationEntries} from "@/components/group-sports/RegistrationEntrySearch";
 import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
 import { Fragment as InlineMatchFragment } from "react";
@@ -356,7 +357,7 @@ export default function BasketballDashboard(){
        {!isAdmin&&savedEntries.map(x=><SchoolLateRosterAppend key={`append:${x.id}`} entryId={x.id} onSaved={()=>{void loadEntries();}}/>)}
        
       </div>}
-    </section>}
+    <RegisteredSchoolsList eventId={selectedEvent?.id} title={config.title} busy={busy}/></section>}
     {tab==="rules"&&<section className={panel}><h2 className="text-lg font-black">ระเบียบการแข่งขันและแบบฟอร์ม</h2><p className="mt-2 text-sm leading-7 text-slate-600">4 ควอเตอร์ ควอเตอร์ละ 8 นาที (รอบรอง/ชิงชายไม่จำกัดอายุ 10 นาทีแบบหยุดเวลา) · พัก 2/5/2 นาที · ชนะ 2 แพ้ 0 · ต่อเวลาครั้งละ 5 นาที · นักกีฬา 7–12 คน เจ้าหน้าที่ 3 คน · ยืนยันรายชื่อผู้เล่น 5 คนแรกก่อนแข่ง 15 นาที</p>
      <Link href={config.source} target="_blank" className={`${primaryButton} mt-4 inline-flex`}>เปิด PDF โปรแกรมและระเบียบฉบับเต็ม ↗</Link>
      <p className="mt-3 text-xs text-slate-500">เอกสารใบรายชื่อ แผงรูป ลายเซ็นผู้ฝึกสอนและผู้บริหารอยู่ในไฟล์เดียวกันและในหน้าพิมพ์ใบสมัคร</p>
