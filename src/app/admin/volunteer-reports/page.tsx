@@ -3,8 +3,10 @@
 import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import Swal from "sweetalert2";
+import { useUserRole } from "@/hooks/useUserRole";
 
 export default function AdminVolunteerReportPage() {
+  const { profile, loading: authLoading, isAdmin } = useUserRole();
   const [loading, setLoading] = useState(true);
   const [classSummaries, setClassSummaries] = useState<any[]>([]);
   const [gradeSummaries, setGradeSummaries] = useState<any[]>([]);
@@ -23,8 +25,8 @@ export default function AdminVolunteerReportPage() {
   });
 
   useEffect(() => {
-    fetchAllVolunteerReports();
-  }, []);
+    if (!authLoading && isAdmin) void fetchAllVolunteerReports();
+  }, [authLoading, isAdmin, profile?.id]);
 
   const fetchAllVolunteerReports = async () => {
     setLoading(true);
@@ -264,414 +266,14 @@ export default function AdminVolunteerReportPage() {
     );
   };
 
-  const getOrCreateProfileId = async (
-    studentCard: string,
-    fullName: string,
-    gradeLevel?: string,
-    classroom?: string
-  ) => {
-    const { data: existing } = await supabase
-      .from("profiles")
-      .select("id")
-      .eq("student_id_card", studentCard)
-      .maybeSingle();
-
-    if (existing?.id) return existing.id;
-
-    const { data: newProf, error } = await supabase
-      .from("profiles")
-      .insert([
-        {
-          student_id_card: studentCard,
-          full_name: fullName,
-          role: "student",
-          grade_level: gradeLevel,
-          classroom: classroom,
-        },
-      ])
-      .select("id")
-      .single();
-
-    if (error) {
-      console.error("Error creating profile:", error.message);
-      return null;
-    }
-    return newProf?.id;
-  };
-
-  // 🌟 ประมวลผล "ผ" รายบุคคล
-  const handleForcePassStudent = async (student: any) => {
-    const confirm = await Swal.fire({
-      title: `ประเมินผล "ผ" (ผ่าน)?`,
-      text: `ต้องการปรับผลการประเมินของ "${student.full_name}" ให้เป็นผ่านเกณฑ์ใช่หรือไม่?`,
-      icon: "question",
-      showCancelButton: true,
-      confirmButtonColor: "#16a34a",
-      cancelButtonColor: "#64748b",
-      confirmButtonText: "ใช่, ให้ผ่าน (ผ)",
-      cancelButtonText: "ยกเลิก",
-      customClass: { popup: "rounded-3xl font-sans" },
-    });
-
-    if (!confirm.isConfirmed) return;
-
-    const neededMins = student.requiredHours * 60 - student.totalMinutes;
-    const hoursToAdd = neededMins > 0 ? Math.ceil(neededMins / 60) : 0;
-
-    const profileId = await getOrCreateProfileId(
-      student.student_id_card,
-      student.full_name,
-      student.cleanGrade,
-      student.cleanClassroom
-    );
-
-    if (hoursToAdd > 0 && profileId) {
-      await supabase.from("volunteer_records").insert([
-        {
-          student_id: profileId,
-          activity_name: "[Admin] ปรับเปลี่ยนผลการประเมินเป็น ผ่าน (ผ)",
-          activity_date: new Date().toISOString().split("T")[0],
-          hours: hoursToAdd,
-          minutes: 0,
-          description: "บันทึกปรับเปลี่ยนผลการประเมินโดยผู้ดูแลระบบ (Admin)",
-          status: "APPROVED",
-        },
-      ]);
-    }
-
-    Swal.fire({
-      icon: "success",
-      title: "ปรับผลสำเร็จ! ✨",
-      text: `ปรับผลประเมินของ ${student.full_name} เป็น ผ่าน (ผ) เรียบร้อยแล้ว`,
-      confirmButtonColor: "#2563eb",
-      customClass: { popup: "rounded-3xl font-sans" },
-    });
-    fetchAllVolunteerReports();
-  };
-
-  // 🌟 ประมวลผล "มผ" รายบุคคล
-  const handleForceFailStudent = async (student: any) => {
-    const confirm = await Swal.fire({
-      title: `ประเมินผล "มผ" (ไม่ผ่าน)?`,
-      text: `ต้องการปรับผลการประเมินของ "${student.full_name}" ให้เป็นไม่ผ่านเกณฑ์ใช่หรือไม่?`,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonColor: "#ef4444",
-      cancelButtonColor: "#64748b",
-      confirmButtonText: "ใช่, ให้ไม่ผ่าน (มผ)",
-      cancelButtonText: "ยกเลิก",
-      customClass: { popup: "rounded-3xl font-sans" },
-    });
-
-    if (!confirm.isConfirmed) return;
-
-    const profileId = await getOrCreateProfileId(
-      student.student_id_card,
-      student.full_name,
-      student.cleanGrade,
-      student.cleanClassroom
-    );
-
-    if (profileId) {
-      await supabase
-        .from("volunteer_records")
-        .update({ status: "REJECTED" })
-        .eq("student_id", profileId);
-    }
-
-    Swal.fire({
-      icon: "success",
-      title: "ปรับผลสำเร็จ!",
-      text: `ปรับผลประเมินของ ${student.full_name} เป็น ไม่ผ่าน (มผ) เรียบร้อยแล้ว`,
-      confirmButtonColor: "#2563eb",
-      customClass: { popup: "rounded-3xl font-sans" },
-    });
-    fetchAllVolunteerReports();
-  };
-
-  // 🌟 ประมวลผล "ผ" เฉพาะนักเรียนที่ติ๊กเลือก (Multi-Select)
-  const handleBatchPassSelected = async () => {
-    if (selectedStudentCards.length === 0) return;
-
-    const selectedStudents = studentDetails.filter((s) =>
-      selectedStudentCards.includes(s.student_id_card)
-    );
-
-    const confirm = await Swal.fire({
-      title: `ประเมิน "ผ" (ผ่าน) จำนวน ${selectedStudents.length} คน?`,
-      text: `คุณต้องการปรับผลการประเมินของนักเรียนที่ติ๊กเลือกให้เป็นผ่านเกณฑ์ใช่หรือไม่?`,
-      icon: "question",
-      showCancelButton: true,
-      confirmButtonColor: "#16a34a",
-      cancelButtonColor: "#64748b",
-      confirmButtonText: "ใช่, ให้ผ่านที่เลือก",
-      cancelButtonText: "ยกเลิก",
-      customClass: { popup: "rounded-3xl font-sans" },
-    });
-
-    if (!confirm.isConfirmed) return;
-
-    Swal.fire({
-      title: `กำลังประเมินผลผ่านเกณฑ์ ${selectedStudents.length} คน...`,
-      text: "ระบบกำลังบันทึกข้อมูล กรุณารอสักครู่",
-      allowOutsideClick: false,
-      customClass: { popup: "rounded-3xl font-sans" },
-      didOpen: () => {
-        Swal.showLoading();
-      },
-    });
-
-    try {
-      const recordsToInsert: any[] = [];
-      const today = new Date().toISOString().split("T")[0];
-
-      for (const std of selectedStudents) {
-        if (!std.isPass) {
-          const neededMins = std.requiredHours * 60 - std.totalMinutes;
-          const hoursToAdd = neededMins > 0 ? Math.ceil(neededMins / 60) : 0;
-          const profileId = await getOrCreateProfileId(
-            std.student_id_card,
-            std.full_name,
-            std.cleanGrade,
-            std.cleanClassroom
-          );
-
-          if (profileId && hoursToAdd > 0) {
-            recordsToInsert.push({
-              student_id: profileId,
-              activity_name: "[Admin] ปรับประเมินผ่านเกณฑ์เฉพาะกลุ่ม (ผ)",
-              activity_date: today,
-              hours: hoursToAdd,
-              minutes: 0,
-              description: "ปรับผลประเมินรายกลุ่มโดยผู้ดูแลระบบ (Admin)",
-              status: "APPROVED",
-            });
-          }
-        }
-      }
-
-      if (recordsToInsert.length > 0) {
-        await supabase.from("volunteer_records").insert(recordsToInsert);
-      }
-
-      setSelectedStudentCards([]);
-      Swal.fire({
-        icon: "success",
-        title: "ปรับผลสำเร็จ! 🎉",
-        text: `ปรับผลประเมินนักเรียนที่เลือกจำนวน ${selectedStudents.length} คนเป็น ผ่าน (ผ) เรียบร้อยแล้ว`,
-        confirmButtonColor: "#2563eb",
-        customClass: { popup: "rounded-3xl font-sans" },
-      });
-      fetchAllVolunteerReports();
-    } catch (err) {
-      console.error("Error bulk passing selected:", err);
-      Swal.fire({ icon: "error", title: "เกิดข้อผิดพลาดในการประเมินผล" });
-    }
-  };
-
-  // 🌟 ประมวลผล "มผ" เฉพาะนักเรียนที่ติ๊กเลือก (Multi-Select)
-  const handleBatchFailSelected = async () => {
-    if (selectedStudentCards.length === 0) return;
-
-    const selectedStudents = studentDetails.filter((s) =>
-      selectedStudentCards.includes(s.student_id_card)
-    );
-
-    const confirm = await Swal.fire({
-      title: `ประเมิน "มผ" (ไม่ผ่าน) จำนวน ${selectedStudents.length} คน?`,
-      text: `คุณต้องการปรับผลการประเมินนักเรียนที่ติ๊กเลือกให้เป็นไม่ผ่านเกณฑ์ใช่หรือไม่?`,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonColor: "#ef4444",
-      cancelButtonColor: "#64748b",
-      confirmButtonText: "ใช่, ให้ไม่ผ่านที่เลือก",
-      cancelButtonText: "ยกเลิก",
-      customClass: { popup: "rounded-3xl font-sans" },
-    });
-
-    if (!confirm.isConfirmed) return;
-
-    Swal.fire({
-      title: `กำลังปรับผลเป็นไม่ผ่าน ${selectedStudents.length} คน...`,
-      text: "ระบบกำลังปรับปรุงข้อมูล กรุณารอสักครู่",
-      allowOutsideClick: false,
-      customClass: { popup: "rounded-3xl font-sans" },
-      didOpen: () => {
-        Swal.showLoading();
-      },
-    });
-
-    try {
-      const profileIds: string[] = [];
-      for (const std of selectedStudents) {
-        const profileId = await getOrCreateProfileId(
-          std.student_id_card,
-          std.full_name,
-          std.cleanGrade,
-          std.cleanClassroom
-        );
-        if (profileId) profileIds.push(profileId);
-      }
-
-      if (profileIds.length > 0) {
-        await supabase
-          .from("volunteer_records")
-          .update({ status: "REJECTED" })
-          .in("student_id", profileIds);
-      }
-
-      setSelectedStudentCards([]);
-      Swal.fire({
-        icon: "success",
-        title: "ปรับผลสำเร็จ!",
-        text: `ปรับผลประเมินนักเรียนที่เลือกจำนวน ${selectedStudents.length} คนเป็น ไม่ผ่าน (มผ) เรียบร้อยแล้ว`,
-        confirmButtonColor: "#2563eb",
-        customClass: { popup: "rounded-3xl font-sans" },
-      });
-      fetchAllVolunteerReports();
-    } catch (err) {
-      console.error("Error bulk failing selected:", err);
-      Swal.fire({ icon: "error", title: "เกิดข้อผิดพลาดในการประเมินผล" });
-    }
-  };
-
-  // 🌟 ประมวลผล "ผ ทั้งห้อง"
-  const handleBulkPassClass = async () => {
-    if (studentDetails.length === 0) return;
-
-    const confirm = await Swal.fire({
-      title: `ประเมิน "ผ" (ผ่าน) ยกห้อง (${selectedClassroom})?`,
-      text: `คุณต้องการปรับผลการประเมินของนักเรียนทุกคนในห้อง ${selectedClassroom} ให้เป็นผ่านเกณฑ์ใช่หรือไม่?`,
-      icon: "question",
-      showCancelButton: true,
-      confirmButtonColor: "#16a34a",
-      cancelButtonColor: "#64748b",
-      confirmButtonText: "ใช่, ให้ผ่านทั้งห้อง",
-      cancelButtonText: "ยกเลิก",
-      customClass: { popup: "rounded-3xl font-sans" },
-    });
-
-    if (!confirm.isConfirmed) return;
-
-    Swal.fire({
-      title: `กำลังประเมินผลผ่านเกณฑ์ห้อง ${selectedClassroom}...`,
-      text: "ระบบกำลังบันทึกข้อมูล กรุณารอสักครู่",
-      allowOutsideClick: false,
-      customClass: { popup: "rounded-3xl font-sans" },
-      didOpen: () => {
-        Swal.showLoading();
-      },
-    });
-
-    try {
-      const recordsToInsert: any[] = [];
-      const today = new Date().toISOString().split("T")[0];
-
-      for (const std of studentDetails) {
-        if (!std.isPass) {
-          const neededMins = std.requiredHours * 60 - std.totalMinutes;
-          const hoursToAdd = neededMins > 0 ? Math.ceil(neededMins / 60) : 0;
-          const profileId = await getOrCreateProfileId(
-            std.student_id_card,
-            std.full_name,
-            std.cleanGrade,
-            std.cleanClassroom
-          );
-
-          if (profileId && hoursToAdd > 0) {
-            recordsToInsert.push({
-              student_id: profileId,
-              activity_name: "[Admin] ปรับประเมินผ่านเกณฑ์ยกห้อง (ผ)",
-              activity_date: today,
-              hours: hoursToAdd,
-              minutes: 0,
-              description: "ปรับผลประเมินยกห้องโดยผู้ดูแลระบบ (Admin)",
-              status: "APPROVED",
-            });
-          }
-        }
-      }
-
-      if (recordsToInsert.length > 0) {
-        await supabase.from("volunteer_records").insert(recordsToInsert);
-      }
-
-      setSelectedStudentCards([]);
-      Swal.fire({
-        icon: "success",
-        title: "ปรับผลสำเร็จ! 🎉",
-        text: `ปรับผลประเมินห้อง ${selectedClassroom} เป็น ผ่าน (ผ) ยกห้องเรียบร้อยแล้ว`,
-        confirmButtonColor: "#2563eb",
-        customClass: { popup: "rounded-3xl font-sans" },
-      });
-      fetchAllVolunteerReports();
-    } catch (err) {
-      console.error("Error bulk passing:", err);
-      Swal.fire({ icon: "error", title: "เกิดข้อผิดพลาดในการประเมินผล" });
-    }
-  };
-
-  // 🌟 ประมวลผล "มผ ทั้งห้อง"
-  const handleBulkFailClass = async () => {
-    if (studentDetails.length === 0) return;
-
-    const confirm = await Swal.fire({
-      title: `ประเมิน "มผ" (ไม่ผ่าน) ยกห้อง (${selectedClassroom})?`,
-      text: `คุณต้องการรีเซ็ตผลการประเมินนักเรียนทุกคนในห้อง ${selectedClassroom} เป็นไม่ผ่านเกณฑ์ใช่หรือไม่?`,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonColor: "#ef4444",
-      cancelButtonColor: "#64748b",
-      confirmButtonText: "ใช่, ให้ไม่ผ่านทั้งห้อง",
-      cancelButtonText: "ยกเลิก",
-      customClass: { popup: "rounded-3xl font-sans" },
-    });
-
-    if (!confirm.isConfirmed) return;
-
-    Swal.fire({
-      title: `กำลังปรับผลเป็นไม่ผ่านห้อง ${selectedClassroom}...`,
-      text: "ระบบกำลังปรับปรุงข้อมูล กรุณารอสักครู่",
-      allowOutsideClick: false,
-      customClass: { popup: "rounded-3xl font-sans" },
-      didOpen: () => {
-        Swal.showLoading();
-      },
-    });
-
-    try {
-      const profileIds: string[] = [];
-      for (const std of studentDetails) {
-        const profileId = await getOrCreateProfileId(
-          std.student_id_card,
-          std.full_name,
-          std.cleanGrade,
-          std.cleanClassroom
-        );
-        if (profileId) profileIds.push(profileId);
-      }
-
-      if (profileIds.length > 0) {
-        await supabase
-          .from("volunteer_records")
-          .update({ status: "REJECTED" })
-          .in("student_id", profileIds);
-      }
-
-      setSelectedStudentCards([]);
-      Swal.fire({
-        icon: "success",
-        title: "ปรับผลสำเร็จ!",
-        text: `ปรับผลประเมินห้อง ${selectedClassroom} เป็น ไม่ผ่าน (มผ) เรียบร้อยแล้ว`,
-        confirmButtonColor: "#2563eb",
-        customClass: { popup: "rounded-3xl font-sans" },
-      });
-      fetchAllVolunteerReports();
-    } catch (err) {
-      console.error("Error bulk failing:", err);
-      Swal.fire({ icon: "error", title: "เกิดข้อผิดพลาดในการประเมินผล" });
-    }
-  };
+  // SA-38B.1.1: legacy report is read-only; never create fake profiles or write evaluations.
+  const previewNotice = () => { void Swal.fire({icon:"info",title:"ยังไม่เปิดประเมินผลจริง",text:"รอ Secure Volunteer API และการตรวจสอบสิทธิ์"}); };
+  const handleForcePassStudent = (_student: unknown) => previewNotice();
+  const handleForceFailStudent = (_student: unknown) => previewNotice();
+  const handleBatchPassSelected = previewNotice;
+  const handleBatchFailSelected = previewNotice;
+  const handleBulkPassClass = previewNotice;
+  const handleBulkFailClass = previewNotice;
 
   const exportToExcelCSV = (data: any[], filename: string, headers: string[]) => {
     let csvContent = "\uFEFF" + headers.join(",") + "\n";
@@ -754,6 +356,9 @@ export default function AdminVolunteerReportPage() {
   const isAllSelected =
     studentDetails.length > 0 && selectedStudentCards.length === studentDetails.length;
 
+  if (authLoading) return <div className="p-6">กำลังตรวจสอบสิทธิ์...</div>;
+  if (!isAdmin) return <div className="p-6 text-rose-700">เฉพาะแอดมินที่ได้รับอนุญาต</div>;
+
   return (
     <div className="min-h-screen bg-slate-50 font-sans p-6 text-slate-800">
       <div className="max-w-7xl mx-auto space-y-6">
@@ -765,7 +370,7 @@ export default function AdminVolunteerReportPage() {
               📊 สารสนเทศกิจกรรมจิตอาสารายห้องเรียน (Admin)
             </h1>
             <p className="text-xs text-slate-500 mt-1">
-              ตรวจสอบชั่วโมงจิตอาสาสะสม จัดการผลประเมิน (ผ/มผ) ภาพรวม 6 ระดับชั้น และส่งออก Excel
+              ตรวจสอบชั่วโมงจิตอาสาสะสม · รายงานเดิมสำหรับตรวจสอบเท่านั้น ยังไม่ใช่ผลประเมินปีปัจจุบัน
             </p>
           </div>
 
@@ -779,6 +384,7 @@ export default function AdminVolunteerReportPage() {
           </button>
         </div>
 
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">SA-38B.1.1 · ปิดการแก้ผลจิตอาสาและสร้าง Profile ชั่วคราว รอ Secure Volunteer API</div>
         {loading ? (
           <div className="bg-white p-12 rounded-3xl text-center text-slate-400 text-xs">
             กำลังประมวลผลข้อมูลจิตอาสาทั้งโรงเรียน...
@@ -945,7 +551,7 @@ export default function AdminVolunteerReportPage() {
                   <div className="flex items-center gap-1">
                     <button
                       onClick={handleBulkPassClass}
-                      disabled={studentDetails.length === 0}
+                      disabled
                       title="ปรับผลการประเมินนักเรียนทุกคนในห้องนี้เป็นผ่าน (ผ)"
                       className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all shrink-0 flex items-center gap-1"
                     >
@@ -955,7 +561,7 @@ export default function AdminVolunteerReportPage() {
 
                     <button
                       onClick={handleBulkFailClass}
-                      disabled={studentDetails.length === 0}
+                      disabled
                       title="ปรับผลการประเมินนักเรียนทุกคนในห้องนี้เป็นไม่ผ่าน (มผ)"
                       className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all shrink-0 flex items-center gap-1"
                     >
@@ -989,7 +595,7 @@ export default function AdminVolunteerReportPage() {
 
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={handleBatchPassSelected}
+                      onClick={handleBatchPassSelected} disabled
                       className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1"
                     >
                       <span>✅</span>
@@ -997,7 +603,7 @@ export default function AdminVolunteerReportPage() {
                     </button>
 
                     <button
-                      onClick={handleBatchFailSelected}
+                      onClick={handleBatchFailSelected} disabled
                       className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1"
                     >
                       <span>❌</span>
@@ -1092,14 +698,14 @@ export default function AdminVolunteerReportPage() {
                             <td className="p-3 text-center">
                               <div className="flex items-center justify-center gap-1">
                                 <button
-                                  onClick={() => handleForcePassStudent(s)}
+                                  onClick={() => handleForcePassStudent(s)} disabled
                                   title="ปรับประเมินเป็นผ่าน (ผ)"
                                   className="px-2 py-1 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold text-[11px] rounded-lg border border-emerald-300 transition-all"
                                 >
                                   ✅ ผ
                                 </button>
                                 <button
-                                  onClick={() => handleForceFailStudent(s)}
+                                  onClick={() => handleForceFailStudent(s)} disabled
                                   title="ปรับประเมินเป็นไม่ผ่าน (มผ)"
                                   className="px-2 py-1 bg-rose-100 hover:bg-rose-200 text-rose-800 font-bold text-[11px] rounded-lg border border-rose-300 transition-all"
                                 >

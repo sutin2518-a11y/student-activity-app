@@ -34,6 +34,11 @@ const adminMenus: MenuItem[] = [
     href: "/admin/clubs",
   },
   {
+    icon: "🎽",
+    title: "จัดการทะเบียนเครื่องแบบ",
+    href: "/admin/uniform",
+  },
+  {
     icon: "📥",
     title: "นำเข้าเครื่องแบบ (CSV)",
     href: "/admin/uniform-import",

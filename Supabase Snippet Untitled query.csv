@@ -1,0 +1,9 @@
+status,direct_grants_to_remove,supported_grant_structure,restore_sql
+READY_SA38B14_ACL_BACKUP_READONLY,6,true,"BEGIN;
+GRANT INSERT ON TABLE public.profiles TO anon;
+GRANT TRIGGER ON TABLE public.profiles TO anon;
+GRANT UPDATE ON TABLE public.profiles TO anon;
+GRANT INSERT ON TABLE public.profiles TO authenticated;
+GRANT TRIGGER ON TABLE public.profiles TO authenticated;
+GRANT UPDATE ON TABLE public.profiles TO authenticated;
+COMMIT;"

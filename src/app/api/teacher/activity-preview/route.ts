@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { clean, matchesName, uniqueName, gradeKey, volunteerProfile } from "@/lib/sa-activity-match";
+import { clean, gradeKey, volunteerProfile } from "@/lib/sa-activity-match";
+
+import { clubActor, clubScopes, clubRoster } from "@/lib/sa-club-access";
 
 type Row = Record<string, unknown>;
 type Activity = {id:string; club_name?:string; activity_name?:string; grade_level?:string; cleanGradeNum?:string; teacher_name:string; group_no?:string; division_no?:string; access_scope?:"GRADE"; assignment_role?:string};
@@ -34,33 +36,73 @@ async function verifiedCaller(req:NextRequest){
   if(!/^[a-z0-9._%+\-]+@chiangkham\.ac\.th$/.test(email)||!user.email_confirmed_at||!user.identities?.some(i=>i.provider==="google"))throw new Denied("ต้องใช้บัญชี Google โรงเรียนที่ยืนยันแล้ว");
   return {caller,email,url,secret,auth,userId:user.id};
 }
-async function identity(req:NextRequest){
-  const {caller,email,url,secret,auth}=await verifiedCaller(req);
-  // Secret client is used ONLY for the protected directory lookup; student/assignment data uses the caller JWT.
-  const privateClient=createClient(url,secret,{auth});
-  const {data:directory,error:directoryError}=await privateClient.from("sa_teacher_directory_22b").select("teacher_id").eq("directory_email",email).maybeSingle();
-  if(directoryError)throw new Error("directory lookup failed");
-  if(!directory)throw new Denied("ยังไม่พบอีเมลนี้ในทะเบียนครูกลาง กรุณาติดต่อแอดมิน");
-  const teachers=await readAll(caller,"teachers","id,full_name","id");
-  const teacher=teachers.find(t=>String(t.id)===String(directory.teacher_id));
-  if(!teacher||!uniqueName(teachers.map(t=>({full_name:t.full_name})),teacher.full_name))throw new Denied("ชื่อในทะเบียนครูไม่ชัดเจนหรือซ้ำ กรุณาติดต่อแอดมิน");
-  return {caller,teacherName:clean(teacher.full_name)};
-}
 async function currentYear(caller:SupabaseClient){
   const settings=await readAll(caller,"system_settings","academic_year","academic_year");
   const years=[...new Set(settings.map(x=>clean(x.academic_year)).filter(Boolean))];
   if(years.length!==1||!/^25\d{2}$/.test(years[0]))throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน",409);
   return years[0];
 }
-async function clubAssignments(caller:SupabaseClient, teacherName:string):Promise<{items:Activity[];review:number;year:string}> {
-  const year=await currentYear(caller); let review=0; const items:Activity[]=[];
-  const all=await readAll(caller,"activities","id,title,teacher_name,academic_year,category","id",q=>q.eq("category","CLUB"));
-  for(const a of all.filter(a=>clean(a.academic_year)===year&&matchesName(a.teacher_name,teacherName))){
-    const title=clean(a.title);
-    if(!title||all.filter(x=>clean(x.title)===title).length!==1){review++;continue;}
-    items.push({id:`CLUB_${String(a.id)}`,club_name:title,teacher_name:clean(a.teacher_name)});
+// SA-35.2: only the administrator-maintained directory identifies new teachers.
+// A missing profile never authorizes a student roster. Provisioning is POST-only and gated.
+async function directoryActor(client:SupabaseClient,email:string){
+  const [directory,teachers]=await Promise.all([
+    readAll(client,"sa_teacher_directory_22b","teacher_id,directory_email","teacher_id"),
+    readAll(client,"teachers","id,full_name","id"),
+  ]);
+  const actor=clubActor(directory,teachers,email);
+  if(!actor)throw new Denied("ยังไม่พบบัญชีครูที่ชัดเจนในทะเบียนกลาง กรุณาติดต่อแอดมิน");
+  return actor;
+}
+async function newTeacherStatus(client:SupabaseClient,email:string){
+  const actor=await directoryActor(client,email);
+  const year=await currentYear(client);
+  if(year!=="2569")throw new Denied("ยังไม่มีทะเบียนชุมนุมสำหรับปีการศึกษาปัจจุบัน",409);
+  const assignments=await readAll(client,"sa_club_adviser_registry_24b","order_no,adviser_no,is_active","order_no",q=>q.eq("academic_year",year).eq("candidate_master_teacher_id",actor.id).order("adviser_no",{ascending:true}));
+  return {actor,year,hasAssignment:assignments.some(a=>a.is_active===true)};
+}
+// SA-35: verified Google identity, explicit registry approval, read-only scope.
+async function clubPreview(req:NextRequest){
+  const {email,url,secret,auth,userId}=await verifiedCaller(req);
+  const privateClient=createClient(url,secret,{auth});
+  const {data:profile,error}=await privateClient.from("profiles").select("role,full_name").eq("id",userId).maybeSingle();
+  if(error)throw new Error("club profile lookup failed");
+  const profileRole=clean(profile?.role).toLowerCase();
+  const adminEmails=(process.env.STUDENT_ADMIN_EMAILS||"").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean);
+  const admin=profileRole==="admin"&&adminEmails.includes(email);
+  if(profileRole==="admin"&&!admin)throw new Denied("บัญชีแอดมินยังไม่อยู่ในรายชื่อผู้ดูแลระบบ");
+  if(!profile){
+    if(req.nextUrl.searchParams.has("id"))throw new Denied("บัญชีครูยังไม่เปิดสิทธิ์ดูรายชื่อนักเรียน");
+    const pending=await newTeacherStatus(privateClient,email);
+    return {items:[],review:0,year:pending.year,teacherName:pending.actor.name,accessMode:"TEACHER_PENDING",onboardingPending:true,hasAssignment:pending.hasAssignment};
   }
-  return {items,review,year};
+  if(!admin&&profileRole!=="teacher")throw new Denied("บัญชีนี้ไม่มีสิทธิ์ครูที่ปรึกษาชุมนุม");
+  const year=await currentYear(privateClient);
+  if(year!=="2569")throw new Denied("ยังไม่มีทะเบียนชุมนุมที่ตรวจสอบแล้วสำหรับปีการศึกษาปัจจุบัน",409);
+  let teacherId:string|null=null,teacherName=clean(profile?.full_name)||"ผู้ดูแลระบบ";
+  if(!admin){
+    const actor=await directoryActor(privateClient,email);
+    teacherId=actor.id;teacherName=actor.name;
+  }
+  const [clubs,advisers,groups]=await Promise.all([
+    readAll(privateClient,"sa_club_order_registry_24b","academic_year,order_no,title,transcription_reviewed,is_active","order_no",q=>q.eq("academic_year",year)),
+    readAll(privateClient,"sa_club_adviser_registry_24b","academic_year,order_no,adviser_no,candidate_master_teacher_id,review_status,approved,is_active","order_no",q=>q.eq("academic_year",year).order("adviser_no",{ascending:true})),
+    readAll(privateClient,"sa_club_group_review_24b","academic_year,source_title,suggested_order_no,suggestion_type,approved","source_title",q=>q.eq("academic_year",year)),
+  ]);
+  const result=clubScopes(year,clubs,advisers,groups,{admin,teacherId});
+  const id=req.nextUrl.searchParams.get("id");
+  if(!id)return {...result,year,teacherName,accessMode:admin?"ADMIN_ALL":"TEACHER_ASSIGNED"};
+  const selected=result.items.find(a=>a.id===id);
+  if(!selected)throw new Denied("ชุมนุมนี้ไม่อยู่ในรายการที่ได้รับสิทธิ์");
+  if(selected.sourceTitle===null)return {...clubRoster(year,null,[],[]),history:[],year};
+  // Only after the selected scope is verified. Load the current-year roster to detect conflicting memberships.
+  const roster=await readAll(privateClient,"club_activities","id,academic_year,student_id,grade_level,classroom,club_name","id",q=>q.eq("academic_year",year));
+  const keys=[...new Set(roster.filter(r=>String(r.club_name??"").trim()===selected.sourceTitle).map(r=>String(r.student_id??"").trim()).filter(Boolean))];
+  const master:Row[]=[];
+  for(let start=0;start<keys.length;start+=80){
+    master.push(...await readAll(privateClient,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.in("student_id_card",keys.slice(start,start+80)).eq("is_active",true)));
+  }
+  // Legacy history has no reliable academic year; deliberately not read or evaluated in SA-35.
+  return {...clubRoster(year,selected.sourceTitle,roster,master),history:[],year};
 }
 // SA-31: use only the private SA-30 registry and verified school account, never the legacy name or unit match.
 async function uniformAssignments(req:NextRequest){
@@ -107,13 +149,13 @@ async function uniformAssignments(req:NextRequest){
   if(directoryError)throw new Error("directory lookup failed");
   if(!directory)throw new Denied("ยังไม่พบอีเมลนี้ในทะเบียนครูกลาง กรุณาติดต่อแอดมิน");
   const year=await currentYear(caller);
-  const all=await readAll(privateClient,"sa_uniform_teacher_registry_24b","source_key,source_name,activity_name,grade,assignment_role,level_1,level_2,level_3","source_key",q=>q.eq("academic_year",year).eq("master_teacher_id",directory.teacher_id));
+  const all=await readAll(privateClient,"sa_uniform_teacher_registry_24b","source_key,source_name,activity_name,grade,assignment_role,level_1,level_2,level_3","source_key",q=>q.eq("academic_year",year).eq("master_teacher_id",directory.teacher_id).eq("is_active",true));
   const items:Activity[]=[];let review=0;const seen=new Set<string>();
   const allowed=new Set(["ลูกเสือ","เนตรนารี","ยุวกาชาด","ผู้บำเพ็ญประโยชน์"]);
   for(const a of all){
     const grade=clean(a.grade),activity=clean(a.activity_name),role=clean(a.assignment_role);
     // A future unit-specific assignment must not silently expand to a whole-grade grant.
-    if(!allowed.has(activity)||!["1","2","3"].includes(grade)||!["TEACHER","ACTIVITY_HEAD"].includes(role)||[a.level_1,a.level_2,a.level_3].some(v=>v!==null&&v!==undefined)){review++;continue;}
+    if(!allowed.has(activity)||!["1","2","3"].includes(grade)||role!=="TEACHER"||[a.level_1,a.level_2,a.level_3].some(v=>v!==null&&v!==undefined)){review++;continue;}
     const key=JSON.stringify([activity,grade]);if(seen.has(key)){review++;continue;}seen.add(key);
     items.push({id:`UNIFORM_REG_${String(a.source_key)}`,activity_name:activity,grade_level:`ม.${grade}`,cleanGradeNum:grade,teacher_name:clean(a.source_name),access_scope:"GRADE",assignment_role:role});
   }
@@ -207,16 +249,36 @@ export async function GET(req:NextRequest){
     const kind=req.nextUrl.searchParams.get("kind");
     if(kind==="VOLUNTEER")return reply(await volunteer(req));
     if(kind!=="CLUB"&&kind!=="UNIFORM")return reply({error:"ประเภทกิจกรรมไม่ถูกต้อง"},400);
-    let caller:SupabaseClient,teacherName:string,result:{items:Activity[];review:number;year:string;accessMode?:"ADMIN_ALL"|"TEACHER_ASSIGNED"};
-    if(kind==="UNIFORM"){
-      const u=await uniformAssignments(req);caller=u.caller;teacherName=u.teacherName;result={items:u.items,review:u.review,year:u.year,accessMode:u.accessMode};
-    }else{
-      const i=await identity(req);caller=i.caller;teacherName=i.teacherName;result=await clubAssignments(caller,teacherName);
-    }
+    if(kind==="CLUB")return reply(await clubPreview(req));
+    const u=await uniformAssignments(req);const caller=u.caller,teacherName=u.teacherName,result={items:u.items,review:u.review,year:u.year,accessMode:u.accessMode};
     const id=req.nextUrl.searchParams.get("id");
     if(!id)return reply({...result,teacherName});
     const selected=result.items.find(a=>a.id===id);
     if(!selected)throw new Denied("กิจกรรมนี้ไม่อยู่ในรายการที่จับคู่ได้");
     return reply(await detail(caller,kind,selected,result.year));
   }catch(e){if(e instanceof Denied)return reply({error:e.message},e.status);console.error("SA31 preview",e instanceof Error?e.message:"unknown");return reply({error:"โหลดข้อมูลไม่สำเร็จ กรุณาตรวจสอบทะเบียนและสิทธิ์ฐานข้อมูล"},500);}
+}
+
+// Never provision during GET or from a caller-supplied identity/role.
+export async function POST(req:NextRequest){
+  try{
+    const {email,url,secret,auth,userId}=await verifiedCaller(req);
+    const client=createClient(url,secret,{auth});
+    const {data:profile,error}=await client.from("profiles").select("role").eq("id",userId).maybeSingle();
+    if(error)throw new Error("onboarding profile lookup failed");
+    if(profile){
+      if(clean(profile.role).toLowerCase()!=="teacher")throw new Denied("บัญชีนี้มีบทบาทเดิมอยู่แล้ว กรุณาติดต่อแอดมิน");
+      await directoryActor(client,email);
+      return reply({status:"EXISTING_TEACHER"});
+    }
+    const actor=await directoryActor(client,email);
+    // The legacy master has no active flag. Require a separate administrator-confirmed list
+    // and a global opt-in AFTER the RLS/API review. Default is deliberately no writes.
+    const activeEmails=(process.env.SA_ACTIVE_TEACHER_EMAILS||"").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean);
+    if(process.env.SA_TEACHER_AUTO_PROVISION_ENABLED!=="true"||!activeEmails.includes(email))return reply({status:"PENDING_ACTIVATION"});
+    const {data,error:rpcError}=await client.rpc("sa35_provision_teacher_profile",{p_user_id:userId,p_email:email,p_teacher_id:actor.id});
+    if(rpcError)throw new Error("onboarding transaction failed");
+    if(data!=="CREATED"&&data!=="EXISTING_TEACHER")throw new Error("unexpected onboarding result");
+    return reply({status:data});
+  }catch(e){if(e instanceof Denied)return reply({error:e.message},e.status);console.error("SA35.2 onboarding failed");return reply({error:"ตรวจสอบบัญชีครูใหม่ไม่สำเร็จ กรุณาติดต่อแอดมิน"},500);}
 }

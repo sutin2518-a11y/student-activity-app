@@ -17,6 +17,7 @@ function load(file, resolve) {
   return mod.exports;
 }
 const match = load('src/lib/sa-activity-match.ts', require);
+const club = load('src/lib/sa-club-access.ts', require);
 const mk = (id, card, activity, grade, l1, l2, year = '2569') => ({
   id, student_id_card: card, full_name: 'student', grade_level: grade, classroom: '1', no: String(id),
   activity_name: activity, level_1: l1, level_2: l2, level_3: '1', academic_year: year,
@@ -26,9 +27,9 @@ const rows = {
   profiles: [{ id: 'user-1', role: 'teacher', full_name: 'Teacher A' }],
   sa_teacher_directory_22b: [{ teacher_id: 1, directory_email: 'test@chiangkham.ac.th' }],
   sa_uniform_teacher_registry_24b: [
-    { academic_year: '2569', source_key: 'a', master_teacher_id: 1, source_name: 'Teacher A', activity_name: 'ลูกเสือ', grade: '3', assignment_role: 'TEACHER', level_1: null, level_2: null, level_3: null },
-    { academic_year: '2569', source_key: 'b', master_teacher_id: 2, source_name: 'Teacher B', activity_name: 'ลูกเสือ', grade: '2', assignment_role: 'TEACHER', level_1: null, level_2: null, level_3: null },
-    { academic_year: '2569', source_key: 'c', master_teacher_id: 3, source_name: 'Teacher C', activity_name: 'เนตรนารี', grade: '3', assignment_role: 'TEACHER', level_1: null, level_2: null, level_3: null },
+    { academic_year: '2569', source_key: 'a', master_teacher_id: 1, source_name: 'Teacher A', activity_name: 'ลูกเสือ', grade: '3', assignment_role: 'TEACHER', is_active: true, level_1: null, level_2: null, level_3: null },
+    { academic_year: '2569', source_key: 'b', master_teacher_id: 2, source_name: 'Teacher B', activity_name: 'ลูกเสือ', grade: '2', assignment_role: 'TEACHER', is_active: true, level_1: null, level_2: null, level_3: null },
+    { academic_year: '2569', source_key: 'c', master_teacher_id: 3, source_name: 'Teacher C', activity_name: 'เนตรนารี', grade: '3', assignment_role: 'TEACHER', is_active: true, level_1: null, level_2: null, level_3: null },
   ],
   uniform_activities: [
     mk(1, '100', 'ลูกเสือ', 'ม.3', '1', '1'),
@@ -79,7 +80,7 @@ process.env.STUDENT_ADMIN_EMAILS = 'admin@chiangkham.ac.th';
 const { GET } = load('src/app/api/teacher/activity-preview/route.ts', name =>
   name === 'next/server' ? { NextResponse: { json: (body, { status }) => ({ body, status }) } }
     : name === '@supabase/supabase-js' ? { createClient }
-      : name === '@/lib/sa-activity-match' ? match : require(name));
+      : name === '@/lib/sa-activity-match' ? match : name === '@/lib/sa-club-access' ? club : require(name));
 const get = (id, token = 'token') => {
   const params = new URLSearchParams({ kind: 'UNIFORM' });
   if (id) params.set('id', id);
@@ -101,6 +102,14 @@ const get = (id, token = 'token') => {
   assert.equal((await get('UNIFORM_1')).status, 403);
   assert.equal((await get(undefined, '')).status, 401);
 
+  // SA-36: closed assignments are immediately excluded from teacher preview.
+  rows.sa_uniform_teacher_registry_24b[0].is_active = false;
+  assert.deepEqual((await get()).body.items, []);
+  assert.equal((await get('UNIFORM_REG_a')).status, 403);
+  rows.sa_uniform_teacher_registry_24b[0].is_active = true;
+  rows.sa_uniform_teacher_registry_24b[0].assignment_role = 'ACTIVITY_HEAD';
+  assert.deepEqual((await get()).body.items, []);
+  rows.sa_uniform_teacher_registry_24b[0].assignment_role = 'TEACHER';
   // Admin path: a profile admin who is also on the server allowlist can see all real activity/grade pairs,
   // without requiring a SA-30 teacher-directory row or creating a fake teaching assignment.
   rows.profiles[0] = { id: 'user-1', role: 'admin', full_name: 'System Admin' };

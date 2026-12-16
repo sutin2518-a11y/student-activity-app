@@ -15,7 +15,7 @@ const PATH_BY_ROLE: Record<string, string> = {
 /**
  * Client callback for a browser Supabase client. Supports an implicit session,
  * and attempts a PKCE code exchange only when no session was recovered.
- * No profile is auto-created and no role is auto-granted.
+ * SA-35.2: only the server may provision a verified, approved new teacher; existing roles are untouched.
  */
 export default function AuthCompletePage() {
   const router = useRouter();
@@ -140,6 +140,26 @@ export default function AuthCompletePage() {
         if (!isCkwAccount) {
           await supabase.auth.signOut();
           throw new Error("บัญชีนี้ยังไม่ได้รับสิทธิ์เข้าระบบกีฬากลุ่ม กรุณาติดต่อผู้ประสานงานการแข่งขันให้เพิ่มบัญชีในทะเบียนผู้ใช้งานก่อน");
+        }
+        // Keep all delegated sports destinations above unchanged. Never upgrade an existing role.
+        if (!profileError && !profile && isCkwAccount) {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const token = sessionData.session?.access_token;
+          if (token) {
+            const response = await fetch("/api/teacher/activity-preview", {
+              method: "POST", headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+            });
+            const result = await response.json().catch(() => null);
+            if (response.ok && (result?.status === "CREATED" || result?.status === "EXISTING_TEACHER")) {
+              if (mounted) router.replace("/teacher");
+              return;
+            }
+            if (response.ok && result?.status === "PENDING_ACTIVATION") {
+              if (mounted) router.replace("/teacher/club");
+              return;
+            }
+            if (response.status >= 500) throw new Error("ตรวจสอบบัญชีครูใหม่ไม่สำเร็จ กรุณาติดต่อแอดมิน");
+          }
         }
         if (mounted) {
           setNeedsProvisioning(true);
