@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { loadAdminStudentMaster } from "@/lib/sa-admin-student-master-client";
 
@@ -26,37 +26,18 @@ interface OverviewStats {
   totalVolunteerHours: number;
 }
 
-// 💡 ฟังก์ชันดึงข้อมูลแบบทะลุ 1,000 แถว พร้อมรองรับการกรอง academic_year (ถ้ามี)
-async function fetchAllRows(tableName: string, selectFields = "*", academicYear?: string) {
-  let results: any[] = [];
-  let from = 0;
-  const step = 1000;
-  let hasMore = true;
-
-  while (hasMore) {
-    let query = supabase.from(tableName).select(selectFields);
-
-    if (academicYear) {
-      query = query.eq("academic_year", academicYear);
-    }
-
-    const { data, error } = await query.range(from, from + step - 1);
-
-    if (error) {
-      console.error(`Error fetching ${tableName}:`, error.message);
-      throw new Error("โหลดข้อมูลกิจกรรมไม่สำเร็จ");
-    }
-
-    if (data && data.length > 0) {
-      results = [...results, ...data];
-      from += step;
-      if (data.length < step) hasMore = false;
-    } else {
-      hasMore = false;
-    }
+// No direct roster reads from the browser. Only the admin API returns membership keys.
+async function loadMembership(year: string): Promise<{clubKeys: string[]; uniformKeys: string[]}> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session?.access_token) throw new Error("กรุณาเข้าสู่ระบบด้วยบัญชีแอดมิน");
+  const response = await fetch(`/api/admin/activity-membership?year=${encodeURIComponent(year)}`, {
+    headers: { Authorization: `Bearer ${data.session.access_token}` }, cache: "no-store",
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body?.year !== year || !Array.isArray(body.clubKeys) || !Array.isArray(body.uniformKeys)) {
+    throw new Error(body?.error || "โหลดทะเบียนกิจกรรมไม่สำเร็จ");
   }
-
-  return results;
+  return body;
 }
 
 export default function AdminOverview() {
@@ -79,6 +60,7 @@ export default function AdminOverview() {
   const [activeModal, setActiveModal] = useState<"UNIFORM" | "CLUB" | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const loadSequence = useRef(0);
 
   // 1. ดึงปีการศึกษาหลักจากตาราง system_settings (คอลัมน์ academic_year) ตอนโหลดครั้งแรก
   useEffect(() => {
@@ -88,8 +70,9 @@ export default function AdminOverview() {
   // 2. ดึงข้อมูลสถิติใหม่ทุกครั้งที่มีการเปลี่ยนปีการศึกษา (selectedYear)
   useEffect(() => {
     if (selectedYear) {
-      fetchDashboardData();
+      void fetchDashboardData();
     }
+    return () => { ++loadSequence.current; };
   }, [selectedYear]);
 
   const initAcademicYear = async () => {
@@ -124,11 +107,19 @@ export default function AdminOverview() {
   };
 
   const fetchDashboardData = async () => {
+    const seq = ++loadSequence.current;
     setLoading(true);
     setLoadError("");
+    setActiveModal(null);
     try {
-    // 1. ดึงข้อมูลนักเรียนทั้งหมดจาก student_database (ยอดหลัก)
-    const rawStudents = (await loadAdminStudentMaster()).filter(s => s.is_active === true);
+    // Independent reads run together; API authorization remains unchanged.
+    const [students, membership, volunteer] = await Promise.all([
+      loadAdminStudentMaster(),
+      loadMembership(selectedYear),
+      supabase.from("volunteer_records").select("hours").eq("status", "APPROVED"),
+    ]);
+    if (seq !== loadSequence.current) return;
+    const rawStudents = students.filter(s => s.is_active === true);
 
     const allStudents: StudentProfile[] = rawStudents.map((s) => ({
       ...s,
@@ -143,12 +134,7 @@ export default function AdminOverview() {
 
     // 3. ดึงข้อมูลกิจกรรมเครื่องแบบ (ไม่กรอง academic_year เพราะ ม.1-ม.3 ใช้กิจกรรมเดิมยาว 3 ปี)
     // ทำให้ ม.2 และ ม.3 มีข้อมูลสืบทอดจากปีก่อนหน้าทันที ไม่ถูกรีเซ็ต
-    const rawUniform = await fetchAllRows("uniform_activities", "*");
-    const enrolledUniformSet = new Set<string>();
-    rawUniform.forEach((u) => {
-      const idCard = String(u.student_id_card || u.student_id || u.student_key || "").trim();
-      if (idCard) enrolledUniformSet.add(idCard);
-    });
+    const enrolledUniformSet = new Set(membership.uniformKeys);
 
     const enrolledUniformList = juniorHighStudents.filter(
       (s) =>
@@ -163,12 +149,7 @@ export default function AdminOverview() {
     );
 
     // 4. ดึงข้อมูลกิจกรรมชุมนุมตามปีการศึกษาที่เลือก (selectedYear) - มีการลงใหม่ทุกปี
-    const rawClub = await fetchAllRows("club_activities", "*", selectedYear);
-    const enrolledClubSet = new Set<string>();
-    rawClub.forEach((c) => {
-      const idCard = String(c.student_id_card || c.student_id || c.student_key || "").trim();
-      if (idCard) enrolledClubSet.add(idCard);
-    });
+    const enrolledClubSet = new Set(membership.clubKeys);
 
     const enrolledClubList = allStudents.filter(
       (s) =>
@@ -183,10 +164,7 @@ export default function AdminOverview() {
     );
 
     // 5. ชั่วโมงจิตอาสารวมที่อนุมัติแล้ว
-    const { data: volunteerData, error: volunteerError } = await supabase
-      .from("volunteer_records")
-      .select("hours")
-      .eq("status", "APPROVED");
+    const { data: volunteerData, error: volunteerError } = volunteer;
 
     if (volunteerError) throw new Error("โหลดข้อมูลจิตอาสาไม่สำเร็จ");
     const totalHours = (volunteerData || []).reduce((acc, curr) => acc + (curr.hours || 0), 0);
@@ -205,9 +183,10 @@ export default function AdminOverview() {
     setMissingUniformList(unEnrolledUniform);
     setMissingClubList(unEnrolledClub);
     } catch (error) {
+      if (seq !== loadSequence.current) return;
       setMissingUniformList([]); setMissingClubList([]); setActiveModal(null);
       setLoadError(error instanceof Error ? error.message : "โหลดข้อมูลไม่สำเร็จ");
-    } finally { setLoading(false); }
+    } finally { if (seq === loadSequence.current) setLoading(false); }
   };
 
   return (

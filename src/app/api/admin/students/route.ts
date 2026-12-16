@@ -154,7 +154,7 @@ export async function GET(req: NextRequest) {
     let lastId = 0;
     while (true) {
       const { data, error } = await auth.admin.from(TABLE).select(fields)
-        .gt("id", lastId).order("id", { ascending: true }).limit(500);
+        .gt("id", lastId).order("id", { ascending: true }).limit(1000);
       if (error) return databaseError(error.code, error.message);
       if (!data?.length) break;
       rows.push(...data);

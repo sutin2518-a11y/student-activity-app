@@ -25,6 +25,7 @@ const mk = (id, card, activity, grade, l1, l2, year = '2569') => ({
 const rows = {
   system_settings: [{ academic_year: '2569' }],
   profiles: [{ id: 'user-1', role: 'teacher', full_name: 'Teacher A' }],
+  teachers: [{id: 1, full_name: "Teacher A"}],
   sa_teacher_directory_22b: [{ teacher_id: 1, directory_email: 'test@chiangkham.ac.th' }],
   sa_uniform_teacher_registry_24b: [
     { academic_year: '2569', source_key: 'a', master_teacher_id: 1, source_name: 'Teacher A', activity_name: 'ลูกเสือ', grade: '3', assignment_role: 'TEACHER', is_active: true, level_1: null, level_2: null, level_3: null },
@@ -68,7 +69,7 @@ function createClient(_url, key) {
       };
       // SA-38B.2: master roster reads must work after direct browser grants are removed.
       if (['student_database', 'sa_teacher_directory_22b', 'sa_uniform_teacher_registry_24b'].includes(table)) assert.equal(key, 'secret');
-      if (table === 'profiles') assert.equal(key, 'anon');
+      if (['profiles','uniform_activities','attendance_records','teachers'].includes(table)) assert.equal(key, 'secret');
       if (email === 'admin@chiangkham.ac.th' && rows.profiles[0]?.role === 'admin' && ['system_settings', 'uniform_activities', 'student_database', 'attendance_records'].includes(table)) assert.equal(key, 'secret');
       return query;
     },
@@ -102,6 +103,19 @@ const get = (id, token = 'token') => {
   assert.equal((await get('UNIFORM_REG_b')).status, 403);
   assert.equal((await get('UNIFORM_1')).status, 403);
   assert.equal((await get(undefined, '')).status, 401);
+
+  // SA-38B.3A: verified teachers may retain existing directory-based access without a profile,
+  // but a stored student role must not gain teacher access and ambiguous directory links fail closed.
+  const teacherProfile=rows.profiles[0];
+  rows.profiles[0]={...teacherProfile,role:'student'};
+  assert.equal((await get()).status,403);
+  assert.equal((await get('UNIFORM_REG_a')).status,403);
+  rows.profiles=[];
+  assert.equal((await get('UNIFORM_REG_a')).status,200);
+  rows.profiles=[teacherProfile];
+  rows.sa_teacher_directory_22b.push({teacher_id:1,directory_email:'alternate@chiangkham.ac.th'});
+  assert.equal((await get('UNIFORM_REG_a')).status,403);
+  rows.sa_teacher_directory_22b.pop();
 
   // SA-36: closed assignments are immediately excluded from teacher preview.
   rows.sa_uniform_teacher_registry_24b[0].is_active = false;

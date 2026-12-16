@@ -72,6 +72,23 @@ async function readAll(admin: AdminClient, table: string, fields: string, order:
       throw new Error("Read limit: " + table);
 }
 
+// Count rooms using a narrow, bounded keyset scan; no names leave this API.
+async function readActiveStudentRooms(admin: AdminClient) {
+  const rows: Record<string, unknown>[] = [];
+  let lastId = 0;
+  while (rows.length <= 50000) {
+    const {data, error} = await admin.from("student_database").select("id,grade_level,classroom")
+      .eq("is_active", true).gt("id", lastId).order("id", {ascending:true}).limit(1000);
+    if (error || !Array.isArray(data)) throw new Error("student room read failed");
+    if (!data.length) return rows;
+    rows.push(...data);
+    const nextId = Number(data[data.length - 1].id);
+    if (!Number.isSafeInteger(nextId) || nextId <= lastId) throw new Error("student room order failed");
+    lastId = nextId;
+  }
+  throw new Error("student room read limit");
+}
+
 async function readRegistry(admin: AdminClient) {
   const [teacherRows, directory, advisorRows, settings] = await Promise.all([
     readAll(admin, "teachers", "id,full_name,department", ["full_name", "id"]),
@@ -92,7 +109,7 @@ export async function GET(req: NextRequest) {
     const admin = auth.admin;
     const [registry, students] = await Promise.all([
       readRegistry(admin),
-      readAll(admin, "student_database", "grade_level,classroom", ["id"], true),
+      readActiveStudentRooms(admin),
     ]);
     const {teachers, advisors, academicYear, settingsFallback} = registry;
     // No student names or IDs leave this endpoint.

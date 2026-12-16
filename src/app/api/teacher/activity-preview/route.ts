@@ -6,7 +6,7 @@ import { clubActor, clubScopes, clubRoster } from "@/lib/sa-club-access";
 
 type Row = Record<string, unknown>;
 type Activity = {id:string; club_name?:string; activity_name?:string; grade_level?:string; cleanGradeNum?:string; teacher_name:string; group_no?:string; division_no?:string; access_scope?:"GRADE"; assignment_role?:string};
-function reply(body:unknown,status=200) {return NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});}
+function reply(body:unknown,status=200) {return NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Vary":"Authorization"}});}
 class Denied extends Error { constructor(message:string, readonly status=403){super(message);} }
 // Page through legacy tables without raising the default Supabase row limit.
 async function readAll(client:SupabaseClient, table:string, fields:string, order:string, filter?:(q:any)=>any):Promise<Row[]> {
@@ -106,11 +106,11 @@ async function clubPreview(req:NextRequest){
 }
 // SA-31: use only the private SA-30 registry and verified school account, never the legacy name or unit match.
 async function uniformAssignments(req:NextRequest){
-  const {caller,email,url,secret,auth,userId}=await verifiedCaller(req);
+  const {email,url,secret,auth,userId}=await verifiedCaller(req);
   const privateClient=createClient(url,secret,{auth});
   // The app's actual staff role is stored in profiles. Admin-wide access is granted
   // only when BOTH the server allowlist and the authenticated profile role agree.
-  const {data:profile,error:profileError}=await caller.from("profiles").select("role,full_name").eq("id",userId).maybeSingle();
+  const {data:profile,error:profileError}=await privateClient.from("profiles").select("role,full_name").eq("id",userId).maybeSingle();
   if(profileError)throw new Error("profile role lookup failed");
   const profileRole=clean(profile?.role).toLowerCase();
   const adminEmails=(process.env.STUDENT_ADMIN_EMAILS||"").split(",").map(v=>v.trim().toLowerCase()).filter(Boolean);
@@ -145,11 +145,12 @@ async function uniformAssignments(req:NextRequest){
       }));
     return {caller:privateClient,teacherName:clean(profile?.full_name)||"ผู้ดูแลระบบ",items,review:0,year,accessMode:"ADMIN_ALL" as const,masterClient:privateClient};
   }
-  const {data:directory,error:directoryError}=await privateClient.from("sa_teacher_directory_22b").select("teacher_id").eq("directory_email",email).maybeSingle();
-  if(directoryError)throw new Error("directory lookup failed");
-  if(!directory)throw new Denied("ยังไม่พบอีเมลนี้ในทะเบียนครูกลาง กรุณาติดต่อแอดมิน");
-  const year=await currentYear(caller);
-  const all=await readAll(privateClient,"sa_uniform_teacher_registry_24b","source_key,source_name,activity_name,grade,assignment_role,level_1,level_2,level_3","source_key",q=>q.eq("academic_year",year).eq("master_teacher_id",directory.teacher_id).eq("is_active",true));
+  // Existing SA-31 verified-directory access is retained for teachers without profiles.
+  // A known non-teacher role must never acquire teacher access through a directory match.
+  if(profile && profileRole!=="teacher")throw new Denied("บัญชีนี้ไม่มีสิทธิ์ครูกิจกรรมเครื่องแบบ");
+  const actor=await directoryActor(privateClient,email);
+  const year=await currentYear(privateClient);
+  const all=await readAll(privateClient,"sa_uniform_teacher_registry_24b","source_key,source_name,activity_name,grade,assignment_role,level_1,level_2,level_3","source_key",q=>q.eq("academic_year",year).eq("master_teacher_id",Number(actor.id)).eq("is_active",true));
   const items:Activity[]=[];let review=0;const seen=new Set<string>();
   const allowed=new Set(["ลูกเสือ","เนตรนารี","ยุวกาชาด","ผู้บำเพ็ญประโยชน์"]);
   for(const a of all){
@@ -159,7 +160,7 @@ async function uniformAssignments(req:NextRequest){
     const key=JSON.stringify([activity,grade]);if(seen.has(key)){review++;continue;}seen.add(key);
     items.push({id:`UNIFORM_REG_${String(a.source_key)}`,activity_name:activity,grade_level:`ม.${grade}`,cleanGradeNum:grade,teacher_name:clean(a.source_name),access_scope:"GRADE",assignment_role:role});
   }
-  return {caller,teacherName:clean(all[0]?.source_name)||"บัญชีครู",items,review,year,accessMode:"TEACHER_ASSIGNED" as const,masterClient:privateClient};
+  return {caller:privateClient,teacherName:actor.name,items,review,year,accessMode:"TEACHER_ASSIGNED" as const,masterClient:privateClient};
 }
 async function detail(caller:SupabaseClient,masterClient:SupabaseClient,kind:string,selected:Activity,year:string){
   const legacyRows=kind==="CLUB" ? await readAll(caller,"club_activities","id,student_id,full_name,grade_level,classroom,no,club_name","id",q=>q.eq("club_name",selected.club_name)) :
