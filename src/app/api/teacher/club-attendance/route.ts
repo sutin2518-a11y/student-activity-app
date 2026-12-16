@@ -11,9 +11,9 @@ class Denied extends Error{constructor(message:string,readonly status=403){super
 async function readAll(client:SupabaseClient,table:string,fields:string,order:string,filter?:(q:any)=>any):Promise<Row[]>{
   const out:Row[]=[];
   for(let start=0;start<50000;){
-    let q=client.from(table).select(fields).order(order,{ascending:true});if(filter)q=filter(q);
-    const {data,error}=await q.range(start,start+999);if(error||!Array.isArray(data))throw new Error(`read ${table}`);
-    const rows=data as unknown as Row[];if(!rows.length)return out;out.push(...rows);start+=rows.length;
+    let q=client.from(table).select(fields,{count:"exact"}).order(order,{ascending:true});if(filter)q=filter(q);
+    const {data,error,count}=await q.range(start,start+999);if(error||!Array.isArray(data))throw new Error(`read ${table}`);
+    const rows=data as unknown as Row[];if(!rows.length)return out;out.push(...rows);start+=rows.length;if(typeof count==="number"&&start>=count)return out;
   }throw new Error("read limit");
 }
 async function context(req:NextRequest){
@@ -33,11 +33,13 @@ async function context(req:NextRequest){
   if(profile&&!admin&&role!=="teacher")throw new Denied("บัญชีนี้ไม่มีสิทธิ์เช็กชื่อชุมนุม");
   const years=[...new Set(settings.map(x=>clean(x.academic_year)).filter(Boolean))];if(years.length!==1||years[0]!=="2569")throw new Denied("ยังไม่รองรับปีการศึกษานี้",409);
   const year=years[0];let teacherId:string|null=null,teacherName=clean(profile?.full_name)||"แอดมิน";
-  if(!admin){const [directory,teachers]=await Promise.all([readAll(client,"sa_teacher_directory_22b","teacher_id,directory_email","teacher_id"),readAll(client,"teachers","id,full_name","id")]);const actor=clubActor(directory,teachers,email);if(!actor)throw new Denied("ไม่พบบัญชีครูที่ตรงกับทะเบียนกลาง กรุณาติดต่อแอดมิน");teacherId=actor.id;teacherName=actor.name;}
-  const [clubs,advisers,groups]=await Promise.all([
+  const [directory,teachers,clubs,advisers,groups]=await Promise.all([
+    admin?Promise.resolve([] as Row[]):readAll(client,"sa_teacher_directory_22b","teacher_id,directory_email","teacher_id"),
+    admin?Promise.resolve([] as Row[]):readAll(client,"teachers","id,full_name","id"),
     readAll(client,"sa_club_order_registry_24b","academic_year,order_no,title,transcription_reviewed,is_active","order_no",q=>q.eq("academic_year",year)),
     readAll(client,"sa_club_adviser_registry_24b","academic_year,order_no,adviser_no,candidate_master_teacher_id,review_status,approved,is_active","order_no",q=>q.eq("academic_year",year).order("adviser_no",{ascending:true})),
     readAll(client,"sa_club_group_review_24b","academic_year,source_title,suggested_order_no,suggestion_type,approved","source_title",q=>q.eq("academic_year",year))]);
+  if(!admin){const actor=clubActor(directory,teachers,email);if(!actor)throw new Denied("ไม่พบบัญชีครูที่ตรงกับทะเบียนกลาง กรุณาติดต่อแอดมิน");teacherId=actor.id;teacherName=actor.name;}
   const scopes=clubScopes(year,clubs,advisers,groups,{admin,teacherId});
   const items=scopes.items.filter(x=>x.mappingApproved&&x.orderNo!==null&&x.sourceTitle!==null);
   if(!admin&&!items.length)throw new Denied("ยังไม่มีชุมนุมที่ยืนยันทั้งครูที่ปรึกษาและกลุ่มสมัคร กรุณาติดต่อแอดมิน");
@@ -49,17 +51,35 @@ async function detail(ctx:Awaited<ReturnType<typeof context>>,id:unknown,date:un
   const selected=ctx.items.find(x=>x.id===id);if(!selected||selected.orderNo===null||selected.sourceTitle===null)throw new Denied("ไม่มีสิทธิ์ชุมนุมนี้หรือยังไม่ยืนยันกลุ่มสมัคร");
   const day=checkedDate(date),order=Number(selected.orderNo),source=selected.sourceTitle;
   // The full year roster is necessary to detect conflicting registrations, not sent to the browser.
-  const roster=await readAll(ctx.client,"club_activities","id,academic_year,student_id,grade_level,classroom,club_name","id",q=>q.eq("academic_year",ctx.year));
-  const keys=[...new Set(roster.filter(r=>clean(r.club_name)===source).map(r=>clean(r.student_id)).filter(Boolean))];
-  const master:Row[]=[];for(let start=0;start<keys.length;start+=80)master.push(...await readAll(ctx.client,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.in("student_id_card",keys.slice(start,start+80)).eq("is_active",true)));
-  const data=clubRoster(ctx.year,source,roster,master);
-  const {data:existing,error}=await ctx.client.from(TABLE).select("revision,marks,updated_at").eq("academic_year",ctx.year).eq("order_no",order).eq("source_title",source).eq("attendance_date",day).maybeSingle();
+  const [roster,attendance]=await Promise.all([
+    readAll(ctx.client,"club_activities","id,academic_year,student_id,grade_level,classroom,club_name","id",q=>q.eq("academic_year",ctx.year)),
+    ctx.client.from(TABLE).select("revision,marks,updated_at").eq("academic_year",ctx.year).eq("order_no",order).eq("source_title",source).eq("attendance_date",day).maybeSingle()
+  ]);
+  const {data:existing,error}=attendance;
   if(error)throw new Error("attendance read");
+  const keys=[...new Set(roster.filter(r=>clean(r.club_name)===source).map(r=>clean(r.student_id)).filter(Boolean))];
+  const master:Row[]=[];
+  // Bounded concurrency; retain complete-year cross-group conflict checks and exact master matching.
+  for(let start=0;start<keys.length;start+=320){
+    const batches:Promise<Row[]>[]=[];
+    for(let offset=start;offset<Math.min(start+320,keys.length);offset+=80){const batch=keys.slice(offset,offset+80);batches.push(readAll(ctx.client,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.in("student_id_card",batch).eq("is_active",true)));}
+    master.push(...(await Promise.all(batches)).flat());
+  }
+  const data=clubRoster(ctx.year,source,roster,master);
   const old:Record<string,string>=existing?.marks??{};const marks=Object.fromEntries(data.rows.map(r=>clean(r.student_id)).filter(k=>validStatuses.has(old[k])).map(k=>[k,old[k]]));
   return {data,selected,day,order,source,existing,old,marks};
 }
 function fail(e:unknown){if(e instanceof Denied)return reply({error:e.message},e.status);console.error("SA39A attendance",e instanceof Error?e.message:"unknown");return reply({error:"เชื่อมต่อข้อมูลไม่สำเร็จ กรุณาลองใหม่หรือติดต่อแอดมิน"},500);}
-export async function GET(req:NextRequest){try{const ctx=await context(req),id=req.nextUrl.searchParams.get("id");if(!id)return reply({items:ctx.items,year:ctx.year,teacherName:ctx.teacherName,admin:ctx.admin,review:ctx.review,today:today()});const d=await detail(ctx,id,req.nextUrl.searchParams.get("date"));return reply({...d.data,marks:d.marks,revision:d.existing?.revision??0,updatedAt:d.existing?.updated_at??null});}catch(e){return fail(e);}}
+function detailPayload(d:Awaited<ReturnType<typeof detail>>){return {...d.data,marks:d.marks,revision:d.existing?.revision??0,updatedAt:d.existing?.updated_at??null};}
+export async function GET(req:NextRequest){try{
+  const ctx=await context(req),id=req.nextUrl.searchParams.get("id");
+  if(id)return reply(detailPayload(await detail(ctx,id,req.nextUrl.searchParams.get("date"))));
+  const day=today(),identity={items:ctx.items,year:ctx.year,teacherName:ctx.teacherName,admin:ctx.admin,review:ctx.review,today:day};
+  if(req.nextUrl.searchParams.get("initial")==="1"&&ctx.items.length===1){
+    const selected=ctx.items[0];return reply({...identity,initial:detailPayload(await detail(ctx,selected.id,day))});
+  }
+  return reply(identity);
+}catch(e){return fail(e);}}
 export async function POST(req:NextRequest){try{
   const ctx=await context(req);const raw=await req.text();if(raw.length>100000)throw new Denied("ข้อมูลมากเกินไป",400);let body:any;try{body=JSON.parse(raw);}catch{throw new Denied("ข้อมูลไม่ถูกต้อง",400);}
   if(!body||typeof body!=="object"||!Number.isSafeInteger(body.revision)||body.revision<0||!Array.isArray(body.marks))throw new Denied("ข้อมูลไม่ถูกต้อง",400);
