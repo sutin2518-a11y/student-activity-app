@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { loadAdminStudentMaster } from "@/lib/sa-admin-student-master-client";
 
 interface StudentProfile {
   id: string | number;
@@ -43,7 +44,7 @@ async function fetchAllRows(tableName: string, selectFields = "*", academicYear?
 
     if (error) {
       console.error(`Error fetching ${tableName}:`, error.message);
-      break;
+      throw new Error("โหลดข้อมูลกิจกรรมไม่สำเร็จ");
     }
 
     if (data && data.length > 0) {
@@ -77,6 +78,7 @@ export default function AdminOverview() {
   const [missingClubList, setMissingClubList] = useState<StudentProfile[]>([]);
   const [activeModal, setActiveModal] = useState<"UNIFORM" | "CLUB" | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   // 1. ดึงปีการศึกษาหลักจากตาราง system_settings (คอลัมน์ academic_year) ตอนโหลดครั้งแรก
   useEffect(() => {
@@ -123,16 +125,14 @@ export default function AdminOverview() {
 
   const fetchDashboardData = async () => {
     setLoading(true);
-
+    setLoadError("");
+    try {
     // 1. ดึงข้อมูลนักเรียนทั้งหมดจาก student_database (ยอดหลัก)
-    const rawStudents = await fetchAllRows("student_database");
+    const rawStudents = (await loadAdminStudentMaster()).filter(s => s.is_active === true);
 
     const allStudents: StudentProfile[] = rawStudents.map((s) => ({
       ...s,
-      full_name:
-        s.full_name ||
-        `${s.prefix || ""}${s.first_name || ""} ${s.last_name || ""}`.trim() ||
-        "ไม่ระบุชื่อ",
+      full_name: s.full_name || "ไม่ระบุชื่อ",
     }));
 
     // 2. กรองเฉพาะนักเรียน ม.ต้น (ม.1, ม.2, ม.3)
@@ -183,11 +183,12 @@ export default function AdminOverview() {
     );
 
     // 5. ชั่วโมงจิตอาสารวมที่อนุมัติแล้ว
-    const { data: volunteerData } = await supabase
+    const { data: volunteerData, error: volunteerError } = await supabase
       .from("volunteer_records")
       .select("hours")
       .eq("status", "APPROVED");
 
+    if (volunteerError) throw new Error("โหลดข้อมูลจิตอาสาไม่สำเร็จ");
     const totalHours = (volunteerData || []).reduce((acc, curr) => acc + (curr.hours || 0), 0);
 
     // สรุปยอดตัวเลขทั้งหมด
@@ -203,7 +204,10 @@ export default function AdminOverview() {
 
     setMissingUniformList(unEnrolledUniform);
     setMissingClubList(unEnrolledClub);
-    setLoading(false);
+    } catch (error) {
+      setMissingUniformList([]); setMissingClubList([]); setActiveModal(null);
+      setLoadError(error instanceof Error ? error.message : "โหลดข้อมูลไม่สำเร็จ");
+    } finally { setLoading(false); }
   };
 
   return (
@@ -233,7 +237,7 @@ export default function AdminOverview() {
         </div>
       </div>
 
-      {loading ? (
+      {loadError ? (<div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{loadError} <button className="underline font-bold" onClick={() => void fetchDashboardData()}>ลองใหม่</button></div>) : loading ? (
         <div className="p-8 text-center text-xs text-slate-400 font-sans">
           กำลังประมวลผลข้อมูลสถิตินักเรียน ปีการศึกษา {selectedYear}...
         </div>

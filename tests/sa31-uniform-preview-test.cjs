@@ -66,7 +66,8 @@ function createClient(_url, key) {
         range(from, to) { return Promise.resolve({ data: result.slice(from, to + 1), error: null }); },
         maybeSingle() { return Promise.resolve({ data: result[0] || null, error: null }); },
       };
-      if (['sa_teacher_directory_22b', 'sa_uniform_teacher_registry_24b'].includes(table)) assert.equal(key, 'secret');
+      // SA-38B.2: master roster reads must work after direct browser grants are removed.
+      if (['student_database', 'sa_teacher_directory_22b', 'sa_uniform_teacher_registry_24b'].includes(table)) assert.equal(key, 'secret');
       if (table === 'profiles') assert.equal(key, 'anon');
       if (email === 'admin@chiangkham.ac.th' && rows.profiles[0]?.role === 'admin' && ['system_settings', 'uniform_activities', 'student_database', 'attendance_records'].includes(table)) assert.equal(key, 'secret');
       return query;

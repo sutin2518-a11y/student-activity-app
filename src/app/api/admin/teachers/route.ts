@@ -7,7 +7,7 @@ import type { Teacher, Advisor } from "@/app/admin/teachers/registry";
 function reply(body: unknown, status = 200) {
   return NextResponse.json(body, {
     status,
-    headers: { "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff" },
+    headers: { "Cache-Control": "no-store, private", "X-Content-Type-Options": "nosniff", "Vary": "Authorization" },
   });
 }
 
@@ -40,13 +40,17 @@ async function requireAdministrator(req: NextRequest) {
   if (error || !user) return { error: reply({ error: "เซสชันหมดอายุหรือไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่" }, 401) };
 
   const email = (user.email || "").trim().toLowerCase();
-  if (!email || !cfg.allowed.includes(email) || !user.email_confirmed_at) {
+  if (!email.endsWith("@chiangkham.ac.th") || !cfg.allowed.includes(email) || !user.email_confirmed_at || !user.identities?.some(i => i.provider === "google")) {
     return { error: reply({ error: "บัญชีนี้ไม่มีสิทธิ์ดูทะเบียนครู" }, 403) };
   }
 
   const admin = createClient(cfg.url, cfg.privateKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
+  // SA-38B.2: require the real Auth identity, server allowlist AND stored admin role.
+  const { data: profile, error: profileError } = await admin.from("profiles").select("role").eq("id", user.id).maybeSingle();
+  if (profileError) return { error: reply({ error: "ตรวจสอบสิทธิ์ผู้ดูแลไม่สำเร็จ" }, 503) };
+  if (profile?.role !== "admin") return { error: reply({ error: "บัญชีนี้ไม่ได้รับสิทธิ์แอดมิน" }, 403) };
   return { admin, userId: user.id, email };
 }
 

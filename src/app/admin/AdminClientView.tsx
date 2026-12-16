@@ -5,7 +5,7 @@ import { useUserRole } from "@/hooks/useUserRole";
 import AdminOverview from "@/components/admin/AdminOverview";
 
 export default function AdminClientView() {
-  const { profile, loading, isStudent } = useUserRole();
+  const { profile, loading, isAdmin } = useUserRole();
 
   if (loading) {
     return (
@@ -16,14 +16,14 @@ export default function AdminClientView() {
   }
 
   // ถ้านักเรียนแอบเข้าหน้าแอดมิน จะถูกปฏิเสธการเข้าถึง
-  if (!profile || isStudent) {
+  if (!profile || !isAdmin) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center p-4 font-sans">
         <div className="bg-rose-50 border border-rose-100 p-8 rounded-3xl text-center max-w-md">
           <div className="text-4xl mb-3">🚫</div>
           <h2 className="text-base font-bold text-rose-800">ปฏิเสธการเข้าถึง</h2>
           <p className="text-xs text-rose-600 mt-1">
-            หน้านี้สำหรับคุณครูและผู้ดูแลระบบเท่านั้น
+            หน้านี้สำหรับผู้ดูแลระบบที่ได้รับอนุญาตเท่านั้น
           </p>
         </div>
       </div>

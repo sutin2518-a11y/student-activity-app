@@ -8,7 +8,6 @@ import Link from "next/link";
 
 export default function AdminImports() {
   const [importing, setImporting] = useState(false);
-  const [teacherCsvFile, setTeacherCsvFile] = useState<File | null>(null);
   const [clubCsvFile, setClubCsvFile] = useState<File | null>(null);
   const [clubStudentCsvFile, setClubStudentCsvFile] = useState<File | null>(null);
   const [uniformCsvFile, setUniformCsvFile] = useState<File | null>(null);
@@ -16,44 +15,6 @@ export default function AdminImports() {
 
   // ฟังก์ชันช่วย Refresh หน้าเว็บหลังโหลดเสร็จ
   const reloadPage = () => window.location.reload();
-
-  // --- นำเข้าครู ---
-  const handleDownloadTeacherTemplate = () => {
-    const csvContent = "\uFEFFชื่อ-สกุล,กลุ่มสาระการเรียนรู้\nนางจิณณ์ณิชา บุญวงศ์,ภาษาไทย\nนางสาวรุ่งรัตน์ พลนรัตน์,ภาษาไทย\nนายประการ วงศ์ใหญ่,คณิตศาสตร์";
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.setAttribute("download", "เทมเพลต_รายชื่อครู.csv");
-    document.body.appendChild(link); link.click(); document.body.removeChild(link);
-  };
-
-  const handleTeacherCSVImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!teacherCsvFile) return Swal.fire({ icon: "warning", title: "กรุณาเลือกไฟล์ CSV" });
-    setImporting(true);
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const text = event.target?.result as string;
-        const lines = text.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
-        if (lines.length <= 1) throw new Error("ไฟล์ CSV ไม่มีข้อมูล");
-        
-        const newTeachers = [];
-        for (let i = 1; i < lines.length; i++) {
-          const cols = lines[i].split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map((c) => c.trim().replace(/^"|"$/g, ""));
-          if (cols[0]) newTeachers.push({ full_name: cols[0], department: cols[1] || "" });
-        }
-        
-        const { error } = await supabase.from("teachers").insert(newTeachers);
-        if (error) throw error;
-        Swal.fire({ icon: "success", title: "สำเร็จ!", text: `นำเข้า ${newTeachers.length} รายการ` }).then(reloadPage);
-      } catch (err: any) {
-        Swal.fire({ icon: "error", title: "ผิดพลาด", text: err.message });
-      }
-      setImporting(false);
-    };
-    reader.readAsText(teacherCsvFile, "UTF-8");
-  };
 
   // --- นำเข้าวิชาชุมนุม ---
   const handleDownloadClubTemplate = () => {
@@ -184,9 +145,9 @@ export default function AdminImports() {
   return (
     <>
       <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3">
-        <div className="flex justify-between items-center"><h2 className="font-bold text-slate-900 text-sm">👩‍🏫 นำเข้ารายชื่อครู</h2><button type="button" onClick={handleDownloadTeacherTemplate} className="text-[10px] text-blue-600 underline font-bold">โหลดเทมเพลต</button></div>
-        <p className="text-[11px] text-slate-500">นำเข้าชื่อครู คอลัมน์ A (ชื่อ) B (กลุ่มสาระ)</p>
-        <form onSubmit={handleTeacherCSVImport} className="space-y-2"><input type="file" accept=".csv" onChange={(e) => setTeacherCsvFile(e.target.files?.[0] || null)} className="w-full px-2 py-1 border rounded-xl text-[10px] bg-slate-50"/><button type="submit" disabled={importing} className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl">🚀 นำเข้าครู</button></form>
+        <h2 className="font-bold text-slate-900 text-sm">ทะเบียนครูกลาง</h2>
+        <p className="text-xs text-slate-500">นำเข้าและแก้ไขครูผ่านทะเบียนกลางเท่านั้น เพื่อป้องกันข้อมูลซ้ำ</p>
+        <Link href="/admin/teachers" className="block rounded-xl bg-indigo-700 px-3 py-2 text-center text-sm font-semibold text-white">เปิดทะเบียนครูกลาง</Link>
       </div>
 
       <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-sm space-y-3">

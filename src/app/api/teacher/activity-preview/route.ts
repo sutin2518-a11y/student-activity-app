@@ -143,7 +143,7 @@ async function uniformAssignments(req:NextRequest){
         activity_name:activity,grade_level:`ม.${grade}`,cleanGradeNum:grade,
         teacher_name:clean(profile?.full_name)||"ผู้ดูแลระบบ",access_scope:"GRADE",assignment_role:"ADMIN",
       }));
-    return {caller:privateClient,teacherName:clean(profile?.full_name)||"ผู้ดูแลระบบ",items,review:0,year,accessMode:"ADMIN_ALL" as const};
+    return {caller:privateClient,teacherName:clean(profile?.full_name)||"ผู้ดูแลระบบ",items,review:0,year,accessMode:"ADMIN_ALL" as const,masterClient:privateClient};
   }
   const {data:directory,error:directoryError}=await privateClient.from("sa_teacher_directory_22b").select("teacher_id").eq("directory_email",email).maybeSingle();
   if(directoryError)throw new Error("directory lookup failed");
@@ -159,9 +159,9 @@ async function uniformAssignments(req:NextRequest){
     const key=JSON.stringify([activity,grade]);if(seen.has(key)){review++;continue;}seen.add(key);
     items.push({id:`UNIFORM_REG_${String(a.source_key)}`,activity_name:activity,grade_level:`ม.${grade}`,cleanGradeNum:grade,teacher_name:clean(a.source_name),access_scope:"GRADE",assignment_role:role});
   }
-  return {caller,teacherName:clean(all[0]?.source_name)||"บัญชีครู",items,review,year,accessMode:"TEACHER_ASSIGNED" as const};
+  return {caller,teacherName:clean(all[0]?.source_name)||"บัญชีครู",items,review,year,accessMode:"TEACHER_ASSIGNED" as const,masterClient:privateClient};
 }
-async function detail(caller:SupabaseClient,kind:string,selected:Activity,year:string){
+async function detail(caller:SupabaseClient,masterClient:SupabaseClient,kind:string,selected:Activity,year:string){
   const legacyRows=kind==="CLUB" ? await readAll(caller,"club_activities","id,student_id,full_name,grade_level,classroom,no,club_name","id",q=>q.eq("club_name",selected.club_name)) :
     (await readAll(caller,"uniform_activities","id,student_id_card,full_name,grade_level,classroom,no,activity_name,level_1,level_2,level_3","id",q=>q.eq("activity_name",selected.activity_name).eq("academic_year",year))).filter(r=>selected.access_scope==="GRADE"&&clean(r.activity_name)===selected.activity_name&&gradeKey(r.grade_level)===selected.cleanGradeNum);
   // Current active master roster is used as a second check, not an implicit import or data repair.
@@ -170,7 +170,7 @@ async function detail(caller:SupabaseClient,kind:string,selected:Activity,year:s
   const master:Row[]=[];
   for(let start=0;start<candidates.length;start+=80){
     const chunk=candidates.slice(start,start+80);
-    master.push(...await readAll(caller,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.in("student_id_card",chunk).eq("is_active",true)));
+    master.push(...await readAll(masterClient,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.in("student_id_card",chunk).eq("is_active",true)));
   }
   const scopeRows:Row[]=[];
   if(kind==="UNIFORM"){
@@ -255,7 +255,7 @@ export async function GET(req:NextRequest){
     if(!id)return reply({...result,teacherName});
     const selected=result.items.find(a=>a.id===id);
     if(!selected)throw new Denied("กิจกรรมนี้ไม่อยู่ในรายการที่จับคู่ได้");
-    return reply(await detail(caller,kind,selected,result.year));
+    return reply(await detail(caller,u.masterClient,kind,selected,result.year));
   }catch(e){if(e instanceof Denied)return reply({error:e.message},e.status);console.error("SA31 preview",e instanceof Error?e.message:"unknown");return reply({error:"โหลดข้อมูลไม่สำเร็จ กรุณาตรวจสอบทะเบียนและสิทธิ์ฐานข้อมูล"},500);}
 }
 

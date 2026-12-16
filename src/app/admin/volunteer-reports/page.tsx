@@ -2,12 +2,14 @@
 
 import React, { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { loadAdminStudentMaster } from "@/lib/sa-admin-student-master-client";
 import Swal from "sweetalert2";
 import { useUserRole } from "@/hooks/useUserRole";
 
 export default function AdminVolunteerReportPage() {
   const { profile, loading: authLoading, isAdmin } = useUserRole();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [classSummaries, setClassSummaries] = useState<any[]>([]);
   const [gradeSummaries, setGradeSummaries] = useState<any[]>([]);
   const [selectedClassroom, setSelectedClassroom] = useState<string | null>(null);
@@ -30,6 +32,7 @@ export default function AdminVolunteerReportPage() {
 
   const fetchAllVolunteerReports = async () => {
     setLoading(true);
+    setLoadError("");
 
     try {
       const classMap: { [key: string]: any } = {};
@@ -61,35 +64,8 @@ export default function AdminVolunteerReportPage() {
         };
       }
 
-      const [stdPage1, stdPage2, stdPage3] = await Promise.all([
-        supabase
-          .from("student_database")
-          .select("id, student_id_card, grade_level, classroom, no, full_name, gender")
-          .range(0, 999)
-          .order("grade_level", { ascending: true })
-          .order("classroom", { ascending: true })
-          .order("no", { ascending: true }),
-        supabase
-          .from("student_database")
-          .select("id, student_id_card, grade_level, classroom, no, full_name, gender")
-          .range(1000, 1999)
-          .order("grade_level", { ascending: true })
-          .order("classroom", { ascending: true })
-          .order("no", { ascending: true }),
-        supabase
-          .from("student_database")
-          .select("id, student_id_card, grade_level, classroom, no, full_name, gender")
-          .range(2000, 2999)
-          .order("grade_level", { ascending: true })
-          .order("classroom", { ascending: true })
-          .order("no", { ascending: true }),
-      ]);
-
-      const stdDb = [
-        ...(stdPage1.data || []),
-        ...(stdPage2.data || []),
-        ...(stdPage3.data || []),
-      ];
+      // SA-38B.2: read active students through the existing admin-only API.
+      const stdDb = (await loadAdminStudentMaster()).filter(s => s.is_active === true);
 
       const [profPage1, profPage2, profPage3] = await Promise.all([
         supabase.from("profiles").select("id, student_id_card").range(0, 999),
@@ -229,7 +205,8 @@ export default function AdminVolunteerReportPage() {
         setStudentDetails(target ? target.students : []);
       }
     } catch (err) {
-      console.error("Error fetching volunteer reports:", err);
+      setLoadError(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
+      setClassSummaries([]); setGradeSummaries([]); setStudentDetails([]); setModalGrade(null);
     } finally {
       setLoading(false);
     }
@@ -385,7 +362,7 @@ export default function AdminVolunteerReportPage() {
         </div>
 
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">SA-38B.1.1 · ปิดการแก้ผลจิตอาสาและสร้าง Profile ชั่วคราว รอ Secure Volunteer API</div>
-        {loading ? (
+        {loadError ? (<div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{loadError} <button className="underline font-bold" onClick={() => void fetchAllVolunteerReports()}>ลองใหม่</button></div>) : loading ? (
           <div className="bg-white p-12 rounded-3xl text-center text-slate-400 text-xs">
             กำลังประมวลผลข้อมูลจิตอาสาทั้งโรงเรียน...
           </div>
