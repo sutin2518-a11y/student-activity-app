@@ -65,6 +65,13 @@ export default function AuthCompletePage() {
           router.replace("/group-sports/gallery");
           return;
         }
+        // Explicit club sign-in only; server attendance API validates all scope and role checks.
+        if (sessionStorage.getItem("sa39-club-login") === "1") {
+          sessionStorage.removeItem("sa39-club-login");
+          if (!isCkwAccount) throw new Error("กรุณาใช้บัญชี Google โรงเรียน");
+          router.replace("/teacher/club");
+          return;
+        }
         if (mounted) setStatus("ยืนยันบัญชี Google แล้ว กำลังตรวจสอบสิทธิ์การใช้งาน...");
         // Delegated officials are approved by their exact, verified Google email.
         // Do not require a CKW staff profile just to enter an assigned sports page.
