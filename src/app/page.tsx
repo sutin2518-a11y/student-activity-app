@@ -67,6 +67,7 @@ export default function HomePage() {
         </div>
         <div className="flex-1 overflow-y-auto p-4 space-y-1 font-semibold text-sm">
           <Link href="/" className="flex items-center gap-3 p-3 bg-red-50 text-red-700 rounded-xl"><span className="text-xl">🏠</span> หน้าหลัก</Link>
+          <Link prefetch={false} href="/student/club" className="flex items-center gap-2 p-2 text-red-700 font-semibold text-sm">📝 ขอเข้าชุมนุม (นักเรียน)</Link>
           <Link prefetch={false} href="/teacher/club" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">👥</span> กิจกรรมชุมนุม</Link>
           <Link prefetch={false} href="/student/uniform" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">👮</span> กิจกรรมในเครื่องแบบ</Link>
           <Link prefetch={false} href="/student/volunteer" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">🤝</span> กิจกรรมเพื่อสังคมฯ</Link>
@@ -131,6 +132,7 @@ export default function HomePage() {
           </button>
 
           <Link href="/" className="flex items-center gap-2 px-4 py-2 bg-red-800 text-white rounded-lg"><span className="text-lg">🏠</span> หน้าหลัก</Link>
+          <Link prefetch={false} href="/student/club" className="flex items-center gap-2 p-2 text-red-700 font-semibold text-sm">📝 ขอเข้าชุมนุม (นักเรียน)</Link>
           <Link prefetch={false} href="/teacher/club" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-blue-500 text-lg">👥</span> กิจกรรมชุมนุม</Link>
           <Link prefetch={false} href="/student/uniform" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-blue-600 text-lg">👮</span> กิจกรรมในเครื่องแบบ</Link>
           <Link prefetch={false} href="/student/volunteer" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-emerald-500 text-lg">🤝</span> กิจกรรมเพื่อสังคมฯ</Link>

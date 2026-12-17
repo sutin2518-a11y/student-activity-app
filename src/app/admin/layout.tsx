@@ -33,6 +33,8 @@ const adminMenus: MenuItem[] = [
     title: "ตรวจสอบทะเบียนชุมนุม",
     href: "/admin/clubs",
   },
+  { icon: "✅", title: "ติดตามและประเมินชุมนุม", href: "/admin/club-evaluation" },
+  { icon: "📨", title: "คำขอเข้าชุมนุม", href: "/admin/club-requests" },
   {
     icon: "🎽",
     title: "จัดการทะเบียนเครื่องแบบ",

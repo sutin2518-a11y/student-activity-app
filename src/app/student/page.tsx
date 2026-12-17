@@ -34,7 +34,7 @@ export default function StudentDashboardPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* การ์ดที่ 1: ชุมนุม */}
           <Link
-            href="/teacher/club"
+            href="/student/club" prefetch={false}
             className="bg-red-600 hover:bg-red-700 rounded-3xl p-6 text-white shadow-md flex flex-col justify-between h-64 relative overflow-hidden group hover:shadow-xl transition transform hover:-translate-y-1 cursor-pointer"
           >
             <div>

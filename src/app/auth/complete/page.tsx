@@ -65,6 +65,12 @@ export default function AuthCompletePage() {
           router.replace("/group-sports/gallery");
           return;
         }
+        if (sessionStorage.getItem("sa39g-student-club-login") === "1") {
+          sessionStorage.removeItem("sa39g-student-club-login");
+          if (!isCkwAccount) throw new Error("กรุณาใช้บัญชี Google โรงเรียน");
+          router.replace("/student/club");
+          return;
+        }
         // Explicit club sign-in only; server attendance API validates all scope and role checks.
         if (sessionStorage.getItem("sa39-club-login") === "1") {
           sessionStorage.removeItem("sa39-club-login");

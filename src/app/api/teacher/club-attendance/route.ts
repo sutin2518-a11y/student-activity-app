@@ -60,7 +60,7 @@ async function context(req:NextRequest){
   const scopes=clubScopes(year,clubs,advisers,groups,{admin,teacherId});
   const items=scopes.items.filter(x=>x.mappingApproved&&x.orderNo!==null&&x.sourceTitle!==null);
   if(!admin&&!items.length)throw new Denied("ยังไม่มีชุมนุมที่ยืนยันทั้งครูที่ปรึกษาและกลุ่มสมัคร กรุณาติดต่อแอดมิน");
-  return {client,userId:user.id,year,teacherName,admin,items,review:scopes.review,excludedGroups:scopes.items.length-items.length};
+  return {client,userId:user.id,year,teacherName,admin,items,review:scopes.review,excludedGroups:scopes.items.length-items.length,excludedItems:admin?scopes.items.filter(x=>!items.includes(x)):[]};
 }
 function today(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
 function checkedDate(value:unknown){const s=typeof value==="string"?value:"";if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||s<"2026-05-01"||s>"2027-04-30"||s>today()||!Number.isFinite(Date.parse(s+"T00:00:00Z"))||new Date(s+"T00:00:00Z").toISOString().slice(0,10)!==s)throw new Denied("วันที่ไม่ถูกต้องหรือเป็นวันในอนาคต",400);return s;}
@@ -120,9 +120,70 @@ async function studentSummary(ctx:Context,id:unknown,from:unknown,to:unknown){
   const rows=roster.rows.map(r=>{
     const counts=counters.get(clean(r.student_id))!;
     const recorded=counts.PRESENT+counts.ABSENT+counts.LEAVE+counts.LATE;
-    return {...r,counts,recorded,missing:dates.size-recorded};
+    return {...r,student_id:clean(r.student_id),counts,recorded,missing:dates.size-recorded};
   });
   return {year:ctx.year,club:selected,start,end,sessionCount:dates.size,rows,unmatched:roster.unmatched,duplicateCollapsed:roster.duplicateCollapsed,historicalMarks,invalidMarks};
+}
+// SA-39D: manual teacher evaluation, isolated from attendance and legacy results.
+const EVALUATIONS="sa39d_club_evaluations";
+type Evaluation="PASS"|"FAIL"|"PENDING";
+function isEvaluation(v:unknown):v is Evaluation{return v==="PASS"||v==="FAIL"||v==="PENDING";}
+function checkedTerm(v:unknown){if(v!=="1"&&v!=="2")throw new Denied("กรุณาเลือกภาคเรียน",400);return Number(v);}
+function evaluationKey(ctx:Context,id:unknown,term:unknown){const {order,source}=selection(ctx,id);return {academic_year:ctx.year,order_no:order,source_title:source,semester:checkedTerm(term)};}
+async function existingEvaluation(ctx:Context,key:ReturnType<typeof evaluationKey>){
+ const {data,error}=await ctx.client.from(EVALUATIONS).select("results,revision,updated_at,evidence_from,evidence_to").eq("academic_year",key.academic_year).eq("order_no",key.order_no).eq("source_title",key.source_title).eq("semester",key.semester).maybeSingle();
+ if(error)throw new Error("evaluation read");return data;
+}
+async function evaluationReport(ctx:Context,id:unknown,term:unknown,from:unknown,to:unknown){
+ const key=evaluationKey(ctx,id,term);
+ const [summary,existing]=await Promise.all([studentSummary(ctx,id,from,to),existingEvaluation(ctx,key)]);
+ const previous:Record<string,unknown>=existing?.results??{};
+ const results=Object.fromEntries(summary.rows.map(r=>{const k=clean(r.student_id),value=previous[k];return [k,isEvaluation(value)?value:"PENDING"];}));
+ return {...summary,semester:key.semester,results,revision:existing?.revision??0,updatedAt:existing?.updated_at??null,evidenceFrom:existing?.evidence_from??null,evidenceTo:existing?.evidence_to??null,canEdit:true, historicalEvaluations:Object.keys(previous).filter(k=>!Object.prototype.hasOwnProperty.call(results,k)).length};
+}
+async function saveEvaluation(ctx:Context,body:Record<string,unknown>){
+ // Admin authorization is verified in context (Google, profile role, email allowlist).
+ const key=evaluationKey(ctx,body.id,body.semester),from=checkedDate(body.from),to=checkedDate(body.to);
+ if(from>to)throw new Denied("ช่วงวันที่ไม่ถูกต้อง",400);
+ const revision=body.revision;
+ if(typeof revision!=="number"||!Number.isSafeInteger(revision)||revision<0||revision>=2147483647||!Array.isArray(body.results)||body.confirmed!==true)throw new Denied("ข้อมูลประเมินไม่ถูกต้องหรือยังไม่ยืนยัน",400);
+ const [roster,existing]=await Promise.all([readRoster(ctx,key.source_title),existingEvaluation(ctx,key)]);
+ if(revision!==(existing?.revision??0))throw new Denied("มีการแก้ไขผลจากอีกหน้าต่าง กรุณาโหลดข้อมูลใหม่",409);
+ const allowed=new Set(roster.rows.map(r=>clean(r.student_id)));
+ if(!allowed.size||body.results.length!==allowed.size)throw new Denied("ทะเบียนเปลี่ยนแปลง กรุณาโหลดข้อมูลใหม่",409);
+ const incoming=new Map<string,Evaluation>();
+ for(const item of body.results){if(!item||typeof item.student_id!=="string"||!allowed.has(item.student_id)||incoming.has(item.student_id)||!isEvaluation(item.result))throw new Denied("รายชื่อหรือผลประเมินไม่ถูกต้อง",409);incoming.set(item.student_id,item.result);}
+ // Historical results remain intact; latest audit captures the whole snapshot and evidence range.
+ const results={...(existing?.results??{}),...Object.fromEntries(incoming)};
+ const payload={results,revision:revision+1,updated_by:ctx.userId,updated_at:new Date().toISOString(),evidence_from:from,evidence_to:to};
+ const q=existing?ctx.client.from(EVALUATIONS).update(payload).eq("academic_year",key.academic_year).eq("order_no",key.order_no).eq("source_title",key.source_title).eq("semester",key.semester).eq("revision",revision):ctx.client.from(EVALUATIONS).insert({...key,...payload});
+ const {data,error}=await q.select("revision,updated_at").maybeSingle();
+ if(error?.code==="23505"||(!error&&!data))throw new Denied("มีการบันทึกพร้อมกัน กรุณาโหลดข้อมูลใหม่",409);
+ if(error||!data)throw new Error("evaluation save");
+ return {status:"SAVED",revision:data.revision,updatedAt:data.updated_at,count:incoming.size};
+}
+// SA-39D.2: one on-demand scan, aggregate only; never return student identifiers.
+async function evaluationMonitor(ctx:Context,term:unknown){
+ if(!ctx.admin)throw new Denied("รายงานนี้สำหรับแอดมินเท่านั้น");
+ const semester=checkedTerm(term);
+ const [roster,master,stored]=await Promise.all([
+   readAll(ctx.client,"club_activities","id,academic_year,student_id,grade_level,classroom,club_name","id",q=>q.eq("academic_year",ctx.year)),
+   readAll(ctx.client,"student_database","id,student_id_card,grade_level,classroom,is_active","id",q=>q.eq("is_active",true)),
+   readAll(ctx.client,EVALUATIONS,"order_no,source_title,results,revision,updated_at","order_no",q=>q.eq("academic_year",ctx.year).eq("semester",semester).order("source_title",{ascending:true}))
+ ]);
+ const key=(order:unknown,source:unknown)=>JSON.stringify([clean(order),String(source??"")]);
+ const saved=new Map(stored.map(r=>[key(r.order_no,r.source_title),r]));
+ const items=ctx.items.map(i=>{
+   const current=clubRoster(ctx.year,i.sourceTitle,roster,master),row=saved.get(key(i.orderNo,i.sourceTitle));
+   const results=row?.results&&typeof row.results==="object"&&!Array.isArray(row.results)?row.results as Record<string,unknown>:{};
+   let pass=0,fail=0,pending=0;
+   for(const r of current.rows){const value=results[clean(r.student_id)];if(value==="PASS")pass++;else if(value==="FAIL")fail++;else pending++;}
+   const total=current.rows.length;
+   const status=!total?"REVIEW":current.unmatched>0?"REVIEW":pending===0?"COMPLETE":pass+fail===0?"NOT_STARTED":"PARTIAL";
+   return {id:i.id,club_name:i.club_name,sourceTitle:i.sourceTitle,orderNo:i.orderNo,total,pass,fail,pending,unmatched:current.unmatched,status,updatedAt:row?clean(row.updated_at):null};
+ });
+ const excluded=ctx.excludedItems.map(i=>({id:i.id,club_name:i.club_name,sourceTitle:i.sourceTitle,orderNo:i.orderNo}));
+ return {year:ctx.year,semester,items,excluded};
 }
 function fail(e:unknown){if(e instanceof Denied)return reply({error:e.message},e.status);console.error("SA39A attendance",e instanceof Error?e.message:"unknown");return reply({error:"เชื่อมต่อข้อมูลไม่สำเร็จ กรุณาลองใหม่หรือติดต่อแอดมิน"},500);}
 function detailPayload(d:Awaited<ReturnType<typeof detail>>){return {...d.data,marks:d.marks,revision:d.existing?.revision??0,updatedAt:d.existing?.updated_at??null};}
@@ -154,6 +215,8 @@ async function dailyReport(ctx:Awaited<ReturnType<typeof context>>,date:unknown)
 export async function GET(req:NextRequest){try{
   const ctx=await context(req),id=req.nextUrl.searchParams.get("id");
   if(req.nextUrl.searchParams.get("mode")==="daily-report")return reply(await dailyReport(ctx,req.nextUrl.searchParams.get("date")));
+  if(req.nextUrl.searchParams.get("mode")==="evaluation-monitor")return reply(await evaluationMonitor(ctx,req.nextUrl.searchParams.get("semester")));
+  if(req.nextUrl.searchParams.get("mode")==="evaluation")return reply(await evaluationReport(ctx,id,req.nextUrl.searchParams.get("semester"),req.nextUrl.searchParams.get("from"),req.nextUrl.searchParams.get("to")));
   if(req.nextUrl.searchParams.get("mode")==="student-summary")return reply(await studentSummary(ctx,id,req.nextUrl.searchParams.get("from"),req.nextUrl.searchParams.get("to")));
   if(id)return reply(detailPayload(await detail(ctx,id,req.nextUrl.searchParams.get("date"))));
   const day=today(),identity={items:ctx.items,year:ctx.year,teacherName:ctx.teacherName,admin:ctx.admin,review:ctx.review,today:day};
@@ -164,6 +227,7 @@ export async function GET(req:NextRequest){try{
 }catch(e){return fail(e);}}
 export async function POST(req:NextRequest){try{
   const ctx=await context(req);const raw=await req.text();if(raw.length>100000)throw new Denied("ข้อมูลมากเกินไป",400);let body:any;try{body=JSON.parse(raw);}catch{throw new Denied("ข้อมูลไม่ถูกต้อง",400);}
+  if(body&&typeof body==="object"&&body.mode==="evaluation")return reply(await saveEvaluation(ctx,body));
   if(!body||typeof body!=="object"||!Number.isSafeInteger(body.revision)||body.revision<0||!Array.isArray(body.marks))throw new Denied("ข้อมูลไม่ถูกต้อง",400);
   const d=await detail(ctx,body.id,body.date);const allowed=new Set(d.data.rows.map(r=>clean(r.student_id)));
   if(!allowed.size||body.marks.length!==allowed.size)throw new Denied("ต้องเช็กชื่อครบทุกคนในทะเบียนที่พร้อมใช้งาน",409);
