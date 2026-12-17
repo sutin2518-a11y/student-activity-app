@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { adviserKey, buildBulkRequests, clubKey, groupKey, runBulkReview } from "./bulk-review";
 
@@ -254,7 +255,7 @@ export default function ClubRegistryClient() {
           <h1 className="mt-1 text-2xl font-black md:text-3xl">ศูนย์จัดการทะเบียนชุมนุม</h1>
           <p className="mt-2 text-sm text-blue-100">ปีการศึกษา 2569 · ตรวจสอบชื่อชุมนุม กลุ่มสมัคร และครูที่ปรึกษา</p>
         </div>
-        <button className="rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-50" onClick={() => void load()} disabled={loading || busy}>↻ รีเฟรชข้อมูล</button>
+        <div className="flex flex-wrap gap-2"><Link href="/admin/club-attendance" prefetch={false} className="rounded-xl bg-white px-4 py-2 text-sm font-bold text-blue-950">ติดตามการเช็กชื่อ</Link><button className="rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-50" onClick={() => void load()} disabled={loading || busy}>↻ รีเฟรชข้อมูล</button></div>
       </div>
       <div className="mt-4 rounded-xl border border-amber-200/30 bg-amber-300/10 p-3 text-xs leading-6 text-amber-50">
         การยืนยันในหน้านี้เป็นการตรวจสอบทะเบียนเท่านั้น ยังไม่เปิดสิทธิ์ครูที่ปรึกษา ไม่แก้รายชื่อนักเรียนใน club_activities และไม่บันทึกการเข้าเรียน

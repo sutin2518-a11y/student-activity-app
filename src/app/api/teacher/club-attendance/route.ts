@@ -60,20 +60,18 @@ async function context(req:NextRequest){
   const scopes=clubScopes(year,clubs,advisers,groups,{admin,teacherId});
   const items=scopes.items.filter(x=>x.mappingApproved&&x.orderNo!==null&&x.sourceTitle!==null);
   if(!admin&&!items.length)throw new Denied("ยังไม่มีชุมนุมที่ยืนยันทั้งครูที่ปรึกษาและกลุ่มสมัคร กรุณาติดต่อแอดมิน");
-  return {client,userId:user.id,year,teacherName,admin,items,review:scopes.review};
+  return {client,userId:user.id,year,teacherName,admin,items,review:scopes.review,excludedGroups:scopes.items.length-items.length};
 }
 function today(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
 function checkedDate(value:unknown){const s=typeof value==="string"?value:"";if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||s<"2026-05-01"||s>"2027-04-30"||s>today()||!Number.isFinite(Date.parse(s+"T00:00:00Z"))||new Date(s+"T00:00:00Z").toISOString().slice(0,10)!==s)throw new Denied("วันที่ไม่ถูกต้องหรือเป็นวันในอนาคต",400);return s;}
-async function detail(ctx:Awaited<ReturnType<typeof context>>,id:unknown,date:unknown){
+type Context=Awaited<ReturnType<typeof context>>;
+function selection(ctx:Context,id:unknown){
   const selected=ctx.items.find(x=>x.id===id);if(!selected||selected.orderNo===null||selected.sourceTitle===null)throw new Denied("ไม่มีสิทธิ์ชุมนุมนี้หรือยังไม่ยืนยันกลุ่มสมัคร");
-  const day=checkedDate(date),order=Number(selected.orderNo),source=selected.sourceTitle;
-  // The full year roster is necessary to detect conflicting registrations, not sent to the browser.
-  const [roster,attendance]=await Promise.all([
-    readAll(ctx.client,"club_activities","id,academic_year,student_id,grade_level,classroom,club_name","id",q=>q.eq("academic_year",ctx.year)),
-    ctx.client.from(TABLE).select("revision,marks,updated_at").eq("academic_year",ctx.year).eq("order_no",order).eq("source_title",source).eq("attendance_date",day).maybeSingle()
-  ]);
-  const {data:existing,error}=attendance;
-  if(error)throw new Error("attendance read");
+  return {selected,order:Number(selected.orderNo),source:selected.sourceTitle};
+}
+async function readRoster(ctx:Context,source:string){
+  // Complete year is retained server-side for cross-group conflict checks.
+  const roster=await readAll(ctx.client,"club_activities","id,academic_year,student_id,grade_level,classroom,club_name","id",q=>q.eq("academic_year",ctx.year));
   const keys=[...new Set(roster.filter(r=>clean(r.club_name)===source).map(r=>clean(r.student_id)).filter(Boolean))];
   const master:Row[]=[];
   // Bounded concurrency; retain complete-year cross-group conflict checks and exact master matching.
@@ -82,14 +80,81 @@ async function detail(ctx:Awaited<ReturnType<typeof context>>,id:unknown,date:un
     for(let offset=start;offset<Math.min(start+320,keys.length);offset+=80){const batch=keys.slice(offset,offset+80);batches.push(readAll(ctx.client,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.in("student_id_card",batch).eq("is_active",true)));}
     master.push(...(await Promise.all(batches)).flat());
   }
-  const data=clubRoster(ctx.year,source,roster,master);
+  return clubRoster(ctx.year,source,roster,master);
+}
+async function detail(ctx:Context,id:unknown,date:unknown){
+  const {selected,order,source}=selection(ctx,id),day=checkedDate(date);
+  const [data,attendance]=await Promise.all([
+    readRoster(ctx,source),
+    ctx.client.from(TABLE).select("revision,marks,updated_at").eq("academic_year",ctx.year).eq("order_no",order).eq("source_title",source).eq("attendance_date",day).maybeSingle()
+  ]);
+  const {data:existing,error}=attendance;
+  if(error)throw new Error("attendance read");
   const old:Record<string,string>=existing?.marks??{};const marks=Object.fromEntries(data.rows.map(r=>clean(r.student_id)).filter(k=>validStatuses.has(old[k])).map(k=>[k,old[k]]));
   return {data,selected,day,order,source,existing,old,marks};
 }
+
+// Only the explicitly requested group/date range is read. No audit history or other groups.
+async function studentSummary(ctx:Context,id:unknown,from:unknown,to:unknown){
+  const {selected,order,source}=selection(ctx,id),start=checkedDate(from),end=checkedDate(to);
+  if(start>end)throw new Denied("วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด",400);
+  const [roster,sessions]=await Promise.all([
+    readRoster(ctx,source),
+    readAll(ctx.client,TABLE,"attendance_date,marks","attendance_date",q=>q.eq("academic_year",ctx.year).eq("order_no",order).eq("source_title",source).gte("attendance_date",start).lte("attendance_date",end))
+  ]);
+  const counters=new Map(roster.rows.map(r=>[clean(r.student_id),{PRESENT:0,ABSENT:0,LEAVE:0,LATE:0}]));
+  let historicalMarks=0,invalidMarks=0;
+  const dates=new Set<string>();
+  for(const row of sessions){
+    const date=clean(row.attendance_date);
+    if(dates.has(date)||date<start||date>end)throw new Error("invalid summary sessions");
+    dates.add(date);
+    if(!row.marks||typeof row.marks!=="object"||Array.isArray(row.marks))throw new Error("invalid summary marks");
+    // Object.entries(object) can infer any; narrow untrusted JSON values from unknown.
+    for(const [id,value] of Object.entries(row.marks) as [string,unknown][]){
+      if(value!=="PRESENT"&&value!=="ABSENT"&&value!=="LEAVE"&&value!=="LATE"){invalidMarks++;continue;}
+      const count=counters.get(id);if(!count){historicalMarks++;continue;}
+      count[value]++;
+    }
+  }
+  const rows=roster.rows.map(r=>{
+    const counts=counters.get(clean(r.student_id))!;
+    const recorded=counts.PRESENT+counts.ABSENT+counts.LEAVE+counts.LATE;
+    return {...r,counts,recorded,missing:dates.size-recorded};
+  });
+  return {year:ctx.year,club:selected,start,end,sessionCount:dates.size,rows,unmatched:roster.unmatched,duplicateCollapsed:roster.duplicateCollapsed,historicalMarks,invalidMarks};
+}
 function fail(e:unknown){if(e instanceof Denied)return reply({error:e.message},e.status);console.error("SA39A attendance",e instanceof Error?e.message:"unknown");return reply({error:"เชื่อมต่อข้อมูลไม่สำเร็จ กรุณาลองใหม่หรือติดต่อแอดมิน"},500);}
 function detailPayload(d:Awaited<ReturnType<typeof detail>>){return {...d.data,marks:d.marks,revision:d.existing?.revision??0,updatedAt:d.existing?.updated_at??null};}
+// Daily admin monitoring: saved marks only, no student master or roster reads.
+async function dailyReport(ctx:Awaited<ReturnType<typeof context>>,date:unknown){
+  if(!ctx.admin)throw new Denied("รายงานนี้สำหรับแอดมินเท่านั้น");
+  const day=checkedDate(date??today());
+  const sessions=await readAll(ctx.client,TABLE,"order_no,source_title,marks,revision,updated_at","order_no",q=>q.eq("academic_year",ctx.year).eq("attendance_date",day).order("source_title",{ascending:true}));
+  const key=(order:unknown,source:unknown)=>JSON.stringify([clean(order),String(source??"")]);
+  const byKey=new Map(sessions.map(r=>[key(r.order_no,r.source_title),r]));
+  const known=new Set(ctx.items.map(i=>key(i.orderNo,i.sourceTitle)));
+  const items=ctx.items.map(i=>{
+    const row=byKey.get(key(i.orderNo,i.sourceTitle));
+    const counts={PRESENT:0,ABSENT:0,LEAVE:0,LATE:0};
+    if(row?.marks&&typeof row.marks==="object"&&!Array.isArray(row.marks)){
+      for(const value of Object.values(row.marks) as unknown[]){
+        switch(value){
+          case "PRESENT": counts.PRESENT++; break;
+          case "ABSENT": counts.ABSENT++; break;
+          case "LEAVE": counts.LEAVE++; break;
+          case "LATE": counts.LATE++; break;
+        }
+      }
+    }
+    return {id:i.id,club_name:i.club_name,sourceTitle:i.sourceTitle,orderNo:i.orderNo,saved:!!row,counts,total:Object.values(counts).reduce((a,b)=>a+b,0),revision:row?Number(row.revision):0,updatedAt:row?clean(row.updated_at):null};
+  });
+  return {year:ctx.year,today:today(),date:day,items,excludedGroups:ctx.excludedGroups,unmatchedSessions:sessions.filter(r=>!known.has(key(r.order_no,r.source_title))).length};
+}
 export async function GET(req:NextRequest){try{
   const ctx=await context(req),id=req.nextUrl.searchParams.get("id");
+  if(req.nextUrl.searchParams.get("mode")==="daily-report")return reply(await dailyReport(ctx,req.nextUrl.searchParams.get("date")));
+  if(req.nextUrl.searchParams.get("mode")==="student-summary")return reply(await studentSummary(ctx,id,req.nextUrl.searchParams.get("from"),req.nextUrl.searchParams.get("to")));
   if(id)return reply(detailPayload(await detail(ctx,id,req.nextUrl.searchParams.get("date"))));
   const day=today(),identity={items:ctx.items,year:ctx.year,teacherName:ctx.teacherName,admin:ctx.admin,review:ctx.review,today:day};
   if(req.nextUrl.searchParams.get("initial")==="1"&&ctx.items.length===1){

@@ -2,13 +2,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const root=path.resolve(__dirname,'..');
 function load(file,resolve=require,run=true){const r=ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{fileName:file,compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,jsx:ts.JsxEmit.ReactJSX,strict:true},reportDiagnostics:true});assert.equal(r.diagnostics.filter(x=>x.category===ts.DiagnosticCategory.Error).length,0);if(!run)return;const mod={exports:{}};new Function('require','module','exports',r.outputText)(resolve,mod,mod.exports);return mod.exports;}
 const club=load('src/lib/sa-club-access.ts');
-for(const p of ['src/app/teacher/club/page.tsx','src/app/teacher/club/preview/page.tsx','src/app/auth/complete/page.tsx'])load(p,require,false);
+for(const p of ['src/app/teacher/club/page.tsx','src/app/teacher/club/summary/page.tsx','src/app/teacher/club/preview/page.tsx','src/app/auth/complete/page.tsx','src/app/admin/club-attendance/page.tsx','src/app/admin/clubs/ClubRegistryClient.tsx'])load(p,require,false);
 const year='2569',c=(order_no,title)=>({academic_year:year,order_no,title,transcription_reviewed:true,is_active:true}),a=(order_no,teacher)=>({academic_year:year,order_no,adviser_no:1,candidate_master_teacher_id:teacher,approved:true,is_active:true,review_status:'ADMIN_CONFIRMED'}),g=(source_title,suggested_order_no)=>({academic_year:year,source_title,suggested_order_no,approved:true,suggestion_type:'EXACT_TITLE'}),r=(id,student_id,club_name)=>({id,academic_year:year,student_id,club_name,grade_level:'ม.2',classroom:'1'}),m=(id)=>({id:Number(id),student_id_card:id,full_name:'Student '+id,grade_level:'ม.2',classroom:'1',no:1,is_active:true});
 const table='sa39_club_attendance_sessions';
 const rows={system_settings:[{academic_year:year}],profiles:[],teachers:[{id:1,full_name:'Teacher'},{id:2,full_name:'Other'}],sa_teacher_directory_22b:[{teacher_id:1,directory_email:'a@chiangkham.ac.th'},{teacher_id:2,directory_email:'b@chiangkham.ac.th'}],sa_club_order_registry_24b:[c(45,'Cover Dance'),c(118,'Cover Dance 2')],sa_club_adviser_registry_24b:[a(45,1),a(118,2)],sa_club_group_review_24b:[g('Cover Dance',45),g('Cover Dance 2',118)],club_activities:[r(1,'100','Cover Dance'),r(2,'100','Cover Dance'),r(3,'101','Cover Dance'),r(4,'101','Cover Dance 2'),r(5,'102','Cover Dance 2')],student_database:['100','101','102'].map(m),[table]:[]};
-let authCalls=0,rangeCalls=0,pageCap=1000,reportCount=true;
+let authCalls=0,rangeCalls=0,pageCap=1000,reportCount=true; const reads=[];
 let email='a@chiangkham.ac.th',google=true,writes=0,saveFailure=null;
-function createClient(_url,key){return {auth:{getUser:async()=>{authCalls++;return ({data:{user:{id:'u',email,email_confirmed_at:'yes',identities:[{provider:google?'google':'email'}]}},error:null})}},from(t){assert.equal(key,'secret');assert.ok(t in rows,t);let result=[...rows[t]],op='',payload;return {select(){return this},order(){return this},eq(k,v){result=result.filter(r=>r[k]===v);return this},in(k,v){result=result.filter(r=>v.includes(r[k]));return this},range(a,b){rangeCalls++;return Promise.resolve({data:result.slice(a,Math.min(b+1,a+pageCap)),count:reportCount?result.length:null,error:null})},insert(v){assert.equal(t,table);op='insert';payload=v;return this},update(v){assert.equal(t,table);op='update';payload=v;return this},maybeSingle(){if(op&&saveFailure){const response=saveFailure;saveFailure=null;return Promise.resolve(response)}if(op==='insert'){rows[t].push(payload);writes++;return Promise.resolve({data:payload,error:null})}if(op==='update'&&result.length){Object.assign(result[0],payload);writes++;}return Promise.resolve({data:result[0]??null,error:null})}}}};}
+function createClient(_url,key){return {auth:{getUser:async()=>{authCalls++;return ({data:{user:{id:'u',email,email_confirmed_at:'yes',identities:[{provider:google?'google':'email'}]}},error:null})}},from(t){reads.push(t);assert.equal(key,'secret');assert.ok(t in rows,t);let result=[...rows[t]],op='',payload;return {select(){return this},order(){return this},eq(k,v){result=result.filter(r=>r[k]===v);return this},in(k,v){result=result.filter(r=>v.includes(r[k]));return this},gte(k,v){result=result.filter(r=>r[k]>=v);return this},lte(k,v){result=result.filter(r=>r[k]<=v);return this},range(a,b){rangeCalls++;return Promise.resolve({data:result.slice(a,Math.min(b+1,a+pageCap)),count:reportCount?result.length:null,error:null})},insert(v){assert.equal(t,table);op='insert';payload=v;return this},update(v){assert.equal(t,table);op='update';payload=v;return this},maybeSingle(){if(op&&saveFailure){const response=saveFailure;saveFailure=null;return Promise.resolve(response)}if(op==='insert'){rows[t].push(payload);writes++;return Promise.resolve({data:payload,error:null})}if(op==='update'&&result.length){Object.assign(result[0],payload);writes++;}return Promise.resolve({data:result[0]??null,error:null})}}}};}
 Object.assign(process.env,{NEXT_PUBLIC_SUPABASE_URL:'https://example.invalid',NEXT_PUBLIC_SUPABASE_ANON_KEY:'anon',SUPABASE_SECRET_KEY:'secret',STUDENT_ADMIN_EMAILS:'admin@chiangkham.ac.th'});
 const {GET,POST}=load('src/app/api/teacher/club-attendance/route.ts',n=>n==='next/server'?{NextResponse:{json:(body,{status,headers})=>({body,status,headers})}}:n==='@supabase/supabase-js'?{createClient}:n==='@/lib/sa-club-access'?club:require(n));
 const day='2026-12-15';const get=(id,token='token',date=day)=>GET({headers:new Headers(token?{authorization:`Bearer ${token}`} :{}),nextUrl:new URL('https://example.invalid/?'+new URLSearchParams(id?{id,date}:{}))});
@@ -31,5 +31,40 @@ const post=(id,marks,revision=0,date=day)=>POST({headers:new Headers({authorizat
  rows.sa_club_group_review_24b[0].approved=false;assert.equal((await get(id)).status,403);rows.sa_club_group_review_24b[0].approved=true;
  rows.profiles.push({id:'u',role:'student'});assert.equal((await get()).status,403);rows.profiles[0].role='admin';assert.equal((await get()).status,403);email='admin@chiangkham.ac.th';assert.equal((await get()).body.items.length,2);res=await initial();assert.equal(res.body.items.length,2);assert.equal(res.body.initial,undefined);rows.profiles.pop();email='a@chiangkham.ac.th';
  google=false;assert.equal((await get()).status,403);google=true;rows.sa_teacher_directory_22b.push({teacher_id:2,directory_email:email});assert.equal((await get()).status,403);assert.equal(writes,2);
+ const report=(date=day,token='token')=>GET({headers:new Headers(token?{authorization:`Bearer ${token}`} :{}),nextUrl:new URL('https://example.invalid/?'+new URLSearchParams({mode:'daily-report',date}))});
+ rows.sa_teacher_directory_22b.pop();
+ assert.equal((await report()).status,403);assert.equal((await report(day,'')).status,401);
+ rows.profiles.push({id:'u',role:'admin'});email='admin@chiangkham.ac.th';
+ rows[table].push({academic_year:year,order_no:118,source_title:'Retired group',attendance_date:day,marks:{'999':'PRESENT'},revision:1});
+ rows[table].push({academic_year:year,order_no:118,source_title:'Cover Dance 2',attendance_date:'2026-12-14',marks:{'102':'ABSENT'},revision:1});
+ reads.length=0;res=await report();assert.equal(res.status,200);assert.equal(res.body.items.length,2);assert.equal(res.body.unmatchedSessions,1);
+ assert.equal(res.body.items.find(x=>x.orderNo==='45').counts.LEAVE,1);assert.equal(res.body.items.find(x=>x.orderNo==='118').saved,false);
+ assert.ok(!reads.includes('club_activities')&&!reads.includes('student_database'));assert.ok(!JSON.stringify(res.body).includes('"100"'));assert.equal(writes,2);
+ assert.equal((await report('2027-12-01')).status,400);res=await report('2026-12-14');assert.equal(res.body.items.find(x=>x.orderNo==='118').counts.ABSENT,1);
+ rows[table].find(x=>x.attendance_date==='2026-12-14').marks={'102':'ABSENT','103':'PRESENT','104':'LEAVE','105':'LATE','106':'UNKNOWN','107':null,'108':42,'109':{},'110':'constructor'};
+ res=await report('2026-12-14');const summary=res.body.items.find(x=>x.orderNo==='118');assert.deepEqual(summary.counts,{PRESENT:1,ABSENT:1,LEAVE:1,LATE:1});assert.equal(summary.total,4);assert.equal(writes,2);
+ const studentSummary=(id,from='2026-12-13',to=day,token='token')=>GET({headers:new Headers(token?{authorization:`Bearer ${token}`} :{}),nextUrl:new URL('https://example.invalid/?'+new URLSearchParams({mode:'student-summary',id,from,to}))});
+ rows.profiles.pop();email='a@chiangkham.ac.th';
+ rows[table].push({academic_year:year,order_no:45,source_title:'Cover Dance',attendance_date:'2026-12-13',marks:{'100':'LATE','999':'PRESENT','888':'UNKNOWN'},revision:1});
+ rows[table].push({academic_year:year,order_no:45,source_title:'Cover Dance',attendance_date:'2026-12-14',marks:{'999':'PRESENT'},revision:1});
+ rows[table].push({academic_year:year,order_no:45,source_title:'Cover Dance',attendance_date:'2026-12-12',marks:{'100':'ABSENT'},revision:1});
+ reads.length=0;res=await get();assert.equal(res.status,200);assert.ok(!reads.includes(table)&&!reads.includes('club_activities')&&!reads.includes('student_database'));
+ res=await studentSummary(id);assert.equal(res.status,200);assert.equal(res.body.sessionCount,3);assert.equal(res.body.rows.length,1);assert.deepEqual(res.body.rows[0].counts,{PRESENT:0,ABSENT:0,LEAVE:1,LATE:1});assert.equal(res.body.rows[0].missing,1);assert.equal(res.body.rows[0].recorded,2);assert.equal(res.body.historicalMarks,2);assert.equal(res.body.invalidMarks,1);assert.equal(res.body.unmatched,1);assert.ok(!JSON.stringify(res.body).includes('999'));
+ // Invalid JSON status values must not index the counters or count as attendance.
+ const malformed=rows[table].find(x=>x.order_no===45&&x.attendance_date==='2026-12-14');
+ const originalMarks=malformed.marks;
+ for(const invalid of [null,42,{},[],true,'constructor','__proto__']){
+   malformed.marks={'100':invalid,'999':'PRESENT'};
+   const check=await studentSummary(id);assert.equal(check.status,200);assert.deepEqual(check.body.rows[0].counts,{PRESENT:0,ABSENT:0,LEAVE:1,LATE:1});assert.equal(check.body.rows[0].missing,1);assert.equal(check.body.invalidMarks,2);
+ }
+ malformed.marks=originalMarks;
+ console.log('PASS_SA39C_HOTFIX1_STATUS_NARROWING_MOCK');
+ assert.equal((await studentSummary(other)).status,403);assert.equal((await studentSummary(id,day,'2026-12-13')).status,400);assert.equal((await studentSummary(id,'2026-02-30',day)).status,400);assert.equal((await studentSummary(id,day,'2027-12-01')).status,400);assert.equal((await studentSummary(id,day,day,'')).status,401);
+ res=await studentSummary(id,'2026-12-01','2026-12-02');assert.equal(res.body.sessionCount,0);assert.equal(res.body.rows[0].missing,0);
+ rows.sa_club_adviser_registry_24b[0].approved=false;assert.equal((await studentSummary(id)).status,403);rows.sa_club_adviser_registry_24b[0].approved=true;
+ rows.profiles.push({id:'u',role:'admin'});email='admin@chiangkham.ac.th';assert.equal((await studentSummary(other)).status,200);assert.equal(writes,2);
+ console.log('PASS_SA39C_STUDENT_SUMMARY_MOCK');
+ console.log('PASS_SA39B_HOTFIX1_STATUS_COUNTS_MOCK');
+ console.log('PASS_SA39B_DAILY_REPORT_MOCK');
  console.log('PASS_SA39A_CLUB_ATTENDANCE_MOCK');console.log('PASS_SA39A2_COMBINED_LOAD_MOCK');
 })().catch(e=>{console.error(e);process.exitCode=1});
