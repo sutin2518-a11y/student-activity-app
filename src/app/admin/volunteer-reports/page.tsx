@@ -1,6 +1,7 @@
 "use client";
+import {SearchableSelect} from "@/components/sa/ClubChoicePicker";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { loadAdminStudentMaster } from "@/lib/sa-admin-student-master-client";
 import Swal from "sweetalert2";
@@ -8,7 +9,9 @@ import { useUserRole } from "@/hooks/useUserRole";
 
 export default function AdminVolunteerReportPage() {
   const { profile, loading: authLoading, isAdmin } = useUserRole();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [reportReady,setReportReady]=useState(false);
+  const requestId=useRef(0);
   const [loadError, setLoadError] = useState("");
   const [classSummaries, setClassSummaries] = useState<any[]>([]);
   const [gradeSummaries, setGradeSummaries] = useState<any[]>([]);
@@ -27,10 +30,12 @@ export default function AdminVolunteerReportPage() {
   });
 
   useEffect(() => {
-    if (!authLoading && isAdmin) void fetchAllVolunteerReports();
+    ++requestId.current;setReportReady(false);setLoading(false);setLoadError("");setClassSummaries([]);setGradeSummaries([]);setStudentDetails([]);setSelectedClassroom(null);setModalGrade(null);setSelectedStudentCards([]);
+    return()=>{++requestId.current;};
   }, [authLoading, isAdmin, profile?.id]);
 
   const fetchAllVolunteerReports = async () => {
+    if(!isAdmin||loading)return;const seq=++requestId.current;setReportReady(false);
     setLoading(true);
     setLoadError("");
 
@@ -73,6 +78,7 @@ export default function AdminVolunteerReportPage() {
         supabase.from("profiles").select("id, student_id_card").range(2000, 2999),
       ]);
 
+      if([profPage1,profPage2,profPage3].some(p=>p.error))throw Error("อ่านข้อมูลบัญชีนักเรียนไม่สำเร็จ");
       const profiles = [
         ...(profPage1.data || []),
         ...(profPage2.data || []),
@@ -97,6 +103,7 @@ export default function AdminVolunteerReportPage() {
           .range(2000, 2999),
       ]);
 
+      if([recPage1,recPage2,recPage3].some(p=>p.error))throw Error("อ่านประวัติจิตอาสาไม่สำเร็จ");
       const records = [
         ...(recPage1.data || []),
         ...(recPage2.data || []),
@@ -183,6 +190,7 @@ export default function AdminVolunteerReportPage() {
         });
       }
 
+      if(seq!==requestId.current)return;
       setSchoolStats({
         totalStudents: totalSchoolStudents,
         passCount: totalSchoolPass,
@@ -204,11 +212,13 @@ export default function AdminVolunteerReportPage() {
         setSelectedClassroom(activeClass);
         setStudentDetails(target ? target.students : []);
       }
+      setReportReady(true);
     } catch (err) {
+      if(seq!==requestId.current)return;
       setLoadError(err instanceof Error ? err.message : "โหลดข้อมูลไม่สำเร็จ");
       setClassSummaries([]); setGradeSummaries([]); setStudentDetails([]); setModalGrade(null);
     } finally {
-      setLoading(false);
+      if(seq===requestId.current)setLoading(false);
     }
   };
 
@@ -353,7 +363,7 @@ export default function AdminVolunteerReportPage() {
 
           <button
             onClick={exportAllClassesSummary}
-            disabled={classSummaries.length === 0}
+            disabled={!reportReady || loading || classSummaries.length === 0}
             className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-2xl shadow-md transition-all flex items-center gap-2 shrink-0"
           >
             <span>📥</span>
@@ -366,7 +376,7 @@ export default function AdminVolunteerReportPage() {
           <div className="bg-white p-12 rounded-3xl text-center text-slate-400 text-xs">
             กำลังประมวลผลข้อมูลจิตอาสาทั้งโรงเรียน...
           </div>
-        ) : (
+        ) : !reportReady ? (<div className="rounded-2xl bg-white p-6 border space-y-3"><p className="text-sm text-slate-600">รายงานทั้งโรงเรียนจะโหลดเมื่อร้องขอเท่านั้น</p><button className="rounded-lg bg-blue-700 text-white px-4 py-2 font-bold" onClick={()=>void fetchAllVolunteerReports()}>โหลดรายงานภาพรวมทั้งโรงเรียน</button></div>) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             
             {/* ฝั่งซ้าย: กราฟแท่งสรุปภาพรวม 6 ระดับชั้น */}
@@ -506,24 +516,7 @@ export default function AdminVolunteerReportPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-                  <select
-                    value={selectedClassroom || ""}
-                    onChange={(e) => handleSelectClassroom(e.target.value)}
-                    className="px-3 py-1.5 border border-blue-200 rounded-xl text-xs font-bold bg-blue-50/50 text-blue-900 focus:ring-2 focus:ring-blue-500 focus:outline-none cursor-pointer"
-                  >
-                    {[1, 2, 3, 4, 5, 6].map((g) => (
-                      <optgroup key={g} label={`ระดับชั้น ม.${g}`}>
-                        {Array.from({ length: 12 }, (_, i) => i + 1).map((r) => {
-                          const classKey = `ม.${g}/${r}`;
-                          return (
-                            <option key={classKey} value={classKey}>
-                              🏫 ห้อง {classKey}
-                            </option>
-                          );
-                        })}
-                      </optgroup>
-                    ))}
-                  </select>
+                  <SearchableSelect label="ห้องเรียน" items={[1,2,3,4,5,6].flatMap(g=>Array.from({length:12},(_,i)=>({value:`ม.${g}/${i+1}`,label:`ห้อง ม.${g}/${i+1}`})))} value={selectedClassroom || ""} onChange={next=> handleSelectClassroom(next)}/>
 
                   <div className="flex items-center gap-1">
                     <button

@@ -1,35 +1,34 @@
-"use client";
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import Link from 'next/link';
+import {supabase} from '@/lib/supabase';
+import ClubChoicePicker from '@/components/sa/ClubChoicePicker';
+import {requestClub,type ClubChoice,type ClubRequest} from '@/lib/sa-club-request-client';
+const labels={PENDING:'รอแอดมินตรวจสอบ',APPROVED:'อนุมัติแล้ว',REJECTED:'ไม่อนุมัติ'};
+function AdminAssign({choice,busy}:{choice:ClubChoice|null;busy:boolean}){
+ type Student={student_id_card:string;full_name:string|null;grade_level:string|null;classroom:string|null};
+ const [q,setQ]=useState(''),[open,setOpen]=useState(false),[rows,setRows]=useState<Student[]>([]),[selected,setSelected]=useState<Student|null>(null),[loading,setLoading]=useState(false),[saving,setSaving]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+ const lock=useRef(false),seq=useRef(0);
+ useEffect(()=>{if(!open)return;const n=++seq.current;setLoading(true);setRows([]);setError('');const timer=setTimeout(()=>{void requestClub<{items:Student[]}>('?'+new URLSearchParams({mode:'students',q:q.trim()})).then(r=>{if(n===seq.current)setRows(r.items);}).catch(e=>{if(n===seq.current)setError(e instanceof Error?e.message:'ค้นหาไม่สำเร็จ');}).finally(()=>{if(n===seq.current)setLoading(false);});},250);return()=>{clearTimeout(timer);++seq.current;};},[q,open]);
+ async function assign(){if(!selected||!choice||busy||lock.current)return;if(!window.confirm(`ยืนยันเพิ่ม ${selected.full_name} (${selected.student_id_card}) เข้า ${choice.club_name} ทันที? กรุณาตรวจจำนวนรับและคุณสมบัติก่อนยืนยัน`))return;lock.current=true;setSaving(true);setError('');setNotice('');try{await requestClub('',{action:'ASSIGN',student_code:String(selected.student_id_card),order_no:choice.order_no,source_title:choice.source_title,confirmed:true});setNotice('เพิ่มนักเรียนเข้าชุมนุมแล้ว: '+selected.full_name);setSelected(null);setQ('');setOpen(false);}catch(e){setError(e instanceof Error?e.message:'บันทึกไม่สำเร็จ');}finally{lock.current=false;setSaving(false);}}
+ return <div className="space-y-2 border-t pt-3"><p className="font-semibold text-sm">เพิ่มนักเรียนเข้าชุมนุมโดยแอดมิน</p><p className="text-xs text-amber-800">บันทึกเข้าทะเบียนทันที ไม่ใช่คำขอรออนุมัติ เฉพาะนักเรียนที่ยังไม่มีชุมนุม</p><div className="relative"><div className="flex rounded-lg border"><input role="combobox" aria-expanded={open} aria-controls="sa39-admin-students" aria-label="ค้นหานักเรียน" value={selected?`${selected.full_name} · ${selected.student_id_card}`:q} disabled={saving||busy} onFocus={()=>{if(!selected)setOpen(true);}} onChange={e=>{setSelected(null);setQ(e.target.value);setOpen(true);}} onKeyDown={e=>{if(e.key==='Escape')setOpen(false);}} placeholder="ค้นหาชื่อหรือรหัสนักเรียน" className="min-w-0 flex-1 p-3 rounded-lg"/><button type="button" disabled={saving||busy} onClick={()=>{setSelected(null);setQ('');setOpen(v=>!v);}} className="px-3" aria-label="เปิดรายชื่อนักเรียน">▾</button></div>{open&&<div id="sa39-admin-students" role="listbox" className="max-h-64 overflow-auto rounded-lg border bg-white shadow">{loading?<p className="p-3 text-sm">กำลังค้นหา...</p>:rows.map((r,i)=><button type="button" role="option" aria-selected={false} key={`${r.student_id_card}-${i}`} onClick={()=>{setSelected(r);setOpen(false);}} className="block w-full border-b p-2 text-left text-sm hover:bg-red-50">{r.full_name} · {r.student_id_card}<span className="block text-xs text-slate-500">{r.grade_level}/{r.classroom}</span></button>)}{!loading&&!rows.length&&<p className="p-3 text-sm">ไม่พบรายชื่อ</p>}<p className="p-2 text-xs text-slate-500">แสดงสูงสุด 50 รายการ พิมพ์เพื่อค้นหาเพิ่มเติม</p></div>}</div>{error&&<p role="alert" className="text-red-800 text-sm">{error}</p>}{notice&&<p role="status" className="text-emerald-700 text-sm">{notice}</p>}<button type="button" disabled={!selected||!choice||saving||busy} onClick={()=>void assign()} className="w-full rounded-lg bg-red-700 p-3 font-bold text-white disabled:opacity-40">{saving?'กำลังบันทึก...':'ยืนยันเพิ่มเข้าชุมนุมทันที'}</button></div>;
+}
 
-import React from "react";
-import Link from "next/link";
-
-export default function StudentClubPage() {
-  return (
-    <div className="min-h-screen bg-slate-100 p-4 md:p-8 font-sans">
-      <div className="max-w-4xl mx-auto space-y-6">
-        <div className="bg-white rounded-2xl p-6 shadow-sm border border-slate-200 flex justify-between items-center">
-          <div>
-            <span className="px-3 py-1 bg-red-100 text-red-800 rounded-full text-xs font-bold">
-              กิจกรรมชุมนุม
-            </span>
-            <h1 className="text-2xl font-black text-slate-800 mt-2">เลือกและลงทะเบียนชุมนุม</h1>
-            <p className="text-xs text-slate-500">ภาคเรียนปัจจุบัน โรงเรียนเชียงคำวิทยาคม</p>
-          </div>
-          <Link href="/student" className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition">
-            ← กลับแดชบอร์ด
-          </Link>
-        </div>
-
-        <div className="bg-white rounded-2xl p-8 shadow-sm border border-slate-200 text-center">
-          <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center text-3xl mx-auto mb-4">
-            👥
-          </div>
-          <h2 className="text-lg font-bold text-slate-800 mb-2">หน้ารายการชุมนุมอยู่ระหว่างการเตรียมระบบ</h2>
-          <p className="text-slate-500 text-xs max-w-md mx-auto">
-            คุณเข้าสู่ระบบชุมนุมเรียบร้อยแล้ว ในส่วนนี้จะแสดงรายชื่อชุมนุมที่เปิดรับสมัคร ข้อมูลครูที่ปรึกษา และปุ่มกดเลือกชุมนุม
-          </p>
-        </div>
-      </div>
-    </div>
-  );
+export default function StudentClubRequest(){
+ const [email,setEmail]=useState(''),[request,setRequest]=useState<ClubRequest|null>(null),[items,setItems]=useState<ClubChoice[]|null>(null),[choice,setChoice]=useState<ClubChoice|null>(null),[code,setCode]=useState(''),[name,setName]=useState(''),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [admin,setAdmin]=useState(false);
+ const seq=useRef(0),account=useRef<string|null>(null),lock=useRef(false);
+ function clear(){++seq.current;setAdmin(false);setEmail('');setRequest(null);setItems(null);setChoice(null);setCode('');setName('');setReason('');setError('');setBusy(false);}
+ async function refresh(){const n=++seq.current;setBusy(true);setError('');try{const {data}=await supabase.auth.getSession();if(n!==seq.current)return;account.current=data.session?.user.id??null;if(!data.session){setAdmin(false);setEmail('');setRequest(null);return;}const r=await requestClub<{request:ClubRequest|null;email:string;admin?:boolean}>('?mode=mine');if(n===seq.current){setAdmin(r.admin===true);setEmail(r.email);setRequest(r.request);}}catch(e){if(n===seq.current){setAdmin(false);setEmail('');setRequest(null);setError(e instanceof Error?e.message:'โหลดไม่สำเร็จ');}}finally{if(n===seq.current)setBusy(false);}}
+ useEffect(()=>{void refresh();const {data:{subscription}}=supabase.auth.onAuthStateChange((event,s)=>{if(event==='SIGNED_OUT'||(event==='SIGNED_IN'&&s?.user.id!==account.current)){clear();account.current=s?.user.id??null;if(s)setTimeout(()=>void refresh(),0);}});return()=>{++seq.current;subscription.unsubscribe();};},[]);
+ async function login(){setError('');sessionStorage.setItem('sa39g-student-club-login','1');const {error}=await supabase.auth.signInWithOAuth({provider:'google',options:{redirectTo:`${window.location.origin}/auth/complete`,queryParams:{prompt:'select_account'}}});if(error){sessionStorage.removeItem('sa39g-student-club-login');setError('เข้าสู่ระบบไม่สำเร็จ');}}
+ async function catalog(){const n=seq.current;setBusy(true);setError('');try{const r=await requestClub<{items:ClubChoice[]}>('?mode=catalog');if(n===seq.current)setItems(r.items);}catch(e){if(n===seq.current)setError(e instanceof Error?e.message:'โหลดไม่สำเร็จ');}finally{if(n===seq.current)setBusy(false);}}
+ async function submit(e:React.FormEvent<HTMLFormElement>){e.preventDefault();if(admin||lock.current||busy||!choice||!email||request?.status==='PENDING'||request?.status==='APPROVED')return;if(!window.confirm('ยืนยันส่งคำขอเข้าชุมนุม '+choice.club_name+' ใช่หรือไม่?'))return;const n=seq.current;lock.current=true;setBusy(true);setError('');try{await requestClub('',{action:'SUBMIT',student_code:code,claimed_name:name,reason,order_no:choice.order_no,source_title:choice.source_title});if(n===seq.current){setItems(null);setChoice(null);setCode('');setName('');setReason('');await refresh();}}catch(e){if(n===seq.current)setError(e instanceof Error?e.message:'ส่งคำขอไม่สำเร็จ');}finally{lock.current=false;if(n===seq.current)setBusy(false);}}
+ return <main className="min-h-screen bg-slate-50 p-3 text-slate-800"><div className="mx-auto max-w-xl space-y-3"><header className="rounded-xl bg-red-800 p-4 text-white"><Link href="/" className="text-xs underline">← กลับหน้าหลัก</Link><h1 className="text-xl font-bold">ขอเข้าชุมนุมหลังปิดรับสมัคร</h1><p className="text-xs">โรงเรียนเชียงคำวิทยาคม · ปีการศึกษา 2569</p></header>
+ {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+ {!email?<div className="rounded-xl border bg-white p-4 space-y-3"><p className="text-sm">สำหรับนักเรียนย้ายมาใหม่ หรือยังไม่มีชุมนุม เข้าสู่ระบบด้วยบัญชี Google ของโรงเรียนเพื่อส่งคำขอ</p><button type="button" disabled={busy} onClick={()=>void login()} className="rounded-lg bg-red-700 px-4 py-2 font-bold text-white disabled:opacity-50">เข้าสู่ระบบ Google / เปลี่ยนบัญชี</button>{busy&&<p className="text-sm">กำลังตรวจสอบบัญชี...</p>}</div>:<><div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border p-3 text-sm"><span>{email}</span><button type="button" disabled={busy} onClick={()=>void refresh()} className="underline">ตรวจสอบสถานะ</button></div>
+ {request&&<section className="rounded-xl border bg-white p-4 space-y-2"><h2 className="font-bold">คำขอล่าสุด</h2><p className="text-sm">กลุ่มสมัคร: {request.source_title}</p><p className={request.status==='APPROVED'?'text-emerald-700 font-bold':request.status==='REJECTED'?'text-red-700 font-bold':'text-amber-700 font-bold'}>{labels[request.status]}</p>{request.decision_note&&<p className="text-sm">{request.decision_note}</p>}</section>}
+ {admin&&<section className="rounded-xl border bg-white p-4 space-y-3"><h2 className="font-bold text-red-800">โหมดแอดมิน</h2><p className="text-sm">ดูรายการชุมนุม จัดการคำขอ หรือเพิ่มนักเรียนเข้าชุมนุมโดยตรงด้วยบัญชีปัจจุบัน</p><Link href="/admin/club-requests" className="block rounded-lg bg-red-700 p-3 text-center font-bold text-white">จัดการคำขอเข้าชุมนุม</Link>{items===null?<button type="button" disabled={busy} onClick={()=>void catalog()} className="w-full rounded-lg border p-3 text-left text-sm">ดูรายการชุมนุม ▾</button>:<ClubChoicePicker items={items} value={choice} onChange={setChoice} disabled={busy}/>}<AdminAssign choice={choice} busy={busy}/></section>}
+ {!admin&&(!request||request.status==='REJECTED')&&<form onSubmit={submit} className="rounded-xl border bg-white p-4 space-y-3"><p className="text-sm">กรอกข้อมูลตามทะเบียนนักเรียนกลาง แอดมินจะตรวจสอบและอนุมัติให้ก่อนเข้าชุมนุม</p><label className="block text-sm font-semibold">รหัสนักเรียน<input required pattern="[0-9]{4,12}" inputMode="numeric" maxLength={12} value={code} onChange={e=>setCode(e.target.value)} className="mt-1 block w-full rounded-lg border p-3 font-normal"/></label><label className="block text-sm font-semibold">ชื่อ–นามสกุล (รวมคำนำหน้าตามทะเบียน)<input required minLength={2} maxLength={160} value={name} onChange={e=>setName(e.target.value)} className="mt-1 block w-full rounded-lg border p-3 font-normal"/></label><p className="text-sm font-semibold">ชุมนุมที่ต้องการ</p>{items===null?<button type="button" disabled={busy} onClick={()=>void catalog()} className="w-full rounded-lg border p-3 text-left text-sm">{busy?'กำลังโหลด...':'เลือกชุมนุมจากทะเบียน ▾'}</button>:<ClubChoicePicker items={items} value={choice} onChange={setChoice} disabled={busy}/>}<label className="block text-sm font-semibold">เหตุผล<textarea required maxLength={500} rows={3} value={reason} onChange={e=>setReason(e.target.value)} placeholder="เช่น ย้ายเข้าใหม่ ยังไม่มีชุมนุม" className="mt-1 block w-full rounded-lg border p-3 font-normal"/></label><button disabled={busy||!choice} className="w-full rounded-lg bg-red-700 p-3 font-bold text-white disabled:opacity-50">{busy?'กำลังดำเนินการ...':'ส่งคำขอ'}</button><p className="text-xs text-slate-500">การส่งคำขอไม่ใช่การสมัครสำเร็จ ต้องรอแอดมินอนุมัติ นักเรียนที่ยังไม่มีรหัสหรือบัญชีโรงเรียนให้แจ้งครูที่ปรึกษาประสานงานกิจกรรม</p></form>}</>}
+ </div></main>;
 }

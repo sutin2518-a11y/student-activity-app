@@ -26,7 +26,7 @@ export default function TeacherPortalHub() {
           
           {/* Card 1: ชุมนุม */}
           <Link
-            href="/teacher/club"
+            prefetch={false} href="/teacher/club"
             className="group bg-white p-6 rounded-3xl border border-slate-200 shadow-sm hover:shadow-md hover:border-blue-500 transition-all space-y-3 flex flex-col justify-between"
           >
             <div className="space-y-2">
@@ -48,7 +48,7 @@ export default function TeacherPortalHub() {
 
           {/* Card 2: เครื่องแบบ */}
           <Link
-            href="/teacher/uniform"
+            prefetch={false} href="/teacher/uniform"
             className="group bg-white p-6 rounded-3xl border border-slate-200 shadow-sm hover:shadow-md hover:border-purple-500 transition-all space-y-3 flex flex-col justify-between"
           >
             <div className="space-y-2">
@@ -70,7 +70,7 @@ export default function TeacherPortalHub() {
 
           {/* Card 3: จิตอาสา */}
           <Link
-            href="/teacher/volunteer"
+            prefetch={false} href="/teacher/volunteer"
             className="group bg-white p-6 rounded-3xl border border-slate-200 shadow-sm hover:shadow-md hover:border-emerald-500 transition-all space-y-3 flex flex-col justify-between"
           >
             <div className="space-y-2">

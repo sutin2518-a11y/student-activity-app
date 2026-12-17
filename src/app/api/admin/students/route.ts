@@ -129,6 +129,14 @@ async function write(
     if (operation === "UPDATE") delete payload.student_id_card;
   }
 
+  if (operation === "CREATE" && body.club != null) {
+    const c = body.club as Record<string, unknown>;
+    const order = Number(c?.order_no), source = typeof c?.source_title === "string" ? c.source_title : "";
+    if (!Number.isSafeInteger(order) || order < 1 || !source.trim() || source.length > 500) return reply({error:"กรุณาเลือกชุมนุมจากรายการ"},400);
+    const {data,error}=await auth.admin.rpc("sa39g_club_action", {p_action:"CREATE",p_actor:auth.userId,p_email:auth.email,p_payload:{student:payload,student_code:payload.student_id_card,order_no:order,source_title:source}});
+    if(error){if(error.message.includes("SA39G_"))return reply({error:"เพิ่มนักเรียนพร้อมชุมนุมไม่สำเร็จ กรุณาตรวจสอบทะเบียนและชุมนุมอีกครั้ง (ไม่มีการบันทึกบางส่วน)"},409);return databaseError(error.code,error.message);}
+    return reply({record:data?.record,clubAssigned:true});
+  }
   const { data, error } = await auth.admin.rpc("manage_student_master", {
     p_operation: operation,
     p_actor_user_id: auth.userId,

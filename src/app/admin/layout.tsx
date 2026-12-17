@@ -33,6 +33,10 @@ const adminMenus: MenuItem[] = [
     title: "ตรวจสอบทะเบียนชุมนุม",
     href: "/admin/clubs",
   },
+  { icon: "🔎", title: "ตรวจสอบความพร้อมทะเบียน", href: "/admin/club-health" },
+  { icon: "📋", title: "ติดตามการเช็คชื่อชุมนุม", href: "/admin/club-attendance" },
+  { icon: "✅", title: "ติดตามและประเมินชุมนุม", href: "/admin/club-evaluation" },
+  { icon: "📨", title: "คำขอเข้าชุมนุม", href: "/admin/club-requests" },
   {
     icon: "🎽",
     title: "จัดการทะเบียนเครื่องแบบ",
@@ -75,6 +79,12 @@ const activityMenus: MenuItem[] = [
 ];
 
 const allMenus = [...adminMenus, ...activityMenus];
+const clubMenus = allMenus.filter(menu => [
+  "/admin/clubs", "/admin/club-health", "/admin/club-attendance", "/admin/club-evaluation",
+  "/admin/club-requests", "/teacher/club/import", "/teacher/club",
+].includes(menu.href));
+const otherAdminMenus = adminMenus.filter(menu => !clubMenus.includes(menu));
+const otherActivityMenus = activityMenus.filter(menu => !clubMenus.includes(menu));
 
 export default function AdminLayout({
   children,
@@ -100,6 +110,7 @@ export default function AdminLayout({
       <Link
         key={menu.href}
         href={menu.href}
+        prefetch={false}
         title={menu.title}
         aria-label={menu.title}
         aria-current={isActive ? "page" : undefined}
@@ -178,7 +189,15 @@ export default function AdminLayout({
             </p>
           )}
 
-          {adminMenus.map(renderMenu)}
+          {otherAdminMenus.map(renderMenu)}
+
+          <div className="border-t border-slate-700 my-3" />
+          {isOpen && (
+            <p className="text-[11px] font-bold text-slate-500 px-3 pt-2 pb-1">
+              จัดการกิจกรรมชุมนุม
+            </p>
+          )}
+          {clubMenus.map(renderMenu)}
 
           <div className="border-t border-slate-700 my-3" />
 
@@ -191,7 +210,7 @@ export default function AdminLayout({
             </p>
           )}
 
-          {activityMenus.map(renderMenu)}
+          {otherActivityMenus.map(renderMenu)}
         </nav>
 
         {/* กลับหน้าหลัก */}

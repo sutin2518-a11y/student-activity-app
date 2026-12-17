@@ -162,22 +162,22 @@ async function uniformAssignments(req:NextRequest){
   }
   return {caller:privateClient,teacherName:actor.name,items,review,year,accessMode:"TEACHER_ASSIGNED" as const,masterClient:privateClient};
 }
-async function detail(caller:SupabaseClient,masterClient:SupabaseClient,kind:string,selected:Activity,year:string){
+async function detail(caller:SupabaseClient,masterClient:SupabaseClient,kind:string,selected:Activity,year:string,includeHistory=true){
   const legacyRows=kind==="CLUB" ? await readAll(caller,"club_activities","id,student_id,full_name,grade_level,classroom,no,club_name","id",q=>q.eq("club_name",selected.club_name)) :
     (await readAll(caller,"uniform_activities","id,student_id_card,full_name,grade_level,classroom,no,activity_name,level_1,level_2,level_3","id",q=>q.eq("activity_name",selected.activity_name).eq("academic_year",year))).filter(r=>selected.access_scope==="GRADE"&&clean(r.activity_name)===selected.activity_name&&gradeKey(r.grade_level)===selected.cleanGradeNum);
   // Current active master roster is used as a second check, not an implicit import or data repair.
   const studentKey=(r:Row)=>clean(kind==="CLUB"?r.student_id:r.student_id_card);
   const candidates=[...new Set(legacyRows.map(studentKey).filter(Boolean))];
-  const master:Row[]=[];
-  for(let start=0;start<candidates.length;start+=80){
-    const chunk=candidates.slice(start,start+80);
-    master.push(...await readAll(masterClient,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.in("student_id_card",chunk).eq("is_active",true)));
-  }
-  const scopeRows:Row[]=[];
-  if(kind==="UNIFORM"){
-    for(let start=0;start<candidates.length;start+=80){
-      scopeRows.push(...await readAll(caller,"uniform_activities","id,student_id_card,activity_name,grade_level,classroom,level_1,level_2,level_3","id",q=>q.eq("academic_year",year).in("student_id_card",candidates.slice(start,start+80))));
-    }
+  const master:Row[]=[],scopeRows:Row[]=[];
+  for(let start=0;start<candidates.length;start+=240){
+    const chunks=Array.from({length:3},(_,i)=>candidates.slice(start+i*80,start+(i+1)*80)).filter(c=>c.length);
+    const batch=await Promise.all(chunks.map(async chunk=>{
+      const [m,scopes]=await Promise.all([
+        readAll(masterClient,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.in("student_id_card",chunk).eq("is_active",true)),
+        kind==="UNIFORM"?readAll(caller,"uniform_activities","id,student_id_card,activity_name,grade_level,classroom,level_1,level_2,level_3","id",q=>q.eq("academic_year",year).in("student_id_card",chunk)):Promise.resolve([] as Row[])
+      ]);return {m,scopes};
+    }));
+    for(const b of batch){master.push(...b.m);scopeRows.push(...b.scopes);}
   }
   const scopeKey=(r:Row)=>JSON.stringify([clean(r.activity_name),gradeKey(r.grade_level),clean(r.classroom),clean(r.level_1),clean(r.level_2),clean(r.level_3)]);
   const emitted=new Set<string>();let duplicateCollapsed=0;
@@ -195,7 +195,7 @@ async function detail(caller:SupabaseClient,masterClient:SupabaseClient,kind:str
   const ids=new Set(rows.map(studentKey));
   const keys=kind==="CLUB"?[`CLUB_${selected.club_name}`]:[`UNIFORM_${selected.activity_name}`,`UNIFORM_${selected.activity_name}_M${selected.cleanGradeNum}`];
   const history:Row[]=[];const studentIds=[...ids];
-  for(let start=0;start<studentIds.length;start+=80){
+  if(includeHistory)for(let start=0;start<studentIds.length;start+=80){
     const chunk=studentIds.slice(start,start+80);
     // Stable order by date and student key, and activity id for the two uniform legacy keys.
     for(const key of keys){
@@ -209,10 +209,12 @@ async function detail(caller:SupabaseClient,masterClient:SupabaseClient,kind:str
     }
   }
   rows.sort((a,b)=>Number(gradeKey(a.grade_level))-Number(gradeKey(b.grade_level))||Number(a.classroom)-Number(b.classroom)||Number(a.no)-Number(b.no));
-  return {rows,history,unmatched,duplicateCollapsed,matchedRosterCount:legacyRows.length};
+  return {rows,history,historyLoaded:includeHistory,unmatched,duplicateCollapsed,matchedRosterCount:legacyRows.length};
 }
 async function volunteer(req:NextRequest){
   const {caller}=await verifiedCaller(req);
+  const view=req.nextUrl.searchParams.get("view")??"ALL";
+  if(!["ALL","PENDING","APPROVED","SUMMARY"].includes(view))throw new Denied("ตัวเลือกข้อมูลไม่ถูกต้อง",400);
   // SA-13 validates approved current-year advisor email, verified Google identity and conflicting teacher_id.
   const {data,error}=await caller.rpc("sa_advisor_my_class_23a");
   if(error||!data||!Array.isArray(data.rooms))throw new Denied("ไม่สามารถยืนยันห้องที่ปรึกษาปีปัจจุบัน",403);
@@ -239,11 +241,15 @@ async function volunteer(req:NextRequest){
   const records:Row[]=[];
   for(let start=0;start<ids.length;start+=80){
     const chunk=ids.slice(start,start+80);
-    const found=await readAll(caller,"volunteer_records","id,student_id,activity_name,description,activity_date,hours,minutes,drive_url,status,created_at","id",q=>q.in("student_id",chunk));
+    const fields=view==="SUMMARY"?"id,student_id,hours,minutes,status":"id,student_id,activity_name,description,activity_date,hours,minutes,drive_url,status,created_at";
+    const found=await readAll(caller,"volunteer_records",fields,"id",q=>{
+      const base=q.in("student_id",chunk);
+      return view==="PENDING"?base.eq("status","PENDING"):view==="SUMMARY"?base.eq("status","APPROVED"):view==="APPROVED"?base.in("status",["APPROVED","REJECTED"]):base;
+    });
     for(const row of found){const profile=byId.get(String(row.student_id));if(profile)records.push({...row,drive_url:/^https?:\/\//i.test(clean(row.drive_url))?row.drive_url:null,profiles:profile});}
   }
   records.sort((a,b)=>clean(b.created_at).localeCompare(clean(a.created_at)));
-  return {assignments,students,records,missing,year:data.academicYear};
+  return {assignments,students:view==="SUMMARY"||view==="ALL"?students:[],records,missing,year:data.academicYear};
 }
 export async function GET(req:NextRequest){
   try{
@@ -256,7 +262,7 @@ export async function GET(req:NextRequest){
     if(!id)return reply({...result,teacherName});
     const selected=result.items.find(a=>a.id===id);
     if(!selected)throw new Denied("กิจกรรมนี้ไม่อยู่ในรายการที่จับคู่ได้");
-    return reply(await detail(caller,u.masterClient,kind,selected,result.year));
+    return reply(await detail(caller,u.masterClient,kind,selected,result.year,req.nextUrl.searchParams.get("history")!=="0"));
   }catch(e){if(e instanceof Denied)return reply({error:e.message},e.status);console.error("SA31 preview",e instanceof Error?e.message:"unknown");return reply({error:"โหลดข้อมูลไม่สำเร็จ กรุณาตรวจสอบทะเบียนและสิทธิ์ฐานข้อมูล"},500);}
 }
 

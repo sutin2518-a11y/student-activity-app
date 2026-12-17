@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
+import ClubChoicePicker from "@/components/sa/ClubChoicePicker";
+import {requestClub,type ClubChoice} from "@/lib/sa-club-request-client";
 
 import { type Student, type ImportRow, grades as gradeOptions, headers, sortStudents, filterStudents, parseImport } from "./master-tools";
 
@@ -88,6 +90,8 @@ export default function StudentMasterAdminPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState<Student | null>(null);
   const [form, setForm] = useState<FormData | null>(null);
+  const [club,setClub]=useState<ClubChoice|null>(null),[clubItems,setClubItems]=useState<ClubChoice[]|null>(null),[clubBusy,setClubBusy]=useState(false),[clubError,setClubError]=useState("");
+  async function loadClubs(){setClubBusy(true);setClubError("");try{const r=await requestClub<{items:ClubChoice[]}>("?mode=catalog");setClubItems(r.items);}catch(e){setClubError(e instanceof Error?e.message:"โหลดชุมนุมไม่สำเร็จ");}finally{setClubBusy(false);}}
 
   useEffect(() => {
     let alive = true;
@@ -189,7 +193,7 @@ export default function StudentMasterAdminPage() {
   const updateField = (key: keyof FormData, value: string) => {
     setForm((old) => old ? ({ ...old, [key]: value }) : old);
   };
-  const openNew = () => { setEditing(null); setForm({ ...emptyForm }); setError(""); setMessage(""); };
+  const openNew = () => { setEditing(null); setClub(null); setClubItems(null); setClubError(""); setForm({ ...emptyForm }); setError(""); setMessage(""); };
   const openEdit = (student: Student) => {
     setEditing(student);
     setForm({
@@ -217,8 +221,8 @@ export default function StudentMasterAdminPage() {
         await apiRequest("PATCH", "", { id: editing.id, student });
         notice("แก้ไขข้อมูลนักเรียนเรียบร้อยแล้ว");
       } else {
-        await apiRequest("POST", "", { student });
-        notice("เพิ่มนักเรียนรายบุคคลเรียบร้อยแล้ว");
+        await apiRequest("POST", "", { student, club });
+        notice(club?"เพิ่มนักเรียนพร้อมชุมนุมเรียบร้อยแล้ว":"เพิ่มนักเรียนรายบุคคลเรียบร้อยแล้ว");
       }
       setForm(null); setEditing(null);
     } catch (e) { setError(e instanceof Error ? e.message : "บันทึกข้อมูลไม่สำเร็จ"); }
@@ -346,6 +350,8 @@ export default function StudentMasterAdminPage() {
             <FloatingField name="เลขที่" type="number" value={form.no} onChange={(v) => updateField("no", v)} />
             <FloatingSelect name="เพศ (ไม่บังคับ)" required={false} value={form.gender} onChange={(v) => updateField("gender", v)} options={[{value:"ชาย", label:"ชาย"}, {value:"หญิง", label:"หญิง"}, {value:"อื่น ๆ", label:"อื่น ๆ"}, {value:"ไม่ระบุ", label:"ไม่ระบุ"}]}/>
           </div>
+          {!editing&&<div className="space-y-2"><p className="text-sm font-semibold">ชุมนุม (ไม่บังคับ)</p>{clubItems===null?<button type="button" disabled={clubBusy||saving} onClick={()=>void loadClubs()} className="w-full rounded-xl border px-3 py-2 text-sm text-left">{clubBusy?"กำลังโหลด...":"เลือกชุมนุมจากทะเบียน ▾"}</button>:<ClubChoicePicker items={clubItems} value={club} onChange={setClub} disabled={saving}/>}<p className="text-xs text-slate-500">หากยังไม่เลือก นักเรียนสามารถยื่นคำขอภายหลังได้</p>{clubError&&<p role="alert" className="text-xs text-red-700">{clubError}</p>}</div>}
+          {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
           <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
             <button type="button" disabled={saving} onClick={() => setForm(null)} className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold">ยกเลิก</button>
             <button type="submit" disabled={!canManage} className="rounded-xl bg-red-700 px-6 py-2.5 text-sm font-bold text-white disabled:opacity-50">{saving ? "กำลังบันทึก..." : editing ? "บันทึกการแก้ไข" : "เพิ่มนักเรียน"}</button>

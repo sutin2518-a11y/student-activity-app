@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const api=fs.readFileSync('src/app/api/teacher/club-attendance/route.ts','utf8');
+const page=fs.readFileSync('src/app/club-monitor/page.tsx','utf8');
+assert.match(api,/const excluded=ctx\.excludedItems\.map\(i=>\(\{id:i\.id,club_name:i\.club_name,sourceTitle:i\.sourceTitle,orderNo:i\.orderNo,reasons:/);
+assert.match(api,/return \{year:ctx\.year,start,end,dates,items,excluded,excludedGroups:/);
+assert.match(api,/if\(!ctx.monitor\)throw new Denied/);
+assert.match(api,/export async function POST[\s\S]*?const ctx=await context\(req\)/);
+assert.match(page,/event==="INITIAL_SESSION"/);
+assert.match(page,/seq.current===generation/);
+assert.match(page,/void load\(first,end,weekday\)/);
+assert.match(page,/report\.excluded\?\?\[\]/);
+assert.match(page,/ตรวจสอบกลุ่มไม่พร้อมจับคู่/);
+assert.match(page,/thaiDate\(report.start\)/);
+assert.doesNotMatch(page,/method:\s*["']POST/);
+console.log('PASS_SA39_PERF41_STATIC_CONTRACT (not runtime/integration test)');

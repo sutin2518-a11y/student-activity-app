@@ -1,4 +1,5 @@
 "use client";
+import {SearchableSelect} from "@/components/sa/ClubChoicePicker";
 
 import { useEffect, useMemo, useState, useCallback } from "react";
 import TeacherMaster from "./TeacherMaster";
@@ -114,7 +115,7 @@ export default function TeacherRegistryPage() {
     {tab==="rooms" && audit.orphan.length>0 && <details className={panel}><summary className="cursor-pointer text-sm font-semibold">ครูที่ปรึกษานอกห้องนักเรียนปัจจุบัน ({audit.orphan.length})</summary><div className="mt-3 space-y-2 text-sm">{audit.orphan.map((a,i)=><div key={i} className="border-t border-slate-100 pt-2">{clean(a.grade_level)}/{clean(a.classroom)} · {clean(a.teacher_name)||"—"} · {clean(a.teacher_email)||"—"}</div>)}</div></details>}
 
     {editing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="จัดการครูที่ปรึกษา"><form className="w-full max-w-lg max-h-[90vh] overflow-auto rounded-2xl bg-white p-5 shadow-xl space-y-3" onSubmit={e=>{e.preventDefault();void saveAdvisor();}}><div className="flex justify-between items-center"><h2 className="font-bold text-lg">{editing.id?"แก้ไข":"เพิ่ม"}ครูที่ปรึกษา ม.{editing.grade}/{editing.room}</h2><span className="text-sm text-slate-500">{year}</span></div>
-    <label className="block text-sm font-medium">ชั้น/ห้อง<select className={`${field} block w-full mt-1`} disabled={saving} value={`${editing.grade}/${editing.room}`} onChange={e=>{const [g,r]=e.target.value.split("/");setEditing({...editing,grade:g,room:r});}}>{audit.rooms.map(r=><option key={r.key} value={r.key}>ม.{r.key}</option>)}</select></label>
+    <label className="block text-sm font-medium">ชั้น/ห้อง<SearchableSelect label="ห้องเรียน" items={audit.rooms.map(r=>({value:r.key,label:`ม.${r.key}`}))} value={`${editing.grade}/${editing.room}`} onChange={next=>{const [g,r]=next.split("/");setEditing({...editing,grade:g,room:r});}} disabled={saving}/></label>
     <label className="block text-sm font-medium">ชื่อ–นามสกุล<input className={`${field} block w-full mt-1`} required maxLength={200} list="teacher-registry-names" value={editing.name} onChange={e=>{const name=e.target.value; const matches=(data?.teachers??[]).filter(t=>nameKey(t.full_name)===nameKey(name)); setEditing({...editing,name,email:editing.id===null?(matches.length===1&&schoolEmail(matches[0].directory_email)?clean(matches[0].directory_email):""):editing.email});setConfirmed(false);}} disabled={saving}/></label>
     <datalist id="teacher-registry-names">{[...new Set((data?.teachers??[]).map(t=>clean(t.full_name)).filter(Boolean))].map(n=><option key={n} value={n}/>)}</datalist>
     <label className="block text-sm font-medium">อีเมลโรงเรียน<input className={`${field} block w-full mt-1`} type="email" value={editing.email} onChange={e=>{setEditing({...editing,email:e.target.value});setConfirmed(false);}} placeholder="เว้นว่างหากยังไม่ยืนยัน" disabled={saving}/></label>

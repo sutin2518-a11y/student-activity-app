@@ -2320,6 +2320,7 @@ export default function GroupSportsDashboard() {
                     className="flex min-h-12 w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold text-slate-800 hover:bg-blue-50 hover:text-blue-900">
                     <span>เกี่ยวกับงานและรายละเอียดการแข่งขัน</span>
                   </button>
+                  {!isDemo && roles.some(r=>r.role === "school_manager" && r.competition_id === competition?.id) && <Link prefetch={false} href="/group-sports/school-helpers" tabIndex={schoolInfoMenuOpen ? 0 : -1} className="flex min-h-12 w-full items-center rounded-xl px-3 py-3 text-sm font-bold text-blue-900 hover:bg-blue-50">ลงทะเบียนนักเรียนช่วยงาน</Link>}
                   {/* School printing: login shortcut only; signed-in users use the system menu. */}
                   {(!canAccessSystemMenu || canManageSchool) && <Link
                     href="/group-sports/certificates"
@@ -2350,6 +2351,7 @@ export default function GroupSportsDashboard() {
               {menuAccessError && <p role="alert" className="px-3 py-2 text-xs text-red-800">ตรวจสอบสิทธิ์บางส่วนไม่สำเร็จ กรุณาปิดแล้วเปิดเมนูใหม่</p>}
               {/* unified-navigation-v1: show one primary entry per task; keep existing route guards */}
               {canAccessSystemMenu ? <>
+                {(canRecordResults || canManageCertificates || canAdminCertificates) && <Link prefetch={false} href="/group-sports/officials/my/personnel">ลงทะเบียนกรรมการจัดการแข่งขัน / กรรมการตัดสิน</Link>}
                 {(canManageCertificates || canAdminCertificates) && <Link prefetch={false} href="/group-sports/officials/my"><span className="block text-base font-black">ศูนย์ปฏิบัติงานกรรมการกีฬา</span><span className="block text-xs font-normal">บันทึกผล · ยืนยันอันดับ · ตรวจเหรียญและเกียรติบัตร</span></Link>}
                 {(canManageCompetition || canAthleticsDuty) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
                   <summary className="cursor-pointer rounded-xl bg-blue-50 px-3 py-3 text-sm font-black text-blue-950">จัดการโปรแกรมการแข่งขัน</summary>
@@ -2368,6 +2370,7 @@ export default function GroupSportsDashboard() {
                 {(canManageSchool || canAdminCertificates || canCentralPrint) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
                   <summary className="cursor-pointer rounded-xl bg-blue-50 px-3 py-3 text-sm font-black text-blue-950">ศูนย์เกียรติบัตร</summary>
                   {canManageSchool && <Link prefetch={false} href="/group-sports/certificates">ดาวน์โหลดเกียรติบัตรของโรงเรียน</Link>}
+                  {!isDemo && roles.some(r=>r.role === "school_manager" && r.competition_id === competition?.id) && <Link prefetch={false} href="/group-sports/school-helpers">ลงทะเบียนนักเรียนช่วยงาน</Link>}
                   {canAdminCertificates && <><Link prefetch={false} href="/group-sports/certificates/numbering">ตั้งค่าแม่แบบและทะเบียนเลขกลาง</Link><Link prefetch={false} href="/group-sports/certificates/manage">จัดการเกียรติบัตร</Link></>}
                   {canCentralPrint && <Link prefetch={false} href="/group-sports/certificates/central">พิมพ์เกียรติบัตรส่วนกลาง</Link>}
                 </details>}
@@ -2384,6 +2387,7 @@ export default function GroupSportsDashboard() {
                 </details>}
                 <button type="button" onClick={async()=>{await supabase.auth.signOut();window.location.assign("/group-sports/login");}}>ออกจากระบบ</button>
               </> : <>
+                {userEmail && !isDemo && <Link prefetch={false} href="/group-sports/officials/my/personnel">ลงทะเบียนกรรมการกีฬา (เฉพาะผู้ได้รับมอบหมาย)</Link>}
                 <Link prefetch={false} href="/login">Admin / กรรมการ — เข้าสู่ระบบ Google</Link>
                 <Link prefetch={false} href="/group-sports/login">โรงเรียน — เข้าสู่ระบบลงทะเบียน</Link>
                 {userEmail && <button type="button" onClick={async()=>{await supabase.auth.signOut();window.location.assign("/group-sports/login");}}>ออกจากระบบ</button>}

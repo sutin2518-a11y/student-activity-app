@@ -67,9 +67,10 @@ export default function HomePage() {
         </div>
         <div className="flex-1 overflow-y-auto p-4 space-y-1 font-semibold text-sm">
           <Link href="/" className="flex items-center gap-3 p-3 bg-red-50 text-red-700 rounded-xl"><span className="text-xl">🏠</span> หน้าหลัก</Link>
-          <Link href="/teacher/club" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">👥</span> กิจกรรมชุมนุม</Link>
-          <Link href="/student/uniform" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">👮</span> กิจกรรมในเครื่องแบบ</Link>
-          <Link href="/student/volunteer" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">🤝</span> กิจกรรมเพื่อสังคมฯ</Link>
+          <Link prefetch={false} href="/student/club" className="flex items-center gap-2 p-2 text-red-700 font-semibold text-sm">📝 ขอเข้าชุมนุม (นักเรียน)</Link>
+          <Link prefetch={false} href="/teacher/club" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">👥</span> กิจกรรมชุมนุม</Link>
+          <Link prefetch={false} href="/student/uniform" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">👮</span> กิจกรรมในเครื่องแบบ</Link>
+          <Link prefetch={false} href="/student/volunteer" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">🤝</span> กิจกรรมเพื่อสังคมฯ</Link>
           <Link href="/student/guidance" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">🧭</span> กิจกรรมแนะแนว</Link>
           <Link href="/group-sports" className="flex items-center gap-3 p-3 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl transition border border-amber-100"><span className="text-xl">🏆</span> ระบบกีฬากลุ่มจังหวัดพะเยา</Link>
 
@@ -131,9 +132,10 @@ export default function HomePage() {
           </button>
 
           <Link href="/" className="flex items-center gap-2 px-4 py-2 bg-red-800 text-white rounded-lg"><span className="text-lg">🏠</span> หน้าหลัก</Link>
-          <Link href="/teacher/club" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-blue-500 text-lg">👥</span> กิจกรรมชุมนุม</Link>
-          <Link href="/student/uniform" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-blue-600 text-lg">👮</span> กิจกรรมในเครื่องแบบ</Link>
-          <Link href="/student/volunteer" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-emerald-500 text-lg">🤝</span> กิจกรรมเพื่อสังคมฯ</Link>
+          <Link prefetch={false} href="/student/club" className="flex items-center gap-2 p-2 text-red-700 font-semibold text-sm">📝 ขอเข้าชุมนุม (นักเรียน)</Link>
+          <Link prefetch={false} href="/teacher/club" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-blue-500 text-lg">👥</span> กิจกรรมชุมนุม</Link>
+          <Link prefetch={false} href="/student/uniform" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-blue-600 text-lg">👮</span> กิจกรรมในเครื่องแบบ</Link>
+          <Link prefetch={false} href="/student/volunteer" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-emerald-500 text-lg">🤝</span> กิจกรรมเพื่อสังคมฯ</Link>
           <Link href="/student/guidance" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-orange-500 text-lg">🧭</span> กิจกรรมแนะแนว</Link>
           <Link href="/group-sports" className="flex items-center gap-2 px-3 py-2 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg hover:bg-amber-100 transition"><span className="text-lg">🏆</span> กีฬากลุ่มจังหวัดพะเยา</Link>
 
@@ -168,7 +170,7 @@ export default function HomePage() {
         {/* 🟡 1. การ์ดกิจกรรม 4 สี */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {activities.map((item, index) => (
-            <Link href={item.link} key={index} className={`relative rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col ${item.bgColor}`}>
+            <Link prefetch={false} href={item.link} key={index} className={`relative rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col ${item.bgColor}`}>
               <div className="relative w-full h-40 bg-gray-200 shrink-0">
                 <Image 
                   src={item.image} 
@@ -259,10 +261,10 @@ export default function HomePage() {
               </h3>
             </div>
             <div className="grid grid-cols-2 gap-2 mb-4">
-              <Link href="/student/uniform" className="flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-semibold px-3 py-2.5 rounded-lg border border-blue-100 hover:bg-blue-100 transition">
+              <Link prefetch={false} href="/student/uniform" className="flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-semibold px-3 py-2.5 rounded-lg border border-blue-100 hover:bg-blue-100 transition">
                 <span className="text-base">👮</span> กิจกรรมเครื่องแบบ
               </Link>
-              <Link href="/student/volunteer" className="flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-semibold px-3 py-2.5 rounded-lg border border-blue-100 hover:bg-blue-100 transition">
+              <Link prefetch={false} href="/student/volunteer" className="flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-semibold px-3 py-2.5 rounded-lg border border-blue-100 hover:bg-blue-100 transition">
                 <span className="text-base">🤝</span> กิจกรรมจิตอาสา
               </Link>
             </div>

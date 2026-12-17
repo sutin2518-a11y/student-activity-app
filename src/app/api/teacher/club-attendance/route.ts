@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { clubActor, clubScopes, clubRoster } from "@/lib/sa-club-access";
 
+import { clubCalendar } from "@/lib/sa-club-calendar";
+
 type Row=Record<string,unknown>;
 const TABLE="sa39_club_attendance_sessions";
 const validStatuses=new Set(["PRESENT","ABSENT","LEAVE","LATE"]);
@@ -219,13 +221,24 @@ async function dailyReport(ctx:Awaited<ReturnType<typeof context>>,date:unknown)
   return {year:ctx.year,today:today(),date:day,items,excludedGroups:ctx.excludedGroups,unmatchedSessions:sessions.filter(r=>!known.has(key(r.order_no,r.source_title))).length};
 }
 // SA-39-PERF.4: monitor access is only accepted for these two GET modes.
-async function monitorReport(ctx:Context,from:unknown,to:unknown,weekday:unknown){
+async function monitorReport(ctx:Context,from:unknown,to:unknown,weekday:unknown,calendarMode=false,extraDates=""){
   if(!ctx.monitor)throw new Denied("ไม่มีสิทธิ์ติดตาม");
   const start=checkedDate(from),end=checkedDate(to);
   if(start>end||Date.parse(end)-Date.parse(start)>366*86400000)throw new Denied("ช่วงวันที่ไม่ถูกต้อง",400);
   if(weekday!=="all"&&!/^[0-6]$/.test(String(weekday)))throw new Denied("วันไม่ถูกต้อง",400);
   const dates:string[]=[];
   for(let t=Date.parse(start);t<=Date.parse(end);t+=86400000){const d=new Date(t);if(weekday==="all"||d.getUTCDay()===Number(weekday))dates.push(d.toISOString().slice(0,10));}
+  let calendar:ReturnType<typeof clubCalendar>|null=null;
+  if(calendarMode){
+    if(weekday==="all")throw new Denied("กรุณาเลือกวันเรียนชุมนุมประจำสัปดาห์",400);
+    if(extraDates.length>1000)throw new Denied("วันชดเชยมากเกินไป",400);
+    const makeups=[...new Set(extraDates.split(",").map(x=>x.trim()).filter(Boolean))];
+    if(makeups.length>60||makeups.some(d=>checkedDate(d)<start||d>end))throw new Denied("วันชดเชยต้องอยู่ในช่วงรายงาน",400);
+    const special=await readAll(ctx.client,"special_dates","event_date,title,activity_type","event_date",q=>q.gte("event_date",start).lte("event_date",end).in("activity_type",["ALL","CLUB"]).order("id")).catch(()=>{throw new Denied("อ่านปฏิทินวันงดกิจกรรมไม่ได้ กรุณาตรวจสอบ special_dates หรือปิดโหมดปฏิทิน",503);});
+    calendar=clubCalendar(start,end,Number(weekday),makeups,special.map(r=>({event_date:r.event_date,title:r.title,activity_type:r.activity_type})));
+    if(calendar.conflicts.length)throw new Denied("วันชดเชยตรงกับวันงดกิจกรรม: "+calendar.conflicts.join(", ")+" กรุณาตรวจสอบปฏิทินเดิม",400);
+    dates.splice(0,dates.length,...calendar.dates);
+  }
   const selectedDates=new Set(dates);
   const [sessions,roster,master]=await Promise.all([
     readAll(ctx.client,TABLE,"order_no,source_title,attendance_date,marks,revision,updated_at,updated_by","attendance_date",q=>q.eq("academic_year",ctx.year).gte("attendance_date",start).lte("attendance_date",end).order("order_no").order("source_title")),
@@ -251,16 +264,47 @@ async function monitorReport(ctx:Context,from:unknown,to:unknown,weekday:unknown
     const status=!saved.length?"NONE":!ids.size||current.unmatched>0||saved.some(r=>r.missing>0)?"REVIEW":"RECORDED";
     return {id:i.id,club_name:i.club_name,sourceTitle:i.sourceTitle,orderNo:i.orderNo,advisers:ctx.adviserNames.get(clean(i.orderNo))??[],total:ids.size,unmatched:current.unmatched,counts,saved,status,updatedAt:saved.reduce<string|null>((latest,r)=>!latest||r.updatedAt>latest?r.updatedAt:latest,null)};
   });
-  return {year:ctx.year,start,end,dates,items,excludedGroups:ctx.excludedGroups,unmatchedSessions:[...byKey].filter(([k])=>!known.has(k)).reduce((n,[,r])=>n+r.length,0)};
+  const excluded=ctx.excludedItems.map(i=>({id:i.id,club_name:i.club_name,sourceTitle:i.sourceTitle,orderNo:i.orderNo,reasons:[...(!i.mappingApproved?["การจับคู่กลุ่มสมัครยังไม่ยืนยัน"]:[]),...(i.orderNo===null?["ไม่มีลำดับชุมนุมที่จับคู่"]:[]),...(i.sourceTitle===null?["ไม่มีชื่อกลุ่มสมัครที่จับคู่"]:[])]}));
+  return {year:ctx.year,start,end,dates,items,excluded,excludedGroups:ctx.excludedGroups,calendar,unmatchedSessions:[...byKey].filter(([k])=>!known.has(k)).reduce((n,[,r])=>n+r.length,0)};
 }
 async function monitorDetail(ctx:Context,id:unknown,date:unknown){
   if(!ctx.monitor)throw new Denied("ไม่มีสิทธิ์ติดตาม");
   const d=await detail(ctx,id,date);
   return {rows:d.data.rows.map(r=>({student_id:clean(r.student_id),full_name:clean(r.full_name),grade_level:clean(r.grade_level),classroom:clean(r.classroom),status:d.marks[clean(r.student_id)]??null})),updatedAt:d.existing?.updated_at??null,unmatched:d.data.unmatched};
 }
+async function registryHealth(ctx:Context){
+  if(!ctx.admin)throw new Denied("สำหรับแอดมินเท่านั้น");
+  const qYear=(q:any)=>q.eq("academic_year",ctx.year);
+  const [clubs,groups,advisers,roster]=await Promise.all([
+    readAll(ctx.client,"sa_club_order_registry_24b","order_no,title,transcription_reviewed,is_active","order_no",qYear),
+    readAll(ctx.client,"sa_club_group_review_24b","source_title,suggested_order_no,approved","source_title",qYear),
+    readAll(ctx.client,"sa_club_adviser_registry_24b","order_no,adviser_no,approved,is_active,candidate_master_teacher_id","order_no",q=>qYear(q).order("adviser_no")),
+    readAll(ctx.client,"club_activities","id,club_name,student_id","id",qYear)
+  ]);
+  const rows: {source:string;order:string;title:string;students:number;advisers:number;linked:number;flags:string[]}[]=[];
+  const keys=new Set([...groups.map(g=>clean(g.source_title)),...roster.map(r=>clean(r.club_name))]);
+  function add(source:string,g:Row|undefined,c:Row|undefined,orphan=false){
+    const order=clean(c?.order_no??g?.suggested_order_no),members=orphan?[]:roster.filter(r=>clean(r.club_name)===source),codes=new Set(members.map(r=>clean(r.student_id)).filter(Boolean));
+    const aa=c?advisers.filter(a=>clean(a.order_no)===order):[],linked=aa.filter(a=>a.approved===true&&a.is_active===true&&clean(a.candidate_master_teacher_id)).length;
+    const flags:string[]=[];
+    if(orphan)flags.push("NO_GROUP_LINKED_TO_ORDER");else{
+      if(!source)flags.push("EMPTY_SOURCE_TITLE");if(!g)flags.push("NO_GROUP_REVIEW");
+      if(g&&g.approved!==true)flags.push("MAPPING_NOT_APPROVED");if(g&&!order)flags.push("NO_SUGGESTED_ORDER");if(order&&!c)flags.push("ORDER_NOT_FOUND");
+      if(groups.filter(x=>clean(x.source_title)===source).length>1)flags.push("MULTIPLE_REVIEW_ROWS_FOR_SOURCE");
+    }
+    if(c&&c.is_active!==true)flags.push("CLUB_INACTIVE");if(c&&c.transcription_reviewed!==true)flags.push("TITLE_NOT_REVIEWED");if(c&&!linked)flags.push("NO_APPROVED_LINKED_ADVISER");
+    if(!members.length)flags.push("NO_CURRENT_ROSTER");if(members.length>codes.size)flags.push("DUPLICATE_OR_EMPTY_STUDENT_CODE");
+    rows.push({source,order,title:clean(c?.title),students:members.length,advisers:aa.length,linked,flags});
+  }
+  for(const key of keys){const gg=groups.filter(g=>clean(g.source_title)===key);for(const g of gg.length?gg:[undefined])add(key,g,g?clubs.find(c=>clean(c.order_no)===clean(g.suggested_order_no)):undefined);}
+  for(const c of clubs)if(!groups.some(g=>clean(g.suggested_order_no)===clean(c.order_no)))add("",undefined,c,true);
+  return {year:ctx.year,rows};
+}
+
 export async function GET(req:NextRequest){try{
   const mode=req.nextUrl.searchParams.get("mode");
-  if(mode==="monitor-report"||mode==="monitor-detail"){const m=await context(req,true),p=req.nextUrl.searchParams;return reply(mode==="monitor-report"?await monitorReport(m,p.get("from"),p.get("to"),p.get("weekday")):await monitorDetail(m,p.get("id"),p.get("date")));}
+  if(mode==="monitor-report"||mode==="monitor-detail"){const m=await context(req,true),p=req.nextUrl.searchParams;return reply(mode==="monitor-report"?await monitorReport(m,p.get("from"),p.get("to"),p.get("weekday"),p.get("calendar")==="1",p.get("makeups")??""):await monitorDetail(m,p.get("id"),p.get("date")));}
+  if(mode==="registry-health"){const ctx=await context(req,true);return reply(await registryHealth(ctx));}
   const ctx=await context(req),id=req.nextUrl.searchParams.get("id");
   if(req.nextUrl.searchParams.get("mode")==="daily-report")return reply(await dailyReport(ctx,req.nextUrl.searchParams.get("date")));
   if(req.nextUrl.searchParams.get("mode")==="evaluation-monitor")return reply(await evaluationMonitor(ctx,req.nextUrl.searchParams.get("semester")));

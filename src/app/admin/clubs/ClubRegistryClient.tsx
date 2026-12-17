@@ -1,7 +1,9 @@
 "use client";
+import {SearchableSelect} from "@/components/sa/ClubChoicePicker";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { adviserKey, buildBulkRequests, clubKey, groupKey, runBulkReview } from "./bulk-review";
 
@@ -57,6 +59,8 @@ export default function ClubRegistryClient() {
   const [data, setData] = useState<Data | null>(null);
   const [baseline, setBaseline] = useState<Data | null>(null);
   const [tab, setTab] = useState<Tab>("clubs");
+  const activeTab=useRef<Tab>("clubs");
+  const [auditReady,setAuditReady]=useState(false);
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -73,21 +77,30 @@ export default function ClubRegistryClient() {
   const stopBulk = useRef(false);
 
   const load = useCallback(async () => {
-    setLoading(true); setError(""); setRegistryFresh(false); setSelected([]);
+    setLoading(true); setError(""); setRegistryFresh(false); setSelected([]);setAuditReady(false);
     try {
       const { data: authData } = await supabase.auth.getSession();
       const token = authData.session?.access_token;
       if (!token) throw new Error("กรุณาเข้าสู่ระบบบัญชีผู้ดูแลระบบ");
-      const response = await fetch("/api/admin/clubs", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      const response = await fetch("/api/admin/clubs?view=registry", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "โหลดทะเบียนชุมนุมไม่สำเร็จ");
       setData(body as Data); setBaseline(body as Data); setRegistryFresh(true);
+      if(activeTab.current==="audit"){
+        const r=await fetch("/api/admin/clubs?view=audit",{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});const extra=await r.json();if(!r.ok)throw new Error(extra.error||"โหลดประวัติไม่สำเร็จ");setData(old=>old?{...old,audit:extra.audit}:old);setAuditReady(true);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "ไม่สามารถโหลดทะเบียนชุมนุมได้");
     } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  async function chooseTab(key:Tab){
+    if(busy||loading)return;activeTab.current=key;setTab(key);setSearch("");setSelected([]);
+    if(key!=="audit")return;
+    setAuditReady(false);setLoading(true);setError("");
+    try{const {data:auth}=await supabase.auth.getSession();const token=auth.session?.access_token;if(!token)throw new Error("กรุณาเข้าสู่ระบบ");const r=await fetch("/api/admin/clubs?view=audit",{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});const extra=await r.json();if(!r.ok)throw new Error(extra.error||"โหลดประวัติไม่สำเร็จ");setData(old=>old?{...old,audit:extra.audit}:old);setAuditReady(true);}catch(e){setError(e instanceof Error?e.message:"โหลดประวัติไม่สำเร็จ");}finally{setLoading(false);}
+  }
 
   const send = useCallback(async (action: string, payload: Record<string, unknown>, expected: Record<string, unknown> | null, confirmText: string) => {
     if (busy) return;
@@ -243,7 +256,7 @@ export default function ClubRegistryClient() {
           <h1 className="mt-1 text-2xl font-black md:text-3xl">ศูนย์จัดการทะเบียนชุมนุม</h1>
           <p className="mt-2 text-sm text-blue-100">ปีการศึกษา 2569 · ตรวจสอบชื่อชุมนุม กลุ่มสมัคร และครูที่ปรึกษา</p>
         </div>
-        <button className="rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-50" onClick={() => void load()} disabled={loading || busy}>↻ รีเฟรชข้อมูล</button>
+        <div className="flex flex-wrap gap-2"><Link href="/admin/club-attendance" prefetch={false} className="rounded-xl bg-white px-4 py-2 text-sm font-bold text-blue-950">ติดตามการเช็กชื่อ</Link><button className="rounded-xl border border-white/30 bg-white/10 px-4 py-2 text-sm font-bold text-white hover:bg-white/20 disabled:opacity-50" onClick={() => void load()} disabled={loading || busy}>↻ รีเฟรชข้อมูล</button></div>
       </div>
       <div className="mt-4 rounded-xl border border-amber-200/30 bg-amber-300/10 p-3 text-xs leading-6 text-amber-50">
         การยืนยันในหน้านี้เป็นการตรวจสอบทะเบียนเท่านั้น ยังไม่เปิดสิทธิ์ครูที่ปรึกษา ไม่แก้รายชื่อนักเรียนใน club_activities และไม่บันทึกการเข้าเรียน
@@ -266,7 +279,7 @@ export default function ClubRegistryClient() {
       <fieldset disabled={busy || loading} className="min-w-0 border-0 p-0">
       <div className="flex flex-col gap-3 border-b border-slate-100 p-3 md:flex-row md:items-center md:justify-between md:p-4">
         <div className="flex flex-wrap gap-2">
-          {tabItems.map((item) => <button key={item.key} onClick={() => { setTab(item.key); setSearch(""); setSelected([]); }} className={`rounded-xl px-3 py-2 text-sm font-bold ${tab === item.key ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>{item.label} <span className="ml-1 text-xs opacity-80">{item.count}</span></button>)}
+          {tabItems.map((item) => <button key={item.key} onClick={() => void chooseTab(item.key)} className={`rounded-xl px-3 py-2 text-sm font-bold ${tab === item.key ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>{item.label} <span className="ml-1 text-xs opacity-80">{item.key==="audit"&&!auditReady?"":item.count}</span></button>)}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {tab !== "audit" && <input className={`${field} min-w-[210px] md:w-64`} value={search} onChange={(event) => { setSearch(event.target.value); setSelected([]); }} placeholder="ค้นหาชื่อชุมนุมหรือครู…" aria-label="ค้นหาทะเบียน"/>}
@@ -292,22 +305,22 @@ export default function ClubRegistryClient() {
         </tbody></table>{!visibleClubs.length && <p className="p-8 text-center text-sm text-slate-500">ไม่พบชุมนุม</p>}</div>}
 
         {tab === "groups" && <div className="overflow-x-auto"><table className="w-full min-w-[1040px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="w-12 p-3">เลือก</th><th className="p-3">ชื่อกลุ่มสมัครจากระบบเดิม</th><th className="p-3">นักเรียนในฐานข้อมูล</th><th className="p-3">ข้อเสนอการจับคู่</th><th className="p-3">ผลตรวจ</th><th className="p-3">จัดการ</th></tr></thead><tbody>
-          {visibleGroups.map((row) => <tr key={row.source_title} className="border-t border-slate-100 align-top"><td className="p-3">{selectBox(groupKey(row), row.source_title)}</td><td className="max-w-[280px] p-3"><div className="font-semibold">{row.source_title || "(ไม่มีชื่อ)"}</div><div className="mt-1 text-xs text-slate-500">Excel {row.excel_registration_rows} แถว · ฐานข้อมูล {row.db_roster_rows} แถว</div></td><td className="p-3 tabular-nums">{row.db_distinct_students.toLocaleString("th-TH")} คน</td><td className="min-w-[330px] p-3"><select className={field} value={row.suggested_order_no == null ? (row.suggestion_type === "NO_CLUB" ? "NO_CLUB" : "UNRESOLVED") : String(row.suggested_order_no)} onChange={(event) => {
-            const value = event.target.value;
+          {visibleGroups.map((row) => <tr key={row.source_title} className="border-t border-slate-100 align-top"><td className="p-3">{selectBox(groupKey(row), row.source_title)}</td><td className="max-w-[280px] p-3"><div className="font-semibold">{row.source_title || "(ไม่มีชื่อ)"}</div><div className="mt-1 text-xs text-slate-500">Excel {row.excel_registration_rows} แถว · ฐานข้อมูล {row.db_roster_rows} แถว</div></td><td className="p-3 tabular-nums">{row.db_distinct_students.toLocaleString("th-TH")} คน</td><td className="min-w-[330px] p-3"><SearchableSelect label="ชุมนุม" items={[{value:"UNRESOLVED",label:"ยังไม่จับคู่"},{value:"NO_CLUB",label:"ไม่มีชุมนุม"},...data.clubs.filter(club=>club.is_active).map(club=>({value:String(club.order_no),label:`${club.order_no}. ${club.title}`}))]} value={row.suggested_order_no == null ? (row.suggestion_type === "NO_CLUB" ? "NO_CLUB" : "UNRESOLVED") : String(row.suggested_order_no)} onChange={next=> {
+            const value = next;
             if (value === "NO_CLUB") updateGroupDraft(row.source_title, { suggested_order_no: null, suggestion_type: "NO_CLUB", approved: false });
             else if (value === "UNRESOLVED") updateGroupDraft(row.source_title, { suggested_order_no: null, suggestion_type: "UNRESOLVED", approved: false });
             else { const target = Number(value); const club = clubByOrder.get(target); updateGroupDraft(row.source_title, { suggested_order_no: target, suggestion_type: club && titleKey(club.title) === titleKey(row.source_title) ? "EXACT_TITLE" : "REVIEW_ALIAS", approved: false }); }
-          }} disabled={busy}><option value="UNRESOLVED">ยังไม่จับคู่</option><option value="NO_CLUB">ไม่มีชุมนุม</option>{data.clubs.filter((club) => club.is_active).map((club) => <option key={club.order_no} value={club.order_no}>{club.order_no}. {club.title}</option>)}</select><div className="mt-1 text-xs text-slate-500">{row.suggestion_type === "REVIEW_ALIAS" ? "ชื่อแตกต่างจากคำสั่ง ต้องตรวจสอบด้วยตนเอง" : row.suggestion_type === "EXACT_TITLE" ? "ชื่อที่ตรงกันตามรูปแบบข้อความ" : row.suggestion_type === "NO_CLUB" ? "กลุ่มนี้ไม่มีชุมนุมที่เลือก" : "ยังไม่มีข้อสรุป"}</div></td><td className="p-3">{row.approved ? <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">ยืนยันแล้ว</span> : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">รอตรวจ</span>}</td><td className="p-3"><div className="flex flex-col gap-2"><button className={button} disabled={busy} onClick={() => void saveGroup(row, false)}>บันทึกข้อเสนอ</button><button className={green} disabled={busy || (row.suggested_order_no == null && row.suggestion_type !== "NO_CLUB")} onClick={() => void saveGroup(row, true)}>ยืนยันการจับคู่</button></div></td></tr>)}
+          }} disabled={busy}/><div className="mt-1 text-xs text-slate-500">{row.suggestion_type === "REVIEW_ALIAS" ? "ชื่อแตกต่างจากคำสั่ง ต้องตรวจสอบด้วยตนเอง" : row.suggestion_type === "EXACT_TITLE" ? "ชื่อที่ตรงกันตามรูปแบบข้อความ" : row.suggestion_type === "NO_CLUB" ? "กลุ่มนี้ไม่มีชุมนุมที่เลือก" : "ยังไม่มีข้อสรุป"}</div></td><td className="p-3">{row.approved ? <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">ยืนยันแล้ว</span> : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">รอตรวจ</span>}</td><td className="p-3"><div className="flex flex-col gap-2"><button className={button} disabled={busy} onClick={() => void saveGroup(row, false)}>บันทึกข้อเสนอ</button><button className={green} disabled={busy || (row.suggested_order_no == null && row.suggestion_type !== "NO_CLUB")} onClick={() => void saveGroup(row, true)}>ยืนยันการจับคู่</button></div></td></tr>)}
         </tbody></table>{!visibleGroups.length && <p className="p-8 text-center text-sm text-slate-500">ไม่พบกลุ่มสมัคร</p>}</div>}
 
         {tab === "advisers" && <div className="overflow-x-auto"><table className="w-full min-w-[1160px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="w-12 p-3">เลือก</th><th className="p-3">ชุมนุม</th><th className="p-3">ชื่อจากคำสั่ง</th><th className="p-3">จับคู่ทะเบียนครู</th><th className="p-3">อีเมลโรงเรียน</th><th className="p-3">สถานะ</th><th className="p-3">จัดการ</th></tr></thead><tbody>
-          {visibleAdvisers.map((row) => <tr key={`${row.order_no}-${row.adviser_no}`} className="border-t border-slate-100 align-top"><td className="p-3">{selectBox(adviserKey(row), row.source_name)}</td><td className="max-w-[230px] p-3"><div className="font-semibold">{clubByOrder.get(row.order_no)?.title ?? `ชุมนุมลำดับ ${row.order_no}`}</div><div className="text-xs text-slate-400">ที่ปรึกษาลำดับ {row.adviser_no}</div></td><td className="min-w-[210px] p-3"><input className={field} value={row.source_name} onChange={(event) => updateAdviserDraft(row.order_no, row.adviser_no, { source_name: event.target.value, approved: false })} disabled={busy}/></td><td className="min-w-[260px] p-3"><select className={field} value={row.candidate_master_teacher_id == null ? "" : String(row.candidate_master_teacher_id)} onChange={(event) => {
-            const teacher = data.teachers.find((item) => item.id === event.target.value);
-            updateAdviserDraft(row.order_no, row.adviser_no, { candidate_master_teacher_id: event.target.value || null, master_name: teacher?.full_name ?? "", directory_email: teacher?.directory_email ?? "", approved: false });
-          }} disabled={busy}><option value="">ยังไม่จับคู่ทะเบียนครู</option>{data.teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.full_name} · #{teacher.id}</option>)}</select><div className="mt-1 text-xs text-slate-500">{adviserStatusLabel(row.review_status)}</div></td><td className="max-w-[220px] break-all p-3 text-xs">{row.directory_email || <span className="text-amber-700">ยังไม่มีอีเมลในทะเบียนกลาง</span>}</td><td className="p-3">{!row.is_active ? <span className="text-slate-400">ปิดรายการ</span> : row.approved ? <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">ยืนยันแล้ว</span> : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">รอตรวจ</span>}</td><td className="p-3"><div className="flex flex-col gap-2"><button className={button} disabled={busy || !row.is_active} onClick={() => void saveAdviser(row, false)}>บันทึกข้อมูล</button><button className={green} disabled={busy || !row.is_active || row.candidate_master_teacher_id == null} onClick={() => void saveAdviser(row, true)}>ยืนยันครูคนนี้</button>{row.is_active ? <button className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700" disabled={busy} onClick={() => void setAdviserActive(row, false)}>ปิดรายการ</button> : <button className={button} disabled={busy} onClick={() => void setAdviserActive(row, true)}>คืนรายการ</button>}</div></td></tr>)}
+          {visibleAdvisers.map((row) => <tr key={`${row.order_no}-${row.adviser_no}`} className="border-t border-slate-100 align-top"><td className="p-3">{selectBox(adviserKey(row), row.source_name)}</td><td className="max-w-[230px] p-3"><div className="font-semibold">{clubByOrder.get(row.order_no)?.title ?? `ชุมนุมลำดับ ${row.order_no}`}</div><div className="text-xs text-slate-400">ที่ปรึกษาลำดับ {row.adviser_no}</div></td><td className="min-w-[210px] p-3"><input className={field} value={row.source_name} onChange={(event) => updateAdviserDraft(row.order_no, row.adviser_no, { source_name: event.target.value, approved: false })} disabled={busy}/></td><td className="min-w-[260px] p-3"><SearchableSelect label="ครู" items={[{value:"",label:"ยังไม่จับคู่ทะเบียนครู"},...data.teachers.map(teacher=>({value:String(teacher.id),label:`${teacher.full_name} · #${teacher.id}`,search:teacher.directory_email}))]} value={row.candidate_master_teacher_id == null ? "" : String(row.candidate_master_teacher_id)} onChange={next=> {
+            const teacher = data.teachers.find((item) => item.id === next);
+            updateAdviserDraft(row.order_no, row.adviser_no, { candidate_master_teacher_id: next || null, master_name: teacher?.full_name ?? "", directory_email: teacher?.directory_email ?? "", approved: false });
+          }} disabled={busy}/><div className="mt-1 text-xs text-slate-500">{adviserStatusLabel(row.review_status)}</div></td><td className="max-w-[220px] break-all p-3 text-xs">{row.directory_email || <span className="text-amber-700">ยังไม่มีอีเมลในทะเบียนกลาง</span>}</td><td className="p-3">{!row.is_active ? <span className="text-slate-400">ปิดรายการ</span> : row.approved ? <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">ยืนยันแล้ว</span> : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">รอตรวจ</span>}</td><td className="p-3"><div className="flex flex-col gap-2"><button className={button} disabled={busy || !row.is_active} onClick={() => void saveAdviser(row, false)}>บันทึกข้อมูล</button><button className={green} disabled={busy || !row.is_active || row.candidate_master_teacher_id == null} onClick={() => void saveAdviser(row, true)}>ยืนยันครูคนนี้</button>{row.is_active ? <button className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700" disabled={busy} onClick={() => void setAdviserActive(row, false)}>ปิดรายการ</button> : <button className={button} disabled={busy} onClick={() => void setAdviserActive(row, true)}>คืนรายการ</button>}</div></td></tr>)}
         </tbody></table>{!visibleAdvisers.length && <p className="p-8 text-center text-sm text-slate-500">ไม่พบครูที่ปรึกษา</p>}</div>}
 
-        {tab === "audit" && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">วันเวลา</th><th className="p-3">ผู้ดำเนินการ</th><th className="p-3">ประเภท</th><th className="p-3">รายการ</th><th className="p-3">การกระทำ</th></tr></thead><tbody>{data.audit.map((row) => <tr key={row.id} className="border-t border-slate-100"><td className="p-3 text-xs">{dateTime(row.created_at)}</td><td className="p-3">{row.actor_email}</td><td className="p-3">{row.entity_type}</td><td className="p-3">{row.entity_key}</td><td className="p-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold">{row.action}</span></td></tr>)}</tbody></table>{!data.audit.length && <p className="p-8 text-center text-sm text-slate-500">ยังไม่มีประวัติการแก้ไข</p>}</div>}
+        {tab === "audit" && auditReady && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">วันเวลา</th><th className="p-3">ผู้ดำเนินการ</th><th className="p-3">ประเภท</th><th className="p-3">รายการ</th><th className="p-3">การกระทำ</th></tr></thead><tbody>{data.audit.map((row) => <tr key={row.id} className="border-t border-slate-100"><td className="p-3 text-xs">{dateTime(row.created_at)}</td><td className="p-3">{row.actor_email}</td><td className="p-3">{row.entity_type}</td><td className="p-3">{row.entity_key}</td><td className="p-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold">{row.action}</span></td></tr>)}</tbody></table>{!data.audit.length && <p className="p-8 text-center text-sm text-slate-500">ยังไม่มีประวัติการแก้ไข</p>}</div>}
       </>}
       </fieldset>
     </section>
@@ -322,9 +335,9 @@ export default function ClubRegistryClient() {
 
     {adviserDraft && data && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="เพิ่มครูที่ปรึกษา"><form className="w-full max-w-xl space-y-4 rounded-2xl bg-white p-5 shadow-xl" onSubmit={(event) => { event.preventDefault(); void createAdviser(); }}>
       <div className="flex items-center justify-between"><h2 className="text-lg font-black">เพิ่มครูที่ปรึกษา</h2><button type="button" className={button} onClick={() => setAdviserDraft(null)} disabled={busy}>ปิด</button></div>
-      <label className="block text-sm font-semibold">ชุมนุม<select className={`${field} mt-1`} value={adviserDraft.order_no} onChange={(event) => setAdviserDraft({ ...adviserDraft, order_no: event.target.value })} disabled={busy}>{data.clubs.filter((club) => club.is_active).map((club) => <option key={club.order_no} value={club.order_no}>{club.order_no}. {club.title}</option>)}</select></label>
+      <label className="block text-sm font-semibold">ชุมนุม<SearchableSelect label="ชุมนุม" items={data.clubs.filter(club=>club.is_active).map(club=>({value:String(club.order_no),label:`${club.order_no}. ${club.title}`}))} value={adviserDraft.order_no} onChange={next=> setAdviserDraft({ ...adviserDraft, order_no: next })} disabled={busy}/></label>
       <label className="block text-sm font-semibold">ชื่อครูตามคำสั่ง<input className={`${field} mt-1`} required maxLength={200} value={adviserDraft.source_name} onChange={(event) => setAdviserDraft({ ...adviserDraft, source_name: event.target.value })} disabled={busy}/></label>
-      <label className="block text-sm font-semibold">จับคู่ทะเบียนครู<select className={`${field} mt-1`} value={adviserDraft.candidate_master_teacher_id} onChange={(event) => setAdviserDraft({ ...adviserDraft, candidate_master_teacher_id: event.target.value, approved: false })} disabled={busy}><option value="">ยังไม่จับคู่ — เพิ่มไว้รอตรวจสอบ</option>{data.teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.full_name} {teacher.directory_email ? `· ${teacher.directory_email}` : "· รออีเมล"}</option>)}</select></label>
+      <label className="block text-sm font-semibold">จับคู่ทะเบียนครู<SearchableSelect label="ครู" items={[{value:"",label:"ยังไม่จับคู่ — เพิ่มไว้รอตรวจสอบ"},...data.teachers.map(teacher=>({value:String(teacher.id),label:`${teacher.full_name} ${teacher.directory_email?`· ${teacher.directory_email}`:"· รออีเมล"}`,search:String(teacher.id)}))]} value={adviserDraft.candidate_master_teacher_id} onChange={next=> setAdviserDraft({ ...adviserDraft, candidate_master_teacher_id: next, approved: false })} disabled={busy}/></label>
       <p className="rounded-xl bg-amber-50 p-3 text-xs leading-5 text-amber-800">การเพิ่มครูจะสร้างรายการรอตรวจสอบก่อน ไม่เพิ่มบัญชีผู้ใช้ ไม่แก้ทะเบียนครูกลาง และไม่เปิดสิทธิ์ครูโดยอัตโนมัติ</p>
       <div className="flex justify-end gap-2"><button type="button" className={button} onClick={() => setAdviserDraft(null)} disabled={busy}>ยกเลิก</button><button type="submit" className={primary} disabled={busy || adviserDraft.source_name.trim().length < 2 || !adviserDraft.order_no}>{busy ? "กำลังบันทึก…" : "เพิ่มรายการรอตรวจ"}</button></div>
     </form></div>}
