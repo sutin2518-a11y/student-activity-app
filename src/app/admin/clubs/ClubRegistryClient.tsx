@@ -1,4 +1,5 @@
 "use client";
+import ClubAdmissionRules from "./ClubAdmissionRules";
 import {SearchableSelect} from "@/components/sa/ClubChoicePicker";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,7 +28,7 @@ type Adviser = {
 type Teacher = { id: string; full_name: string; department: string; directory_email: string };
 type Audit = { id: string; entity_type: string; entity_key: string; action: string; actor_email: string; created_at: string; before_data: unknown; after_data: unknown };
 type Data = { academicYear: string; clubs: Club[]; groups: GroupReview[]; advisers: Adviser[]; teachers: Teacher[]; audit: Audit[]; counts: Record<string, number> };
-type Tab = "clubs" | "groups" | "advisers" | "audit";
+type Tab = "clubs" | "groups" | "advisers" | "audit" | "rules";
 type ClubDraft = { order_no: number | null; title: string; transcription_reviewed: boolean };
 type AdviserDraft = { order_no: string; source_name: string; candidate_master_teacher_id: string; approved: boolean };
 
@@ -142,7 +143,7 @@ export default function ClubRegistryClient() {
   ), [data, search, showInactive]);
 
   const hasUnsaved = !!(data && baseline && (JSON.stringify(data.groups) !== JSON.stringify(baseline.groups) || JSON.stringify(data.advisers) !== JSON.stringify(baseline.advisers)));
-  const bulkItems = useMemo(() => data && registryFresh && !hasUnsaved ? buildBulkRequests(tab, { clubs: visibleClubs, groups: visibleGroups, advisers: visibleAdvisers }, data) : [], [data, registryFresh, hasUnsaved, tab, visibleClubs, visibleGroups, visibleAdvisers]);
+  const bulkItems = useMemo(() => data && registryFresh && !hasUnsaved && tab !== "rules" ? buildBulkRequests(tab, { clubs: visibleClubs, groups: visibleGroups, advisers: visibleAdvisers }, data) : [], [data, registryFresh, hasUnsaved, tab, visibleClubs, visibleGroups, visibleAdvisers]);
   const eligibleKeys = useMemo(() => new Set(bulkItems.map(item => item.key)), [bulkItems]);
   const selectedItems = bulkItems.filter(item => selected.includes(item.key));
   function selectBox(key: string, label: string) {
@@ -245,6 +246,7 @@ export default function ClubRegistryClient() {
     { key: "clubs", label: "ทะเบียนชุมนุม", count: data?.clubs.length ?? 0 },
     { key: "groups", label: "กลุ่มสมัคร", count: data?.groups.length ?? 0 },
     { key: "advisers", label: "ครูที่ปรึกษา", count: data?.advisers.filter((row) => row.is_active).length ?? 0 },
+    { key: "rules", label: "เงื่อนไขการรับสมัคร", count: 0 },
     { key: "audit", label: "ประวัติแก้ไข", count: data?.audit.length ?? 0 },
   ];
 
@@ -279,17 +281,17 @@ export default function ClubRegistryClient() {
       <fieldset disabled={busy || loading} className="min-w-0 border-0 p-0">
       <div className="flex flex-col gap-3 border-b border-slate-100 p-3 md:flex-row md:items-center md:justify-between md:p-4">
         <div className="flex flex-wrap gap-2">
-          {tabItems.map((item) => <button key={item.key} onClick={() => void chooseTab(item.key)} className={`rounded-xl px-3 py-2 text-sm font-bold ${tab === item.key ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>{item.label} <span className="ml-1 text-xs opacity-80">{item.key==="audit"&&!auditReady?"":item.count}</span></button>)}
+          {tabItems.map((item) => <button key={item.key} onClick={() => void chooseTab(item.key)} className={`rounded-xl px-3 py-2 text-sm font-bold ${tab === item.key ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>{item.label} <span className="ml-1 text-xs opacity-80">{item.key==="rules"||(item.key==="audit"&&!auditReady)?"":item.count}</span></button>)}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {tab !== "audit" && <input className={`${field} min-w-[210px] md:w-64`} value={search} onChange={(event) => { setSearch(event.target.value); setSelected([]); }} placeholder="ค้นหาชื่อชุมนุมหรือครู…" aria-label="ค้นหาทะเบียน"/>}
+          {tab !== "audit" && tab !== "rules" && <input className={`${field} min-w-[210px] md:w-64`} value={search} onChange={(event) => { setSearch(event.target.value); setSelected([]); }} placeholder="ค้นหาชื่อชุมนุมหรือครู…" aria-label="ค้นหาทะเบียน"/>}
           {(tab === "clubs" || tab === "advisers") && <label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={showInactive} onChange={(event) => { setShowInactive(event.target.checked); setSelected([]); }}/> แสดงรายการที่ปิด</label>}
           {tab === "clubs" && <button className={primary} onClick={() => setClubDraft({ order_no: null, title: "", transcription_reviewed: true })}>+ เพิ่มชุมนุม</button>}
           {tab === "advisers" && <button className={primary} onClick={() => setAdviserDraft({ order_no: String(data?.clubs.find((club) => club.is_active)?.order_no ?? ""), source_name: "", candidate_master_teacher_id: "", approved: false })}>+ เพิ่มครูที่ปรึกษา</button>}
         </div>
       </div>
 
-      {data && tab !== "audit" && !loading && <div className="space-y-2 border-b border-slate-100 px-3 py-3 md:px-4">
+      {data && tab !== "audit" && tab !== "rules" && !loading && <div className="space-y-2 border-b border-slate-100 px-3 py-3 md:px-4">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">ตรวจยืนยันแบบกลุ่ม · เลือก {selectedItems.length} / {bulkItems.length} รายการที่เข้าเงื่อนไข</span>
           <button className={button} disabled={!bulkItems.length || hasUnsaved} onClick={() => setSelected(bulkItems.map(item => item.key))}>เลือกทั้งหมดที่แสดงและเข้าเงื่อนไข</button>
@@ -300,6 +302,7 @@ export default function ClubRegistryClient() {
         {hasUnsaved && <p className="text-xs font-semibold text-amber-700">มีข้อมูลที่แก้ไขแต่ยังไม่ได้บันทึก กรุณาบันทึกทีละรายการหรือรีเฟรชเพื่อยกเลิกการแก้ไขก่อนใช้การยืนยันแบบกลุ่ม</p>}
       </div>}
       {loading ? <div className="p-12 text-center text-sm text-slate-500">กำลังโหลดทะเบียนชุมนุม…</div> : !data ? <div className="p-12 text-center text-sm text-slate-500">ยังไม่มีข้อมูลทะเบียน</div> : <>
+        {tab === "rules" && <ClubAdmissionRules clubs={data.clubs} advisers={data.advisers}/>}
         {tab === "clubs" && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="w-12 p-3">เลือก</th><th className="p-3">ลำดับ</th><th className="p-3">ชื่อชุมนุม</th><th className="p-3">แหล่งข้อมูล</th><th className="p-3">ตรวจชื่อ</th><th className="p-3">สถานะ</th><th className="p-3">จัดการ</th></tr></thead><tbody>
           {visibleClubs.map((row) => <tr key={row.order_no} className="border-t border-slate-100"><td className="p-3">{selectBox(clubKey(row), row.title)}</td><td className="p-3 font-bold tabular-nums">{row.order_no}</td><td className="p-3 font-semibold">{row.title}</td><td className="p-3 text-xs text-slate-500">{row.source_order}{row.source_page ? ` · หน้า ${row.source_page}` : ""}</td><td className="p-3">{row.transcription_reviewed ? <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">ตรวจแล้ว</span> : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">รอตรวจ</span>}</td><td className="p-3">{row.is_active ? "ใช้งาน" : <span className="text-slate-400">ปิดรายการ</span>}</td><td className="p-3"><div className="flex gap-2"><button className={button} onClick={() => setClubDraft({ order_no: row.order_no, title: row.title, transcription_reviewed: row.transcription_reviewed })}>แก้ไข</button>{row.is_active ? <button className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50" disabled={busy} onClick={() => void setClubActive(row, false)}>ปิดรายการ</button> : <button className={button} disabled={busy} onClick={() => void setClubActive(row, true)}>คืนรายการ</button>}</div></td></tr>)}
         </tbody></table>{!visibleClubs.length && <p className="p-8 text-center text-sm text-slate-500">ไม่พบชุมนุม</p>}</div>}
@@ -317,7 +320,7 @@ export default function ClubRegistryClient() {
           {visibleAdvisers.map((row) => <tr key={`${row.order_no}-${row.adviser_no}`} className="border-t border-slate-100 align-top"><td className="p-3">{selectBox(adviserKey(row), row.source_name)}</td><td className="max-w-[230px] p-3"><div className="font-semibold">{clubByOrder.get(row.order_no)?.title ?? `ชุมนุมลำดับ ${row.order_no}`}</div><div className="text-xs text-slate-400">ที่ปรึกษาลำดับ {row.adviser_no}</div></td><td className="min-w-[210px] p-3"><input className={field} value={row.source_name} onChange={(event) => updateAdviserDraft(row.order_no, row.adviser_no, { source_name: event.target.value, approved: false })} disabled={busy}/></td><td className="min-w-[260px] p-3"><SearchableSelect label="ครู" items={[{value:"",label:"ยังไม่จับคู่ทะเบียนครู"},...data.teachers.map(teacher=>({value:String(teacher.id),label:`${teacher.full_name} · #${teacher.id}`,search:teacher.directory_email}))]} value={row.candidate_master_teacher_id == null ? "" : String(row.candidate_master_teacher_id)} onChange={next=> {
             const teacher = data.teachers.find((item) => item.id === next);
             updateAdviserDraft(row.order_no, row.adviser_no, { candidate_master_teacher_id: next || null, master_name: teacher?.full_name ?? "", directory_email: teacher?.directory_email ?? "", approved: false });
-          }} disabled={busy}/><div className="mt-1 text-xs text-slate-500">{adviserStatusLabel(row.review_status)}</div></td><td className="max-w-[220px] break-all p-3 text-xs">{row.directory_email || <span className="text-amber-700">ยังไม่มีอีเมลในทะเบียนกลาง</span>}</td><td className="p-3">{!row.is_active ? <span className="text-slate-400">ปิดรายการ</span> : row.approved ? <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">ยืนยันแล้ว</span> : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">รอตรวจ</span>}</td><td className="p-3"><div className="flex flex-col gap-2"><button className={button} disabled={busy || !row.is_active} onClick={() => void saveAdviser(row, false)}>บันทึกข้อมูล</button><button className={green} disabled={busy || !row.is_active || row.candidate_master_teacher_id == null} onClick={() => void saveAdviser(row, true)}>ยืนยันครูคนนี้</button>{row.is_active ? <button className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700" disabled={busy} onClick={() => void setAdviserActive(row, false)}>ปิดรายการ</button> : <button className={button} disabled={busy} onClick={() => void setAdviserActive(row, true)}>คืนรายการ</button>}</div></td></tr>)}
+          }} disabled={busy}/><div className="mt-1 text-xs text-slate-500">{adviserStatusLabel(row.review_status)}</div></td><td className="max-w-[220px] break-all p-3 text-xs">{row.directory_email || <span className="text-amber-700">ยังไม่มีอีเมลในทะเบียนกลาง</span>}{row.candidate_master_teacher_id!=null&&<div className="mt-2"><a className="text-blue-700 underline" target="_blank" rel="noopener noreferrer" href={`/admin/teachers?tab=teachers&teacher=${encodeURIComponent(String(row.candidate_master_teacher_id))}`}>แก้ไขข้อมูลครูกลาง</a></div>}</td><td className="p-3">{!row.is_active ? <span className="text-slate-400">ปิดรายการ</span> : row.approved ? <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">ยืนยันแล้ว</span> : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">รอตรวจ</span>}</td><td className="p-3"><div className="flex flex-col gap-2"><button className={button} disabled={busy || !row.is_active} onClick={() => void saveAdviser(row, false)}>บันทึกข้อมูล</button><button className={green} disabled={busy || !row.is_active || row.candidate_master_teacher_id == null} onClick={() => void saveAdviser(row, true)}>ยืนยันครูคนนี้</button>{row.is_active ? <button className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700" disabled={busy} onClick={() => void setAdviserActive(row, false)}>ปิดรายการ</button> : <button className={button} disabled={busy} onClick={() => void setAdviserActive(row, true)}>คืนรายการ</button>}</div></td></tr>)}
         </tbody></table>{!visibleAdvisers.length && <p className="p-8 text-center text-sm text-slate-500">ไม่พบครูที่ปรึกษา</p>}</div>}
 
         {tab === "audit" && auditReady && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">วันเวลา</th><th className="p-3">ผู้ดำเนินการ</th><th className="p-3">ประเภท</th><th className="p-3">รายการ</th><th className="p-3">การกระทำ</th></tr></thead><tbody>{data.audit.map((row) => <tr key={row.id} className="border-t border-slate-100"><td className="p-3 text-xs">{dateTime(row.created_at)}</td><td className="p-3">{row.actor_email}</td><td className="p-3">{row.entity_type}</td><td className="p-3">{row.entity_key}</td><td className="p-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold">{row.action}</span></td></tr>)}</tbody></table>{!data.audit.length && <p className="p-8 text-center text-sm text-slate-500">ยังไม่มีประวัติการแก้ไข</p>}</div>}

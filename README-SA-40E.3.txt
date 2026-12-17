@@ -1,0 +1,6 @@
+SA-40E.3 — Club admission catalog (preview only)
+Prerequisite: SA-40E.2 installed and SQL executed.
+Back up database. Run sql act/SA-40E3-club-catalog.sql in Supabase SQL Editor. Expected READY_SA40E3_CATALOG.
+Copy src and tests into project root. Run node tests/sa40e3-catalog-test.cjs, node tests/sa39g-club-admission-test.cjs, npm run build, npm run dev.
+Open /student/club using school Google account. Admin and student see catalog. Search by title/order/confirmed condition. Counts aggregate distinct nonblank student IDs from confirmed mapped groups, not verified active roster; unapproved or unknown mappings may cause undercount. Vacancy hidden if known mapping incomplete or no confirmed adviser. Capacity = confirmed unique advisers x 20 or confirmed override. No pending-request reservation or per-group quota. Only confirmed rules with matching current registry title are displayed. All rule confirmation/open flags and old submission/approval/assign actions unchanged. Preview selection can populate the existing request form, not authorize admission. E.4 required for server-side eligibility, seat checks and opening new policy. Existing request workflow remains unchanged. No sports changes.
+SQL not executed here; full Next build and live database testing required.

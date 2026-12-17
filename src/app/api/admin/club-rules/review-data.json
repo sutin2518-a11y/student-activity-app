@@ -1,0 +1,1073 @@
+[
+  {
+    "order_no": 1,
+    "title": "โครงงานคณิตศาสตร์",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:19 โครงงานคณิตศาสตร์ [รับ 20] ม.ปลาย เป็นนักเรียนกิ๊ฟแมท | สำหรับจัดการ:7 โครงงานคณิตศาสตร์ [รับ 20] เป็นนักเรียนกิ๊ฟแมท",
+    "groups": "โครงงานคณิตศาสตร์"
+  },
+  {
+    "order_no": 2,
+    "title": "สภานักเรียน",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:76 สภานักเรียน 2 [รับ 25] ม.5 คณะกรรมการสภานักเรียน | สำหรับจัดการ:31 สภานักเรียน 1 [รับ 20] คณะกรรมการสภานักเรียน | สำหรับจัดการ:32 สภานักเรียน 2 [รับ 20] คณะกรรมการสภานักเรียน",
+    "groups": "สภานักเรียน 1 | สภานักเรียน 2"
+  },
+  {
+    "order_no": 3,
+    "title": "อัจฉริยภาพทางดนตรี",
+    "status": "EXACT_REVIEW",
+    "condition": "เฉพาะ ม.1/12",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:85 อัจฉริยภาพทางดนตรี [รับ 20] เฉพาะ ม.1/12 | สำหรับจัดการ:98 อัจฉริยภาพทางดนตรี [รับ 20] เฉพาะ ม.1/12",
+    "groups": "อัจฉริยภาพทางดนตรี"
+  },
+  {
+    "order_no": 4,
+    "title": "Relax",
+    "status": "EXACT_REVIEW",
+    "condition": "เฉพาะ ม.1, เฉพาะ ม.2, เฉพาะ ม.4, เฉพาะ ม.5",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:113 Relax [รับ 20] เฉพาะ ม.1, เฉพาะ ม.2, เฉพาะ ม.4, เฉพาะ ม.5 | สำหรับจัดการ:67 Relax [รับ 20] เฉพาะ ม.1, เฉพาะ ม.2, เฉพาะ ม.4, เฉพาะ ม.5",
+    "groups": "Relax"
+  },
+  {
+    "order_no": 5,
+    "title": "MUSIC LOVER",
+    "status": "EXACT_REVIEW",
+    "condition": "เฉพาะ ม.2/12",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:109 MUSIC LOVER [รับ 20] เฉพาะ ม.2/12 | สำหรับจัดการ:99 MUSIC LOVER [รับ 20] เฉพาะ ม.2/12",
+    "groups": "MUSIC LOVER"
+  },
+  {
+    "order_no": 6,
+    "title": "คลินิกคณิตศาสตร์",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:14 คลินิกคณิตศาสตร์ [รับ 20] ม.3 | สำหรับจัดการ:8 คลินิกคณิตศาสตร์ [รับ 20] เฉพาะ ม.3",
+    "groups": "คลินิกคณิตศาสตร์"
+  },
+  {
+    "order_no": 7,
+    "title": "นักสืบประวัติศาสตร์",
+    "status": "EXACT_REVIEW",
+    "condition": "นักเรียนมัธยมศึกษาปีที่ 3",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:44 นักสืบประวัติศาสตร์ [รับ 20] นักเรียนมัธยมศึกษาปีที่ 3 | สำหรับจัดการ:125 นักสืบประวัติศาสตร์ [รับ 20] นักเรียนมัธยมศึกษาปีที่ 3",
+    "groups": "นักสืบประวัติศาสตร์"
+  },
+  {
+    "order_no": 8,
+    "title": "สุนทรียภาพทางด้านดนตรี",
+    "status": "EXACT_REVIEW",
+    "condition": "เฉพาะ ม.3/12 ม.4/12",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:81 สุนทรียภาพทางด้านดนตรี [รับ 20] เฉพาะ ม.3/12 ม.4/12 | สำหรับจัดการ:100 สุนทรียภาพทางด้านดนตรี [รับ 20] เฉพาะ ม.3/12 ม.4/12",
+    "groups": "สุนทรียภาพทางด้านดนตรี"
+  },
+  {
+    "order_no": 9,
+    "title": "English Power Up: อัปสกิลภาษาอย่างมีพลัง",
+    "status": "EXACT_REVIEW",
+    "condition": "เฉพาะ ม.4",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:98 English Power Up: อัปสกิลภาษาอย่างมีพลัง [รับ 20] เฉพาะ ม.4 | สำหรับจัดการ:33 English Power Up: อัปสกิลภาษาอย่างมีพลัง [รับ 20] เฉพาะ ม.4",
+    "groups": "English Power Up: อัปสกิลภาษาอย่างมีพลัง"
+  },
+  {
+    "order_no": 10,
+    "title": "ฟิสิกส์สัประยุทธ์",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:56 ฟิสิกส์สัประยุทธ์ [รับ 100] เฉพาะ ม.4/11, 5/11, 6/11 | สำหรับจัดการ:69 ฟิสิกส์สัประยุทธ์ [รับ 20] เฉพาะ ม.4/11, 5/11, 6/11 | สำหรับจัดการ:70 ฟิสิกส์สัประยุทธ์ [รับ 20] เฉพาะ ม.4/11, 5/11, 6/11 | สำหรับจัดการ:71 ฟิสิกส์สัประยุทธ์ [รับ 20] เฉพาะ ม.4/11, 5/11, 6/11 | สำหรับจัดการ:72 ฟิสิกส์สัประยุทธ์ [รับ 20] เฉพาะ ม.4/11, 5/11, 6/11 | สำหรับจัดการ:73 ฟิสิกส์สัประยุทธ์ [รับ 20] เฉพาะ ม.4/11, 5/11, 6/11 | สำหรับจัดการ:74 ฟิสิกสัประยุทธ์ [รับ 20] เฉพาะ ม.4/11, 5/11, 6/11",
+    "groups": "ฟิสิกสัประยุทธ์ | ฟิสิกส์สัประยุทธ์"
+  },
+  {
+    "order_no": 11,
+    "title": "ซ่อมเสริมพื้นฐานภาษาไทย ม.5",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:26 ซ่อมเสริมพื้นฐานภาษาไทย ม.5 [รับ 20] ม.5 | สำหรับจัดการ:57 ซ่อมเสริมพื้นฐานภาษาไทย ม.5 [รับ 20] เฉพาะ ม.5",
+    "groups": "ซ่อมเสริมพื้นฐานภาษาไทย ม.5"
+  },
+  {
+    "order_no": 12,
+    "title": "คณิตศาสตร์พาเพลิน",
+    "status": "EXACT_REVIEW",
+    "condition": "เฉพาะ ม.5/5 และ 6/5",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:12 คณิตศาสตร์พาเพลิน [รับ 20] เฉพาะ ม.5/5 และ 6/5 | สำหรับจัดการ:9 คณิตศาสตร์พาเพลิน [รับ 20] เฉพาะ ม.5/5 และ 6/5",
+    "groups": "คณิตศาสตร์พาเพลิน"
+  },
+  {
+    "order_no": 13,
+    "title": "โลกกว้างทางการศึกษา",
+    "status": "EXACT_REVIEW",
+    "condition": "เฉพาะ ม.6",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:68 โลกกว้างทางการศึกษา [รับ 20] เฉพาะ ม.6 | สำหรับจัดการ:75 โลกกว้างทางการศึกษา [รับ 20] เฉพาะ ม.6",
+    "groups": "โลกกว้างทางการศึกษา"
+  },
+  {
+    "order_no": 14,
+    "title": "โลกอาชีพ",
+    "status": "EXACT_REVIEW",
+    "condition": "เฉพาะ ม.6,",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:69 โลกอาชีพ [รับ 20] เฉพาะ ม.6, | สำหรับจัดการ:76 โลกอาชีพ [รับ 20] เฉพาะ ม.6,",
+    "groups": "โลกอาชีพ"
+  },
+  {
+    "order_no": 15,
+    "title": "Homework Homejai",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:103 Homework Homejai [รับ 21] เฉพาะ ม.6 | สำหรับจัดการ:34 Homework Homejai [รับ 20] เฉพาะ ม.6",
+    "groups": "Homework Homejai"
+  },
+  {
+    "order_no": 16,
+    "title": "My Homework",
+    "status": "EXACT_REVIEW",
+    "condition": "เฉพาะ ม.6",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:110 My Homework [รับ 20] เฉพาะ ม.6 | สำหรับจัดการ:109 My Homework [รับ 20] เฉพาะ ม.6",
+    "groups": "My Homework"
+  },
+  {
+    "order_no": 17,
+    "title": "French Movies",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:101 French Movies [รับ 26] ม.ปลาย | สำหรับจัดการ:54 French Movies [รับ 25] ม.ปลาย",
+    "groups": "French Movies"
+  },
+  {
+    "order_no": 18,
+    "title": "Social Library",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:116 Social Library [รับ 21] ทุกระดับชั้น | สำหรับจัดการ:136 Social Library [รับ 20] ทุกระดับชั้น",
+    "groups": "Social Library"
+  },
+  {
+    "order_no": 19,
+    "title": "Perspective เพราะชีวิตไม่ได้มีแค่ กว้างxยาว",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:112 Perspective เพราะชีวิตไม่ได้มีแค่ กว้างxยาว [รับ 20] ม.ปลาย | สำหรับจัดการ:97 Perspective เพราะชีวิตไม่ได้มีแค่ กว้างxยาว [รับ 20] ม.ปลาย",
+    "groups": "Perspective เพราะชีวิตไม่ได้มีแค่ กว้างxยาว"
+  },
+  {
+    "order_no": 20,
+    "title": "Smartmath ม.ปลาย",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:115 Smartmath ม.ปลาย [รับ 20] ม.ปลาย | สำหรับจัดการ:27 Smartmath ม.ปลาย [รับ 20] ม.ปลาย",
+    "groups": "Smartmath ม.ปลาย"
+  },
+  {
+    "order_no": 21,
+    "title": "คริสเตียน",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:13 คริสเตียน [รับ 20] ทุกระดับชั้น รับเฉพาะนักเรียนที่เป็นคริสเตียน | สำหรับจัดการ:66 คริสเตียน [รับ 20] รับเฉพาะนักเรียนที่เป็นคริสเตียน",
+    "groups": "คริสเตียน"
+  },
+  {
+    "order_no": 22,
+    "title": "การแสดงดนตรี musicia performance",
+    "status": "EXACT_REVIEW",
+    "condition": "ห้อง ม.5/12",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:7 การแสดงดนตรี musicia performance [รับ 20] ห้อง ม.5/12 | สำหรับจัดการ:108 การแสดงดนตรี musicia performance [รับ 20] ห้อง ม.5/12",
+    "groups": "การแสดงดนตรี musicia performance"
+  },
+  {
+    "order_no": 23,
+    "title": "TO BE NUMBER ONE (ไอดอล)",
+    "status": "EXACT_REVIEW",
+    "condition": "ทุกระดับชั้น",
+    "legacy_capacity": "40",
+    "candidates": "ข้อมูลชุมนุม:121 TO BE NUMBER ONE (ไอดอล) [รับ 40] ทุกระดับชั้น",
+    "groups": "TO BE NUMBER ONE (ไอดอล)"
+  },
+  {
+    "order_no": 24,
+    "title": "E-Sport (Free Fire)",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:99 E-Sport (Free Fire) [รับ 20]  | สำหรับจัดการ:56 E-Sport (Free Fire) [รับ 20] ",
+    "groups": "E-Sport (Free Fire)"
+  },
+  {
+    "order_no": 25,
+    "title": "กรีฑา",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:4 กรีฑา [รับ 51] ทุกระดับชั้น | สำหรับจัดการ:117 กรีฑา [รับ 20] ทุกระดับ | สำหรับจัดการ:124 กรีฑา [รับ 40] ทุกระดับชั้น",
+    "groups": "กรีฑา"
+  },
+  {
+    "order_no": 26,
+    "title": "กลองสะบัดชัย",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:5 กลองสะบัดชัย [รับ 12] ทุกระดับชั้น มีใจรักในการอนุรักษ์ดนตรี มีความรับผิดชอบ และมีความตั้งใจ | สำหรับจัดการ:101 กลองสะบัดชัย [รับ 20] ทุกระดับ",
+    "groups": "กลองสะบัดชัย"
+  },
+  {
+    "order_no": 27,
+    "title": "Math Circus & Speed treasure ม.ต้น",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:106 Math Circus & Speed treasure ม.ต้น [รับ 20] ม.ต้น | สำหรับจัดการ:10 Math Circus & Speed treasure l [รับ 15] มอต้น",
+    "groups": "Math Circus & Speed treasure ม.ต้น | Math Circus & Speed treasure l"
+  },
+  {
+    "order_no": 28,
+    "title": "เขียนสวยด้วยมือเรา",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:11 เขียนสวยด้วยมือเรา [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:58 เขียนสวยด้วยมือเรา [รับ 20] ทุกระดับ",
+    "groups": "เขียนสวยด้วยมือเรา"
+  },
+  {
+    "order_no": 29,
+    "title": "E-Sports",
+    "status": "EXACT_REVIEW",
+    "condition": "ทุกระดับชั้น",
+    "legacy_capacity": "60",
+    "candidates": "ข้อมูลชุมนุม:100 E-Sports [รับ 60] ทุกระดับชั้น",
+    "groups": "E-Sports"
+  },
+  {
+    "order_no": 30,
+    "title": "เงินทองต้องวางแผน1",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:22 เงินทองต้องวางแผน1 [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:11 เงินทองต้องวางแผน1 [รับ 20] ทุกระดับ",
+    "groups": "เงินทองต้องวางแผน1"
+  },
+  {
+    "order_no": 31,
+    "title": "เชิดสิงโต",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:25 เชิดสิงโต [รับ 25] ทุกระดับชั้น | สำหรับจัดการ:36 เชิดสิงโต [รับ 25] ทุกระดับ,",
+    "groups": "เชิดสิงโต"
+  },
+  {
+    "order_no": 32,
+    "title": "ซูโดกุ 2",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:27 ซูโดกุ 3 [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:13 ซูโดกุ 3 [รับ 20] ทุกระดับ",
+    "groups": "ซูโดกุ 3"
+  },
+  {
+    "order_no": 33,
+    "title": "ดนตรีไทย",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:28 ดนตรีไทย [รับ 14] ทุกระดับชั้น  เล่นดนตรีไทยได้ รับผิดชอบและมีความตั้งใจ | สำหรับจัดการ:102 ดนตรีไทย [รับ 20] ทุกระดับ",
+    "groups": "ดนตรีไทย"
+  },
+  {
+    "order_no": 34,
+    "title": "ดนตรีพื้นบ้าน",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:29 ดนตรีพื้นบ้าน [รับ 12] ทุกระดับชั้น  เล่นดนตรีพื้นบ้านได้และนักเรียนที่มีใจรักในเสียงดนตรี มีความรับผิดชอบ และมีความตั้งใจ | สำหรับจัดการ:103 ดนตรีพื้นบ้าน [รับ 20] ทุกระดับ",
+    "groups": "ดนตรีพื้นบ้าน"
+  },
+  {
+    "order_no": 35,
+    "title": "TO BE NUMBER ONE Content Creator",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:122 TO BE NUMBER ONE Content Creator [รับ 20] ม.ปลาย | สำหรับจัดการ:127 TO BE NUMBER ONE Content Creator [รับ 20] เฉพาะ ม.ปลาย",
+    "groups": "TO BE NUMBER ONE Content Creator"
+  },
+  {
+    "order_no": 36,
+    "title": "ต่อคำศัพท์ภาษาไทย(คำคม)",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:30 ต่อคำศัพท์ภาษาไทย(คำคม) [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:59 ต่อคำศัพท์ภาษาไทย(คำคม) [รับ 10] ทุกระดับ",
+    "groups": "ต่อคำศัพท์ภาษาไทย(คำคม)"
+  },
+  {
+    "order_no": 37,
+    "title": "บาสเกตบอล",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:48 บาสเกตบอล [รับ 30] ทุกระดับชั้น นักกีฬาบาสเกตบอล | สำหรับจัดการ:37 บาสเกตบอล [รับ 20] เฉพาะ ม.ต้น",
+    "groups": "บาสเกตบอล"
+  },
+  {
+    "order_no": 38,
+    "title": "ปลาคราฟญี่ปุ่น",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:52 ปลาคราฟญี่ปุ่น [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:14 ปลาคราฟญี่ปุ่น [รับ 20] ทุกระดับ",
+    "groups": "ปลาคราฟญี่ปุ่น"
+  },
+  {
+    "order_no": 39,
+    "title": "ฟุตบอล",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:58 ฟุตบอล [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:119 ฟุตบอล [รับ 20] ทุกระดับ",
+    "groups": "ฟุตบอล"
+  },
+  {
+    "order_no": 40,
+    "title": "ฟุตซอล",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:57 ฟุตซอล [รับ 21] ทุกระดับชั้น | สำหรับจัดการ:118 ฟุตซอล [รับ 20] ทุกระดับ",
+    "groups": "ฟุตซอล"
+  },
+  {
+    "order_no": 41,
+    "title": "ศิลปะสร้างสรรค์",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:73 ศิลปะสร้างสรรค์ [รับ 40] ทุกระดับชั้น | สำหรับจัดการ:139 ศิลปะสร้างสรรค์ [รับ 40] ทุกระดับ",
+    "groups": "ศิลปะสร้างสรรค์"
+  },
+  {
+    "order_no": 42,
+    "title": "ศิลปะการแสดงจีน",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:72 ศิลปะการแสดงจีน [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:38 ศิลปะการแสดงจีน [รับ 20] ทุกระดับ",
+    "groups": "ศิลปะการแสดงจีน"
+  },
+  {
+    "order_no": 43,
+    "title": "สร้างสรรค์ผลงานเชิงคณิต",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:78 สร้างสรรค์ผลงานเชิงคณิต [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:15 สร้างสรรค์ผลงานเชิงคณิต [รับ 20] ทุกระดับ",
+    "groups": "สร้างสรรค์ผลงานเชิงคณิต"
+  },
+  {
+    "order_no": 44,
+    "title": "เอแมท",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:87 เอแมท [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:16 เอแมท [รับ 20] ทุกระดับ",
+    "groups": "เอแมท"
+  },
+  {
+    "order_no": 45,
+    "title": "Cover Dance",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:92 Cover Dance [รับ 40] ทุกระดับชั้น | สำหรับจัดการ:39 Cover Dance [รับ 20] ทุกระดับ",
+    "groups": "Cover Dance"
+  },
+  {
+    "order_no": 46,
+    "title": "Crossword Game",
+    "status": "EXACT_REVIEW",
+    "condition": "ทุกระดับชั้น​ และสนใจ​ ชอบ​ และรักภาษาอังกฤษ​",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:93 Crossword Game [รับ 20] ทุกระดับชั้น​ และสนใจ​ ชอบ​ และรักภาษาอังกฤษ​ | สำหรับจัดการ:41 Crossword Game [รับ 20] ทุกระดับชั้น​ และสนใจ​ ชอบ​ และรักภาษาอังกฤษ​",
+    "groups": "Crossword Game"
+  },
+  {
+    "order_no": 47,
+    "title": "Easy English",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:95 Easy English [รับ 20] ม.ปลาย | สำหรับจัดการ:42 Easy English [รับ 20] ทุกระดับ",
+    "groups": "Easy English"
+  },
+  {
+    "order_no": 48,
+    "title": "ENGLISH IS FUN",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:97 ENGLISH IS FUN [รับ 21] ทุกระดับชั้น | สำหรับจัดการ:43 ENGLISH IS FUN [รับ 20] ทุกระดับ | สำหรับจัดการ:147 ENGLISH IS FUN [รับ 20] ทุกระดับ",
+    "groups": "ENGLISH IS FUN"
+  },
+  {
+    "order_no": 49,
+    "title": "Handwriting",
+    "status": "EXACT_REVIEW",
+    "condition": "ทุกระดับชั้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:102 HandWriting [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:141 HandWriting [รับ 20] ทุกระดับชั้น",
+    "groups": "HandWriting"
+  },
+  {
+    "order_no": 50,
+    "title": "Math Olympiad",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:108 Math Olympiad [รับ 20]  | สำหรับจัดการ:17 Math Olympiad [รับ 20] ทุกระดับ | สำหรับจัดการ:140 Math Olympiad [รับ 20] ",
+    "groups": "Math Olympiad"
+  },
+  {
+    "order_no": 51,
+    "title": "SUDOKU 1",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "สำหรับจัดการ:18 SUDOKU 1 [รับ 20] ทุกระดับ | สำหรับจัดการ:145 SUDOKU1 [รับ 20] ทุกระดับชั้น | ข้อมูลชุมนุม:117 SUDOKU [รับ 20] ทุกระดับชั้น",
+    "groups": "SUDOKU | SUDOKU1"
+  },
+  {
+    "order_no": 52,
+    "title": "Tarot no Heya (ห้องแห่งไพ่ทาโร่ต์)",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:118 Tarot no Heya (ห้องแห่งไพ่ทาโร่ต์) [รับ 21] ทุกระดับชั้น | สำหรับจัดการ:45 Tarot no Heya (ห้องแห่งไพ่ทาโร่ต์) [รับ 20] ทุกระดับ",
+    "groups": "Tarot no Heya (ห้องแห่งไพ่ทาโร่ต์)"
+  },
+  {
+    "order_no": 53,
+    "title": "TikTalent Club",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:120 TikTalent Club [รับ 24] ทุกระดับชั้น | สำหรับจัดการ:78 TikTalent Club [รับ 20] ทุกระดับ",
+    "groups": "TikTalent Club"
+  },
+  {
+    "order_no": 54,
+    "title": "แอโรบิก TO BE NUMBER ONE",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:88 แอโรบิก TO  BE NUMBER ONE [รับ 10] ทุกระดับชั้น | สำหรับจัดการ:121 แอโรบิก TO  BE NUMBER ONE [รับ 20] ทุกระดับ, เฉพาะ ม.1",
+    "groups": "แอโรบิก TO  BE NUMBER ONE"
+  },
+  {
+    "order_no": 55,
+    "title": "นักพฤกษศาสตร์รุ่นเยาว์",
+    "status": "EXACT_REVIEW",
+    "condition": "ทุกระดับชั้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:35 นักพฤกษศาสตร์รุ่นเยาว์ [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:79 นักพฤกษศาสตร์รุ่นเยาว์ [รับ 20] ทุกระดับชั้น",
+    "groups": "นักพฤกษศาสตร์รุ่นเยาว์"
+  },
+  {
+    "order_no": 56,
+    "title": "ภาพถ่ายชีววิทยา",
+    "status": "EXACT_REVIEW",
+    "condition": "ทุกระดับชั้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:59 ภาพถ่ายชีววิทยา [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:80 ภาพถ่ายชีววิทยา [รับ 20] ทุกระดับชั้น",
+    "groups": "ภาพถ่ายชีววิทยา"
+  },
+  {
+    "order_no": 57,
+    "title": "ยุวเกษตร ช.ค.ว.",
+    "status": "EXACT_REVIEW",
+    "condition": "ทุกระดับชั้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:62 ยุวเกษตร ช.ค.ว. [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:2 ยุวเกษตร ช.ค.ว. [รับ 20] ทุกระดับชั้น",
+    "groups": "ยุวเกษตร ช.ค.ว."
+  },
+  {
+    "order_no": 58,
+    "title": "Thai Dance",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:119 Thai Dance [รับ 20] ",
+    "groups": "Thai Dance"
+  },
+  {
+    "order_no": 59,
+    "title": "ประชาสัมพันธ์",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:50 ประชาสัมพันธ์ [รับ 45] ม.ต้น ๑๐ คน ม.ปลาย ๑๐ คน สมัครด้วยตัวเองที่ครูยงยุทธ ณ ห้องประชาสัมพันธ์ | สำหรับจัดการ:128 ประชาสัมพันธ์ [รับ 20] ม.ต้น ๑๐ คน ม.ปลาย ๑๐ คน สมัครด้วยตัวเองที่ครูยงยุทธ ณ ห้องประชาสัมพันธ์",
+    "groups": "ประชาสัมพันธ์"
+  },
+  {
+    "order_no": 60,
+    "title": "เปตอง",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:53 เปตอง [รับ 10] ม.1 | สำหรับจัดการ:47 เปตอง [รับ 16] ม.1",
+    "groups": "เปตอง"
+  },
+  {
+    "order_no": 61,
+    "title": "เลขคณิตคิดเร็วด้วยเวทคณิต",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:67 เลขคณิตคิดเร็วด้วยเวทคณิต [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:19 เลขคณิตคิดเร็วด้วยเวทคณิต [รับ 20] ม.1",
+    "groups": "เลขคณิตคิดเร็วด้วยเวทคณิต"
+  },
+  {
+    "order_no": 62,
+    "title": "Eng and Arts",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:96 Eng and Arts [รับ 20]  | สำหรับจัดการ:48 Eng and Arts [รับ 20] ม.1-3 | สำหรับจัดการ:126 Eng and Arts [รับ 20] ",
+    "groups": "Eng and Arts"
+  },
+  {
+    "order_no": 63,
+    "title": "AI",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:89 AI [รับ 22] ม.ปลาย | สำหรับจัดการ:116 AI [รับ 20] รับเฉพาะ ม.ปลาย",
+    "groups": "AI"
+  },
+  {
+    "order_no": 64,
+    "title": "สนุกกับวิทย์",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.3",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:75 สนุกกับวิทย์ [รับ 20] ม.3 | สำหรับจัดการ:82 สนุกกับวิทย์ [รับ 20] ม.3",
+    "groups": "สนุกกับวิทย์"
+  },
+  {
+    "order_no": 65,
+    "title": "Learn English through Ai",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:104 Learn English through Ai [รับ 20] ม.ต้น",
+    "groups": "Learn English through Ai"
+  },
+  {
+    "order_no": 66,
+    "title": "นักศึกษาวิชาทหาร ชั้นปีที่ 1-3 หญิง (กองร้อย 4)",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:38 นักศึกษาวิชาทหาร ชั้นปีที่ 1-3 หญิง (กองร้อย 4) 1 [รับ 200] ม.4-6 | ข้อมูลชุมนุม:39 นักศึกษาวิชาทหาร ชั้นปีที่ 1-3 หญิง (กองร้อย 4) 2 [รับ 50] ม.4-6 | สำหรับจัดการ:83 นักศึกษาวิชาทหาร ชั้นปีที่ 1-3 หญิง (กองร้อย 4) 1 [รับ 50] ม.4-6 หญิง | สำหรับจัดการ:104 นักศึกษาวิชาทหาร ชั้นปีที่ 1-3 หญิง (กองร้อย 4) 2 [รับ 50] ม.4-6 หญิง",
+    "groups": "นักศึกษาวิชาทหาร ชั้นปีที่ 1-3 หญิง (กองร้อย 4) 1 | นักศึกษาวิชาทหาร ชั้นปีที่ 1-3 หญิง (กองร้อย 4) 2 | นักศึกษาวิชาทหาร ชั้นปีที่ 1-3 หญิง (กองร้อย 4)"
+  },
+  {
+    "order_no": 67,
+    "title": "นักศึกษาวิชาทหาร ชั้นปีที่ 1 ชาย (กองร้อย 1)",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:40 นักศึกษาวิชาทหารชั้นปีที่ 1 ชาย [รับ 80] ผ่านการทดสอบสมรรถภาพร่างกายตามเกณฑ์ของหน่วยฝึกนักศึกษาวิชาทหาร มณฑลทหารบกที่ 34 จังหวัดพะเยา | สำหรับจัดการ:135 นักศึกษาวิชาทหารชั้นปีที่ 1 ชาย [รับ 80] ผ่านการทดสอบสมรรถภาพร่างกายตามเกณฑ์ของหน่วยฝึกนักศึกษาวิชาทหาร มณฑลทหารบกที่ 34 จังหวัดพะเยา",
+    "groups": "นักศึกษาวิชาทหารชั้นปีที่ 1 ชาย | นักศึกษาวิชาทหาร ชั้นปีที่ 1 ชาย (กองร้อย 1)"
+  },
+  {
+    "order_no": 68,
+    "title": "สนุกกับวรรณคดีไทย",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:74 สนุกกับวรรณคดีไทย [รับ 20] ม.6 | สำหรับจัดการ:61 สนุกกับวรรณคดีไทย [รับ 20] ม.ปลาย",
+    "groups": "สนุกกับวรรณคดีไทย"
+  },
+  {
+    "order_no": 69,
+    "title": "นักศึกษาวิชาทหาร ชั้นปีที่ 2 ชาย (กองร้อย 2)",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:41 นักศึกษาวิชาทหาร ชั้นปีที่ 2 ชาย (กองร้อย 2) [รับ 200] ม.5 | สำหรับจัดการ:84 นักศึกษาวิชาทหาร ชั้นปีที่ 2 ชาย (กองร้อย 2) [รับ 100] ม.5 ชาย",
+    "groups": "นักศึกษาวิชาทหาร ชั้นปีที่ 2 ชาย (กองร้อย 2)"
+  },
+  {
+    "order_no": 70,
+    "title": "วงโยธวาทิต CKW Marching Band",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:70 วงโยธวาทิต CKW Marching Band [รับ 40] ม.6/12 | สำหรับจัดการ:105 วงโยธวาทิต CKW Marching Band [รับ 40] ม.6/12 ศิลป์ดนตรี และนักเรียนที่สนใจทุกระดับชั้น",
+    "groups": "วงโยธวาทิต CKW Marching Band"
+  },
+  {
+    "order_no": 71,
+    "title": "นักศึกษาวิชาทหาร ชั้นปีที่ 3 ชาย (กองร้อย 3)",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:42 นักศึกษาวิชาทหาร ชั้นปีที่ 3 ชาย (กองร้อย 3) 1 [รับ 200] ม.6 | ข้อมูลชุมนุม:43 นักศึกษาวิชาทหาร ชั้นปีที่ 3 ชาย (กองร้อย 3) 2 [รับ 200] ม.6 | สำหรับจัดการ:20 นักศึกษาวิชาทหาร ชั้นปีที่ 3 ชาย (กองร้อย 3) 1 [รับ 50] ม.6 ชาย | สำหรับจัดการ:122 นักศึกษาวิชาทหาร ชั้นปีที่ 3 ชาย (กองร้อย 3) 2 [รับ 50] ม.6 ชาย",
+    "groups": "นักศึกษาวิชาทหาร ชั้นปีที่ 3 ชาย (กองร้อย 3) 1 | นักศึกษาวิชาทหาร ชั้นปีที่ 3 ชาย (กองร้อย 3) 2 | นักศึกษาวิชาทหาร ชั้นปีที่ 3 ชาย (กองร้อย 3)"
+  },
+  {
+    "order_no": 72,
+    "title": "เกมคณิต180IQ",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:8 เกมคณิต180IQ [รับ 20] ม.ต้น | สำหรับจัดการ:21 เกมคณิต180IQ (1) [รับ 20] ม.ต้น | สำหรับจัดการ:22 เกมคณิต180IQ (2) [รับ 20] ม.ต้น",
+    "groups": "เกมคณิต180IQ | เกมคณิต180IQ (1) | เกมคณิต180IQ (2)"
+  },
+  {
+    "order_no": 73,
+    "title": "เกมคณิตศาสตร์",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:9 เกมคณิตศาสตร์ [รับ 22] ม.ต้น | สำหรับจัดการ:23 เกมคณิตศาสตร์ [รับ 20] ม.ต้น",
+    "groups": "เกมคณิตศาสตร์"
+  },
+  {
+    "order_no": 74,
+    "title": "ผู้ตัดสินกีฬาฟุตบอล",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:54 ผู้ตัดสินกีฬาฟุตบอล [รับ 20] ทุกระดับชั้น ทั้งนักเรียนหญิงและนักเรียนชาย | สำหรับจัดการ:142 ผู้ตัดสินกีฬาฟุตบอล [รับ 20] รับนักเรียนในชุมนุมรวมทุกระดับชั้น ทั้งนักเรียนหญิงและนักเรียนชาย",
+    "groups": "ผู้ตัดสินกีฬาฟุตบอล"
+  },
+  {
+    "order_no": 75,
+    "title": "นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ต้น",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:36 นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ต้น [รับ 30] ม.ต้น | สำหรับจัดการ:28 นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ต้น [รับ 20] ม.ต้น | สำหรับจัดการ:150 นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ต้น [รับ 20] เฉพาะ ม.ต้น",
+    "groups": "นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ต้น"
+  },
+  {
+    "order_no": 76,
+    "title": "นาฏศิลป์ไทย",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:45 นาฏศิลป์ไทย [รับ 20] ม.ต้น | สำหรับจัดการ:106 นาฏศิลป์ไทย [รับ 20] ม.ต้น",
+    "groups": "นาฏศิลป์ไทย"
+  },
+  {
+    "order_no": 77,
+    "title": "ปริศนาอักษรไขว้",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:51 ปริศนาอักษรไขว้ [รับ 20] ม.ต้น | สำหรับจัดการ:62 ปริศนาอักษรไขว้ [รับ 10] ม.ต้น",
+    "groups": "ปริศนาอักษรไขว้"
+  },
+  {
+    "order_no": 78,
+    "title": "รอบรู้ประชาสัมพันธ์สานฝันคนรุ่นใหม่",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น",
+    "legacy_capacity": "30",
+    "candidates": "ข้อมูลชุมนุม:63 รอบรู้ประชาสัมพันธ์สานฝันคนรุ่นใหม่ [รับ 30] ม.ต้น | สำหรับจัดการ:63 รอบรู้ประชาสัมพันธ์สานฝันคนรุ่นใหม่ [รับ 30] ม.ต้น",
+    "groups": "รอบรู้ประชาสัมพันธ์สานฝันคนรุ่นใหม่"
+  },
+  {
+    "order_no": 79,
+    "title": "รักการอ่าน",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:64 รักการอ่าน [รับ 20] ทุกระดับชั้น เป็นนักเรียนที่มีความสนใจในการอ่านหนังสือ หรืออยากพัฒนานิสัยรักการอ่าน สามารถส่งเสริมการอ่านให้กับผู้อื่นได้ | สำหรับจัดการ:130 รักการอ่าน [รับ 20] เป็นนักเรียนที่มีความสนใจในการอ่านหนังสือ หรืออยากพัฒนานิสัยรักการอ่าน สามารถส่งเสริมการอ่านให้กับผู้อื่นได้",
+    "groups": "รักการอ่าน"
+  },
+  {
+    "order_no": 80,
+    "title": "วอลเลย์บอล",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:71 วอลเลย์บอล [รับ 20] ม.ต้น | สำหรับจัดการ:144 วอลเลย์บอล [รับ 20] มัธยมศึกษาตอนต้น",
+    "groups": "วอลเลย์บอล"
+  },
+  {
+    "order_no": 81,
+    "title": "Crossword Game online",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.1-3",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:94 Crossword Game online [รับ 20] ม.1-3 | สำหรับจัดการ:134 Crossword Game online [รับ 20] ม.1-3",
+    "groups": "Crossword Game online"
+  },
+  {
+    "order_no": 82,
+    "title": "สุนทรีย์",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:80 สุนทรีย์ [รับ 20] เฉพาะ ม.ปลาย | สำหรับจัดการ:131 สุนทรีย์ [รับ 20] เฉพาะ ม.6",
+    "groups": "สุนทรีย์"
+  },
+  {
+    "order_no": 83,
+    "title": "หมอเลขใกล้ฉัน",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:82 หมอเลขใกล้ฉัน [รับ 20] ม.ต้น | สำหรับจัดการ:24 หมอเลขใกล้ฉัน [รับ 20] ม.ต้น",
+    "groups": "หมอเลขใกล้ฉัน"
+  },
+  {
+    "order_no": 84,
+    "title": "Chill",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:91 Chill [รับ 20] ม.ต้น | สำหรับจัดการ:112 Chill [รับ 20] ม.ต้น",
+    "groups": "Chill"
+  },
+  {
+    "order_no": 85,
+    "title": "Learn English through movie and song",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:105 Learn English through movie and song [รับ 20] ม.ต้น | สำหรับจัดการ:52 Learn English through movie and song [รับ 20] ม.ต้น",
+    "groups": "Learn English through movie and song"
+  },
+  {
+    "order_no": 86,
+    "title": "My world",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:111 My world [รับ 21] ม.ต้น | สำหรับจัดการ:113 My world [รับ 20] ม.ต้น",
+    "groups": "My world"
+  },
+  {
+    "order_no": 87,
+    "title": "Smartmath ม.ต้น",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:114 Smartmath ม.ต้น [รับ 20] ม.ต้น | สำหรับจัดการ:25 Smartmath ม.ต้น [รับ 20] ม.ต้น",
+    "groups": "Smartmath ม.ต้น"
+  },
+  {
+    "order_no": 88,
+    "title": "หุ่นยนต์",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:83 หุ่นยนต์ [รับ 22] ม.ต้น 10 คน, ม.ปลาย 10 คน | สำหรับจัดการ:86 หุ่นยนต์ [รับ 20] ม.ต้น 10 คน, ม.ปลาย 10 คน",
+    "groups": "หุ่นยนต์"
+  },
+  {
+    "order_no": 89,
+    "title": "Caption Creators (นักสร้างแคปชั่น)",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น, ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:90 Caption Creators (นักสร้างแคปชั่น) [รับ 20] ม.ต้น, ม.ปลาย | สำหรับจัดการ:87 Caption Creators (นักสร้างแคปชั่น) [รับ 20] ม.ต้น, ม.ปลาย",
+    "groups": "Caption Creators (นักสร้างแคปชั่น)"
+  },
+  {
+    "order_no": 90,
+    "title": "แกนนำ TO BE NUMBER ONE",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:10 แกนนำ TO BE NUMBER ONE [รับ 20] ม.ปลาย | สำหรับจัดการ:53 แกนนำ TO BE NUMBER ONE [รับ 20] ม.ปลาย | สำหรับจัดการ:88 แกนนำ TO BE NUMBER ONE [รับ 20] ม.ปลาย",
+    "groups": "แกนนำ TO BE NUMBER ONE"
+  },
+  {
+    "order_no": 91,
+    "title": "อาสาพยาบาล",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:86 อาสาพยาบาล [รับ 26] ม.ปลาย | สำหรับจัดการ:115 อาสาพยาบาล [รับ 20] ม.ปลาย",
+    "groups": "อาสาพยาบาล"
+  },
+  {
+    "order_no": 92,
+    "title": "เคมีครีเอทีฟ",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:16 เคมีครีเอทีฟ 1 [รับ 20] ม.ปลาย | สำหรับจัดการ:89 เคมีครีเอทีฟ 1 [รับ 20] ม.ปลาย | สำหรับจัดการ:90 เคมีครีเอทีฟ 2 [รับ 20] ม.ปลาย",
+    "groups": "เคมีครีเอทีฟ 1 | เคมีครีเอทีฟ 2"
+  },
+  {
+    "order_no": 93,
+    "title": "ถ่ายภาพ",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:32 ถ่ายภาพ [รับ 20] ม.ปลาย | สำหรับจัดการ:91 ถ่ายภาพ 1 [รับ 20] ม.ปลาย | สำหรับจัดการ:92 ถ่ายภาพ 1 [รับ 20] ม.ปลาย | สำหรับจัดการ:93 ถ่ายภาพ 2 [รับ 20] ม.ปลาย",
+    "groups": "ถ่ายภาพ 1 | ถ่ายภาพ 2 | ถ่ายภาพ"
+  },
+  {
+    "order_no": 94,
+    "title": "ไทยท่องโลก",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:33 ไทยท่องโลก [รับ 20] ม.ปลาย | สำหรับจัดการ:64 ไทยท่องโลก [รับ 20] ม.ปลาย | สำหรับจัดการ:133 ไทยท่องโลก [รับ 20] เฉพาะ ม.ปลาย",
+    "groups": "ไทยท่องโลก"
+  },
+  {
+    "order_no": 95,
+    "title": "สองมือสร้างสรรค์",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:79 สองมือสร้างสรรค์ [รับ 20] ม.ปลาย | สำหรับจัดการ:3 สองมือสร้างสรรค์ [รับ 20] ม.ปลาย",
+    "groups": "สองมือสร้างสรรค์"
+  },
+  {
+    "order_no": 96,
+    "title": "ธนาคารโรงเรียน",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:34 ธนาคารโรงเรียน [รับ 20] ม.ปลาย | สำหรับจัดการ:114 ธนาคารโรงเรียน [รับ 20] ม.ปลาย",
+    "groups": "ธนาคารโรงเรียน"
+  },
+  {
+    "order_no": 97,
+    "title": "นิยมพระเครื่องและBreak Danceเชียงคำ",
+    "status": "EXACT_REVIEW",
+    "condition": "ทุกระดับชั้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:47 นิยมพระเครื่องและBreak Danceเชียงคำ [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:138 นิยมพระเครื่องและBreak Danceเชียงคำ [รับ 20] ทุกระดับชั้น",
+    "groups": "นิยมพระเครื่องและBreak Danceเชียงคำ"
+  },
+  {
+    "order_no": 98,
+    "title": "นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ปลาย",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:37 นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ปลาย [รับ 30] ม.ปลาย | สำหรับจัดการ:29 นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ปลาย [รับ 20] ม.ปลาย | สำหรับจัดการ:30 นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ปลาย [รับ 20] ม.ปลาย",
+    "groups": "นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ปลาย"
+  },
+  {
+    "order_no": 99,
+    "title": "สโมสรอินเทอร์แรคท์ (จิตอาสา เราทำดีด้วยหัวใจ)",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:77 สโมสรอินเทอร์แรคท์ (จิตอาสา เราทำดีด้วยหัวใจ) [รับ 20] ม.ปลาย | สำหรับจัดการ:46 สโมสรอินเทอร์แรคท์ (จิตอาสา เราทำดีด้วยหัวใจ) [รับ 20] ม.4 - 6",
+    "groups": "สโมสรอินเทอร์แรคท์ (จิตอาสา เราทำดีด้วยหัวใจ)"
+  },
+  {
+    "order_no": 100,
+    "title": "อย.น้อย",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:84 อย.น้อย [รับ 40] ม.ปลาย | สำหรับจัดการ:123 อย.น้อย [รับ 20] ม.ปลาย (นักเรียนเดิมปี 2568)",
+    "groups": "อย.น้อย2 | อย.น้อย"
+  },
+  {
+    "order_no": 101,
+    "title": "นาฏศิลป์ และศิลปะการแสดง",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:46 นาฏศิลป์ และศิลปะการแสดง [รับ 20] ม.ต้น, ม.ปลาย | สำหรับจัดการ:107 นาฏศิลป์ และศิลปะการแสดง [รับ 20] ม.ปลาย",
+    "groups": "นาฏศิลป์ และศิลปะการแสดง"
+  },
+  {
+    "order_no": 102,
+    "title": "Math Circus & Speed treasure ม.ปลาย",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:107 Math Circus & Speed treasure ม.ปลาย [รับ 20] ม.ปลาย | สำหรับจัดการ:26 Math Circus & Speed treasure ll [รับ 15] ม.ปลาย",
+    "groups": "Math Circus & Speed treasure ม.ปลาย | Math Circus & Speed treasure ll"
+  },
+  {
+    "order_no": 103,
+    "title": "ภาษาไทยใช้ให้ถูก",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:60 ภาษาไทยใช้ให้ถูก [รับ 20] ม.ปลาย | สำหรับจัดการ:65 ภาษาไทยใช้ให้ถูก [รับ 10] ม.ปลาย",
+    "groups": "ภาษาไทยใช้ให้ถูก"
+  },
+  {
+    "order_no": 104,
+    "title": "รักbio รักษ์โลก",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:65 รักbio รักษ์โลก [รับ 20] ม.ปลาย | สำหรับจัดการ:94 รักbio รักษ์โลก [รับ 20] ม.ปลาย",
+    "groups": "รักbio รักษ์โลก"
+  },
+  {
+    "order_no": 105,
+    "title": "โรงเรียนสีเขียวรักษ์พลังงาน",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:66 โรงเรียนสีเขียวรักษ์พลังงาน [รับ 20] ม.ปลาย | สำหรับจัดการ:95 โรงเรียนสีเขียวรักษ์พลังงาน [รับ 20] ม.ปลาย",
+    "groups": "โรงเรียนสีเขียวรักษ์พลังงาน"
+  },
+  {
+    "order_no": 106,
+    "title": "ปฏิบัติการทางชีววิทยา",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ปลาย 20 คน",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:49 ปฏิบัติการทางชีววิทยา [รับ 20] ม.ปลาย 20 คน | สำหรับจัดการ:96 ปฏิบัติการทางชีววิทยา [รับ 20] ม.ปลาย 20 คน",
+    "groups": "ปฏิบัติการทางชีววิทยา"
+  },
+  {
+    "order_no": 107,
+    "title": "5 ส.",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น, ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:2 5 ส. [รับ 20] ม.ต้น, ม.ปลาย | สำหรับจัดการ:6 5 ส. [รับ 20] ม.ต้น, ม.ปลาย",
+    "groups": "5 ส."
+  },
+  {
+    "order_no": 108,
+    "title": "กราฟฟิกดีไซน์",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:3 กราฟฟิกดีไซน์ [รับ 20] ม.6 | สำหรับจัดการ:148 กราฟฟิกดีไซน์ [รับ 10] เฉพาะ ม.6",
+    "groups": "กราฟฟิกดีไซน์"
+  },
+  {
+    "order_no": 109,
+    "title": "กลอนกวีศรีเชียงคำ",
+    "status": "EXACT_REVIEW",
+    "condition": "นักเรียนผู้มีความสนใจและใจรักทางด้านศิลปะล้านนา แผนกขับร้อง",
+    "legacy_capacity": "10",
+    "candidates": "ข้อมูลชุมนุม:6 กลอนกวีศรีเชียงคำ [รับ 10] นักเรียนผู้มีความสนใจและใจรักทางด้านศิลปะล้านนา แผนกขับร้อง",
+    "groups": "กลอนกวีศรีเชียงคำ"
+  },
+  {
+    "order_no": 110,
+    "title": "คาราโอเกะ เอะ เอะ เอะ เอะ",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:15 คาราโอเกะ เอะ เอะ เอะ เอะ [รับ 20] ",
+    "groups": "คาราโอเกะ เอะ เอะ เอะ เอะ"
+  },
+  {
+    "order_no": 111,
+    "title": "วัฒนธรรมรอบตัว",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:17 เคมีรอบตัว [รับ 20] ม.1-2 และ ม.4-5",
+    "groups": "เคมีรอบตัว"
+  },
+  {
+    "order_no": 112,
+    "title": "เครื่องบินพลังยางและ4ช่องสัญญาณ",
+    "status": "EXACT_REVIEW",
+    "condition": "ทุกระดับชั้น​ และสนใจ​ ชอบ​ และรักภาษาอังกฤษ​",
+    "legacy_capacity": "40",
+    "candidates": "ข้อมูลชุมนุม:18 เครื่องบินพลังยางและ4ช่องสัญญาณ [รับ 40] ทุกระดับชั้น​ และสนใจ​ ชอบ​ และรักภาษาอังกฤษ​",
+    "groups": "เครื่องบินพลังยางและ4ช่องสัญญาณ"
+  },
+  {
+    "order_no": 113,
+    "title": "งานประดิษฐ์เศษผ้า",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น, ม.ปลาย",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:20 งานประดิษฐ์เศษผ้า [รับ 20] ม.ต้น, ม.ปลาย | สำหรับจัดการ:4 งานประดิษฐ์เศษผ้า [รับ 20] ม.ต้น, ม.ปลาย | ข้อมูลชุมนุม:21 งานประดิษฐ์เศษวัสดุ [รับ 20] ม.ต้น, ม.ปลาย | สำหรับจัดการ:5 งานประดิษฐ์เศษวัสดุ [รับ 20] ม.ต้น, ม.ปลาย",
+    "groups": "งานประดิษฐ์เศษวัสดุ | งานประดิษฐ์เศษผ้า"
+  },
+  {
+    "order_no": 114,
+    "title": "จิ๊กซอว์หรรษา",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:24 จิ๊กซอว์หรรษา [รับ 21] ทุกระดับชั้น | สำหรับจัดการ:129 จิ๊กซอว์หรรษา [รับ 20] รับทุกระดีบชั้น",
+    "groups": "จิ๊กซอว์หรรษา"
+  },
+  {
+    "order_no": 115,
+    "title": "ติววิทยาศาสตร์",
+    "status": "EXACT_REVIEW",
+    "condition": "ม.ต้น",
+    "legacy_capacity": "20",
+    "candidates": "ข้อมูลชุมนุม:31 ติววิทยาศาสตร์ [รับ 20] ม.ต้น",
+    "groups": "ติววิทยาศาสตร์"
+  },
+  {
+    "order_no": 116,
+    "title": "ยสร.(เยาวชนสาธารณสุขในโรงเรียน)",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:61 ยสร.(เยาวชนสาธารณสุขในโรงเรียน) [รับ 20] ม.ปลาย | สำหรับจัดการ:137 ยสร.(เยาวชนสาธารณสุขในโรงเรียน) [รับ 20] เฉพาะ ม.ปลาย",
+    "groups": "ยสร.(เยาวชนสาธารณสุขในโรงเรียน)"
+  },
+  {
+    "order_no": 117,
+    "title": "ผู้ประกอบการธุรกิจกาแฟพอเพียง",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:55 ผู้ประกอบการธุรกิจกาแฟพอเพียง [รับ 20] เฉพาะ ม.ต้น | สำหรับจัดการ:81 ผู้ประกอบการธุรกิจกาแฟพอเพียง [รับ 4] ม.2, ม.4",
+    "groups": "ผู้ประกอบการธุรกิจกาแฟพอเพียง"
+  },
+  {
+    "order_no": 118,
+    "title": "Cover Dance 2",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "สำหรับจัดการ:40 Cover Dance 2 [รับ 20] ทุกระดับ",
+    "groups": "Cover Dance 2"
+  },
+  {
+    "order_no": 119,
+    "title": "เงินทองต้องวางแผน2",
+    "status": "MANUAL_REVIEW",
+    "condition": "",
+    "legacy_capacity": "",
+    "candidates": "ข้อมูลชุมนุม:23 เงินทองต้องวางแผน2 [รับ 20] ทุกระดับชั้น | สำหรับจัดการ:12 เงินทองต้องวางแผน2 [รับ 20] ทุกระดับ",
+    "groups": "เงินทองต้องวางแผน2"
+  }
+]

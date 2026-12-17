@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs');
+const read=p=>fs.readFileSync(p,'utf8');
+const api=read('src/app/api/admin/teachers/route.ts');
+const get=api.slice(api.indexOf('export async function GET'),api.indexOf('export async function POST'));
+assert.ok(get.indexOf('await requireAdministrator(req)')<get.indexOf('=== "integration"'));
+const mode=get.slice(get.indexOf('=== "integration"'),get.indexOf('const [registry, students]'));
+assert.match(mode,/Number\.isSafeInteger/);assert.match(mode,/settingsFallback/);assert.match(mode,/registry\.teachers\.find/);assert.match(mode,/sa_club_adviser_registry_24b/);assert.match(mode,/sa_uniform_teacher_registry_24b/);assert.match(mode,/norm\(a\.teacher_email\)/);assert.doesNotMatch(mode,/\.rpc\(|\.insert\(|\.update\(|\.delete\(/);
+assert.match(read('src/app/admin/teachers/TeacherMaster.tsx'),/mode=integration&teacher=/);
+assert.match(read('src/app/admin/teachers/page.tsx'),/teacherFocus/);
+for(const f of ['src/app/admin/clubs/ClubRegistryClient.tsx','src/app/admin/uniform/UniformRegistryClient.tsx'])assert.match(read(f),/\/admin\/teachers\?tab=teachers&teacher=/);
+console.log('PASS_SA40B2_TEACHER_INTEGRATION_STATIC');

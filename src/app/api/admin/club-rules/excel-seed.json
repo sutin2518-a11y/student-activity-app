@@ -1,0 +1,922 @@
+[
+  {
+    "order_no": 1,
+    "title": "โครงงานคณิตศาสตร์",
+    "condition": "ม.ปลาย เป็นนักเรียนกิ๊ฟแมท",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:19"
+  },
+  {
+    "order_no": 2,
+    "title": "สภานักเรียน",
+    "condition": "สภานักเรียน 2: ม.5 คณะกรรมการสภานักเรียน\nสภานักเรียน 1: คณะกรรมการสภานักเรียน",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:76 | สำหรับจัดการ:31"
+  },
+  {
+    "order_no": 3,
+    "title": "อัจฉริยภาพทางดนตรี",
+    "condition": "เฉพาะ ม.1/12",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:85"
+  },
+  {
+    "order_no": 4,
+    "title": "Relax",
+    "condition": "เฉพาะ ม.1, เฉพาะ ม.2, เฉพาะ ม.4, เฉพาะ ม.5",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:113"
+  },
+  {
+    "order_no": 5,
+    "title": "MUSIC LOVER",
+    "condition": "เฉพาะ ม.2/12",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:109"
+  },
+  {
+    "order_no": 6,
+    "title": "คลินิกคณิตศาสตร์",
+    "condition": "ม.3",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:14"
+  },
+  {
+    "order_no": 7,
+    "title": "นักสืบประวัติศาสตร์",
+    "condition": "นักเรียนมัธยมศึกษาปีที่ 3",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:44"
+  },
+  {
+    "order_no": 8,
+    "title": "สุนทรียภาพทางด้านดนตรี",
+    "condition": "เฉพาะ ม.3/12 ม.4/12",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:81"
+  },
+  {
+    "order_no": 9,
+    "title": "English Power Up: อัปสกิลภาษาอย่างมีพลัง",
+    "condition": "เฉพาะ ม.4",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:98"
+  },
+  {
+    "order_no": 10,
+    "title": "ฟิสิกส์สัประยุทธ์",
+    "condition": "เฉพาะ ม.4/11, 5/11, 6/11",
+    "capacity": 100,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 56",
+    "source": "ข้อมูลชุมนุม:56"
+  },
+  {
+    "order_no": 11,
+    "title": "ซ่อมเสริมพื้นฐานภาษาไทย ม.5",
+    "condition": "ม.5",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:26"
+  },
+  {
+    "order_no": 12,
+    "title": "คณิตศาสตร์พาเพลิน",
+    "condition": "เฉพาะ ม.5/5 และ 6/5",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:12"
+  },
+  {
+    "order_no": 13,
+    "title": "โลกกว้างทางการศึกษา",
+    "condition": "เฉพาะ ม.6",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:68"
+  },
+  {
+    "order_no": 14,
+    "title": "โลกอาชีพ",
+    "condition": "เฉพาะ ม.6,",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:69"
+  },
+  {
+    "order_no": 15,
+    "title": "Homework Homejai",
+    "condition": "เฉพาะ ม.6",
+    "capacity": 21,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 103",
+    "source": "ข้อมูลชุมนุม:103"
+  },
+  {
+    "order_no": 16,
+    "title": "My Homework",
+    "condition": "เฉพาะ ม.6",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:110"
+  },
+  {
+    "order_no": 17,
+    "title": "French Movies",
+    "condition": "ม.ปลาย",
+    "capacity": 26,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 101",
+    "source": "ข้อมูลชุมนุม:101"
+  },
+  {
+    "order_no": 18,
+    "title": "Social Library",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 21,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 116",
+    "source": "ข้อมูลชุมนุม:116"
+  },
+  {
+    "order_no": 19,
+    "title": "Perspective เพราะชีวิตไม่ได้มีแค่ กว้างxยาว",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:112"
+  },
+  {
+    "order_no": 20,
+    "title": "Smartmath ม.ปลาย",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:115"
+  },
+  {
+    "order_no": 21,
+    "title": "คริสเตียน",
+    "condition": "ทุกระดับชั้น รับเฉพาะนักเรียนที่เป็นคริสเตียน",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:13"
+  },
+  {
+    "order_no": 22,
+    "title": "การแสดงดนตรี musicia performance",
+    "condition": "ห้อง ม.5/12",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:7"
+  },
+  {
+    "order_no": 23,
+    "title": "TO BE NUMBER ONE (ไอดอล)",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 40,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 121",
+    "source": "ข้อมูลชุมนุม:121"
+  },
+  {
+    "order_no": 25,
+    "title": "กรีฑา",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 51,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 4",
+    "source": "ข้อมูลชุมนุม:4"
+  },
+  {
+    "order_no": 26,
+    "title": "กลองสะบัดชัย",
+    "condition": "ทุกระดับชั้น มีใจรักในการอนุรักษ์ดนตรี มีความรับผิดชอบ และมีความตั้งใจ",
+    "capacity": 12,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 5",
+    "source": "ข้อมูลชุมนุม:5"
+  },
+  {
+    "order_no": 27,
+    "title": "Math Circus & Speed treasure ม.ต้น",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:106"
+  },
+  {
+    "order_no": 28,
+    "title": "เขียนสวยด้วยมือเรา",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:11"
+  },
+  {
+    "order_no": 29,
+    "title": "E-Sports",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 60,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 100",
+    "source": "ข้อมูลชุมนุม:100"
+  },
+  {
+    "order_no": 30,
+    "title": "เงินทองต้องวางแผน1",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:22"
+  },
+  {
+    "order_no": 31,
+    "title": "เชิดสิงโต",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 25,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 25",
+    "source": "ข้อมูลชุมนุม:25"
+  },
+  {
+    "order_no": 32,
+    "title": "ซูโดกุ 2",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:27"
+  },
+  {
+    "order_no": 33,
+    "title": "ดนตรีไทย",
+    "condition": "ทุกระดับชั้น  เล่นดนตรีไทยได้ รับผิดชอบและมีความตั้งใจ",
+    "capacity": 14,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 28",
+    "source": "ข้อมูลชุมนุม:28"
+  },
+  {
+    "order_no": 34,
+    "title": "ดนตรีพื้นบ้าน",
+    "condition": "ทุกระดับชั้น  เล่นดนตรีพื้นบ้านได้และนักเรียนที่มีใจรักในเสียงดนตรี มีความรับผิดชอบ และมีความตั้งใจ",
+    "capacity": 12,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 29",
+    "source": "ข้อมูลชุมนุม:29"
+  },
+  {
+    "order_no": 35,
+    "title": "TO BE NUMBER ONE Content Creator",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:122"
+  },
+  {
+    "order_no": 36,
+    "title": "ต่อคำศัพท์ภาษาไทย(คำคม)",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:30"
+  },
+  {
+    "order_no": 37,
+    "title": "บาสเกตบอล",
+    "condition": "ทุกระดับชั้น นักกีฬาบาสเกตบอล",
+    "capacity": 30,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 48",
+    "source": "ข้อมูลชุมนุม:48"
+  },
+  {
+    "order_no": 38,
+    "title": "ปลาคราฟญี่ปุ่น",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:52"
+  },
+  {
+    "order_no": 39,
+    "title": "ฟุตบอล",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:58"
+  },
+  {
+    "order_no": 40,
+    "title": "ฟุตซอล",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 21,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 57",
+    "source": "ข้อมูลชุมนุม:57"
+  },
+  {
+    "order_no": 41,
+    "title": "ศิลปะสร้างสรรค์",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 40,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 73",
+    "source": "ข้อมูลชุมนุม:73"
+  },
+  {
+    "order_no": 42,
+    "title": "ศิลปะการแสดงจีน",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:72"
+  },
+  {
+    "order_no": 43,
+    "title": "สร้างสรรค์ผลงานเชิงคณิต",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:78"
+  },
+  {
+    "order_no": 44,
+    "title": "เอแมท",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:87"
+  },
+  {
+    "order_no": 45,
+    "title": "Cover Dance",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 40,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 92",
+    "source": "ข้อมูลชุมนุม:92"
+  },
+  {
+    "order_no": 46,
+    "title": "Crossword Game",
+    "condition": "ทุกระดับชั้น​ และสนใจ​ ชอบ​ และรักภาษาอังกฤษ​",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:93"
+  },
+  {
+    "order_no": 47,
+    "title": "Easy English",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:95"
+  },
+  {
+    "order_no": 48,
+    "title": "ENGLISH IS FUN",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 21,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 97",
+    "source": "ข้อมูลชุมนุม:97"
+  },
+  {
+    "order_no": 49,
+    "title": "Handwriting",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:102"
+  },
+  {
+    "order_no": 50,
+    "title": "Math Olympiad",
+    "condition": "ทุกระดับ",
+    "capacity": null,
+    "reason": "",
+    "source": "สำหรับจัดการ:17"
+  },
+  {
+    "order_no": 51,
+    "title": "SUDOKU 1",
+    "condition": "SUDOKU 1: ทุกระดับ\nSUDOKU1: ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "สำหรับจัดการ:18 | สำหรับจัดการ:145"
+  },
+  {
+    "order_no": 52,
+    "title": "Tarot no Heya (ห้องแห่งไพ่ทาโร่ต์)",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 21,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 118",
+    "source": "ข้อมูลชุมนุม:118"
+  },
+  {
+    "order_no": 53,
+    "title": "TikTalent Club",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 24,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 120",
+    "source": "ข้อมูลชุมนุม:120"
+  },
+  {
+    "order_no": 54,
+    "title": "แอโรบิก TO BE NUMBER ONE",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 10,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 88",
+    "source": "ข้อมูลชุมนุม:88"
+  },
+  {
+    "order_no": 55,
+    "title": "นักพฤกษศาสตร์รุ่นเยาว์",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:35"
+  },
+  {
+    "order_no": 56,
+    "title": "ภาพถ่ายชีววิทยา",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:59"
+  },
+  {
+    "order_no": 57,
+    "title": "ยุวเกษตร ช.ค.ว.",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:62"
+  },
+  {
+    "order_no": 59,
+    "title": "ประชาสัมพันธ์",
+    "condition": "ม.ต้น ๑๐ คน ม.ปลาย ๑๐ คน สมัครด้วยตัวเองที่ครูยงยุทธ ณ ห้องประชาสัมพันธ์",
+    "capacity": 45,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 50",
+    "source": "ข้อมูลชุมนุม:50"
+  },
+  {
+    "order_no": 60,
+    "title": "เปตอง",
+    "condition": "ม.1",
+    "capacity": 10,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 53",
+    "source": "ข้อมูลชุมนุม:53"
+  },
+  {
+    "order_no": 61,
+    "title": "เลขคณิตคิดเร็วด้วยเวทคณิต",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:67"
+  },
+  {
+    "order_no": 62,
+    "title": "Eng and Arts",
+    "condition": "ม.1-3",
+    "capacity": null,
+    "reason": "",
+    "source": "สำหรับจัดการ:48"
+  },
+  {
+    "order_no": 63,
+    "title": "AI",
+    "condition": "ม.ปลาย",
+    "capacity": 22,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 89",
+    "source": "ข้อมูลชุมนุม:89"
+  },
+  {
+    "order_no": 64,
+    "title": "สนุกกับวิทย์",
+    "condition": "ม.3",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:75"
+  },
+  {
+    "order_no": 65,
+    "title": "Learn English through Ai",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:104"
+  },
+  {
+    "order_no": 66,
+    "title": "นักศึกษาวิชาทหาร ชั้นปีที่ 1-3 หญิง (กองร้อย 4)",
+    "condition": "ม.4-6",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:38 | ข้อมูลชุมนุม:39"
+  },
+  {
+    "order_no": 67,
+    "title": "นักศึกษาวิชาทหาร ชั้นปีที่ 1 ชาย (กองร้อย 1)",
+    "condition": "ผ่านการทดสอบสมรรถภาพร่างกายตามเกณฑ์ของหน่วยฝึกนักศึกษาวิชาทหาร มณฑลทหารบกที่ 34 จังหวัดพะเยา",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:40"
+  },
+  {
+    "order_no": 68,
+    "title": "สนุกกับวรรณคดีไทย",
+    "condition": "ม.6",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:74"
+  },
+  {
+    "order_no": 69,
+    "title": "นักศึกษาวิชาทหาร ชั้นปีที่ 2 ชาย (กองร้อย 2)",
+    "condition": "ม.5",
+    "capacity": 200,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 41",
+    "source": "ข้อมูลชุมนุม:41"
+  },
+  {
+    "order_no": 70,
+    "title": "วงโยธวาทิต CKW Marching Band",
+    "condition": "ม.6/12",
+    "capacity": 40,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 70",
+    "source": "ข้อมูลชุมนุม:70"
+  },
+  {
+    "order_no": 71,
+    "title": "นักศึกษาวิชาทหาร ชั้นปีที่ 3 ชาย (กองร้อย 3)",
+    "condition": "ม.6",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:42 | ข้อมูลชุมนุม:43"
+  },
+  {
+    "order_no": 72,
+    "title": "เกมคณิต180IQ",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:8"
+  },
+  {
+    "order_no": 73,
+    "title": "เกมคณิตศาสตร์",
+    "condition": "ม.ต้น",
+    "capacity": 22,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 9",
+    "source": "ข้อมูลชุมนุม:9"
+  },
+  {
+    "order_no": 74,
+    "title": "ผู้ตัดสินกีฬาฟุตบอล",
+    "condition": "ทุกระดับชั้น ทั้งนักเรียนหญิงและนักเรียนชาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:54"
+  },
+  {
+    "order_no": 75,
+    "title": "นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ต้น",
+    "condition": "ม.ต้น",
+    "capacity": 30,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 36",
+    "source": "ข้อมูลชุมนุม:36"
+  },
+  {
+    "order_no": 76,
+    "title": "นาฏศิลป์ไทย",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:45"
+  },
+  {
+    "order_no": 77,
+    "title": "ปริศนาอักษรไขว้",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:51"
+  },
+  {
+    "order_no": 78,
+    "title": "รอบรู้ประชาสัมพันธ์สานฝันคนรุ่นใหม่",
+    "condition": "ม.ต้น",
+    "capacity": 30,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 63",
+    "source": "ข้อมูลชุมนุม:63"
+  },
+  {
+    "order_no": 79,
+    "title": "รักการอ่าน",
+    "condition": "ทุกระดับชั้น เป็นนักเรียนที่มีความสนใจในการอ่านหนังสือ หรืออยากพัฒนานิสัยรักการอ่าน สามารถส่งเสริมการอ่านให้กับผู้อื่นได้",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:64"
+  },
+  {
+    "order_no": 80,
+    "title": "วอลเลย์บอล",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:71"
+  },
+  {
+    "order_no": 81,
+    "title": "Crossword Game online",
+    "condition": "ม.1-3",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:94"
+  },
+  {
+    "order_no": 82,
+    "title": "สุนทรีย์",
+    "condition": "เฉพาะ ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:80"
+  },
+  {
+    "order_no": 83,
+    "title": "หมอเลขใกล้ฉัน",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:82"
+  },
+  {
+    "order_no": 84,
+    "title": "Chill",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:91"
+  },
+  {
+    "order_no": 85,
+    "title": "Learn English through movie and song",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:105"
+  },
+  {
+    "order_no": 86,
+    "title": "My world",
+    "condition": "ม.ต้น",
+    "capacity": 21,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 111",
+    "source": "ข้อมูลชุมนุม:111"
+  },
+  {
+    "order_no": 87,
+    "title": "Smartmath ม.ต้น",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:114"
+  },
+  {
+    "order_no": 88,
+    "title": "หุ่นยนต์",
+    "condition": "ม.ต้น 10 คน, ม.ปลาย 10 คน",
+    "capacity": 22,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 83",
+    "source": "ข้อมูลชุมนุม:83"
+  },
+  {
+    "order_no": 89,
+    "title": "Caption Creators (นักสร้างแคปชั่น)",
+    "condition": "ม.ต้น, ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:90"
+  },
+  {
+    "order_no": 90,
+    "title": "แกนนำ TO BE NUMBER ONE",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:10"
+  },
+  {
+    "order_no": 91,
+    "title": "อาสาพยาบาล",
+    "condition": "ม.ปลาย",
+    "capacity": 26,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 86",
+    "source": "ข้อมูลชุมนุม:86"
+  },
+  {
+    "order_no": 92,
+    "title": "เคมีครีเอทีฟ",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:16 | สำหรับจัดการ:90"
+  },
+  {
+    "order_no": 93,
+    "title": "ถ่ายภาพ",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:32"
+  },
+  {
+    "order_no": 94,
+    "title": "ไทยท่องโลก",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:33"
+  },
+  {
+    "order_no": 95,
+    "title": "สองมือสร้างสรรค์",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:79"
+  },
+  {
+    "order_no": 96,
+    "title": "ธนาคารโรงเรียน",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:34"
+  },
+  {
+    "order_no": 97,
+    "title": "นิยมพระเครื่องและBreak Danceเชียงคำ",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:47"
+  },
+  {
+    "order_no": 98,
+    "title": "นักเรียนเพื่อนที่ปรึกษา (Youth Counselor:YC) ม.ปลาย",
+    "condition": "ม.ปลาย",
+    "capacity": 30,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 37",
+    "source": "ข้อมูลชุมนุม:37"
+  },
+  {
+    "order_no": 99,
+    "title": "สโมสรอินเทอร์แรคท์ (จิตอาสา เราทำดีด้วยหัวใจ)",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:77"
+  },
+  {
+    "order_no": 100,
+    "title": "อย.น้อย",
+    "condition": "ม.ปลาย",
+    "capacity": 40,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 84",
+    "source": "ข้อมูลชุมนุม:84"
+  },
+  {
+    "order_no": 101,
+    "title": "นาฏศิลป์ และศิลปะการแสดง",
+    "condition": "ม.ต้น, ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:46"
+  },
+  {
+    "order_no": 102,
+    "title": "Math Circus & Speed treasure ม.ปลาย",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:107"
+  },
+  {
+    "order_no": 103,
+    "title": "ภาษาไทยใช้ให้ถูก",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:60"
+  },
+  {
+    "order_no": 104,
+    "title": "รักbio รักษ์โลก",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:65"
+  },
+  {
+    "order_no": 105,
+    "title": "โรงเรียนสีเขียวรักษ์พลังงาน",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:66"
+  },
+  {
+    "order_no": 106,
+    "title": "ปฏิบัติการทางชีววิทยา",
+    "condition": "ม.ปลาย 20 คน",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:49"
+  },
+  {
+    "order_no": 107,
+    "title": "5 ส.",
+    "condition": "ม.ต้น, ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:2"
+  },
+  {
+    "order_no": 108,
+    "title": "กราฟฟิกดีไซน์",
+    "condition": "ม.6",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:3"
+  },
+  {
+    "order_no": 109,
+    "title": "กลอนกวีศรีเชียงคำ",
+    "condition": "นักเรียนผู้มีความสนใจและใจรักทางด้านศิลปะล้านนา แผนกขับร้อง",
+    "capacity": 10,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 6",
+    "source": "ข้อมูลชุมนุม:6"
+  },
+  {
+    "order_no": 112,
+    "title": "เครื่องบินพลังยางและ4ช่องสัญญาณ",
+    "condition": "ทุกระดับชั้น​ และสนใจ​ ชอบ​ และรักภาษาอังกฤษ​",
+    "capacity": 40,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 18",
+    "source": "ข้อมูลชุมนุม:18"
+  },
+  {
+    "order_no": 113,
+    "title": "งานประดิษฐ์เศษผ้า",
+    "condition": "ม.ต้น, ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:20"
+  },
+  {
+    "order_no": 114,
+    "title": "จิ๊กซอว์หรรษา",
+    "condition": "ทุกระดับชั้น",
+    "capacity": 21,
+    "reason": "จำนวนรับพิเศษจาก Excel ข้อมูลชุมนุม แถว 24",
+    "source": "ข้อมูลชุมนุม:24"
+  },
+  {
+    "order_no": 115,
+    "title": "ติววิทยาศาสตร์",
+    "condition": "ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:31"
+  },
+  {
+    "order_no": 116,
+    "title": "ยสร.(เยาวชนสาธารณสุขในโรงเรียน)",
+    "condition": "ม.ปลาย",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:61"
+  },
+  {
+    "order_no": 117,
+    "title": "ผู้ประกอบการธุรกิจกาแฟพอเพียง",
+    "condition": "เฉพาะ ม.ต้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:55"
+  },
+  {
+    "order_no": 118,
+    "title": "Cover Dance 2",
+    "condition": "ทุกระดับ",
+    "capacity": null,
+    "reason": "",
+    "source": "สำหรับจัดการ:40"
+  },
+  {
+    "order_no": 119,
+    "title": "เงินทองต้องวางแผน2",
+    "condition": "ทุกระดับชั้น",
+    "capacity": null,
+    "reason": "",
+    "source": "ข้อมูลชุมนุม:23"
+  }
+]

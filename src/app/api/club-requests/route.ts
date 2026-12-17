@@ -29,6 +29,8 @@ const errors:Record<string,string>={SA39G_ALREADY_ENROLLED:'นักเรี�
 function fail(e:unknown){if(e instanceof Denied)return reply({error:e.message},e.status);console.error('SA39G club requests',e instanceof Error?e.message:'unknown');return reply({error:'เชื่อมต่อระบบคำขอไม่สำเร็จ กรุณาลองใหม่'},500);}
 export async function GET(req:NextRequest){try{
  const ctx=await context(req),p=req.nextUrl.searchParams,mode=p.get('mode');
+ if(mode==='student-test'){requireAdmin(ctx);if(process.env.NODE_ENV!=='development'||process.env.STUDENT_TEST_MODE!=='true'||process.env.VERCEL==='1')throw new Denied('โหมดทดสอบไม่ได้เปิดใช้งาน',403);const {data,error}=await ctx.client.rpc('sa40e3_catalog');if(error)throw new Denied('โหลดทะเบียนชุมนุมไม่สำเร็จ',503);return reply({items:data??[]});}
+ if(mode==='admission-preview'){const {data,error}=await ctx.client.rpc('sa40e3_catalog');if(error)throw new Denied('ยังไม่พร้อมโหลดรายงานจำนวนรับ กรุณาตรวจสอบ SQL SA-40E3',503);return reply({items:data??[]});}
  if(mode==='catalog'){const {data,error}=await ctx.client.rpc('sa39g_club_catalog');if(error)throw new Error('catalog');return reply({items:data??[]});}
  if(mode==='students'){requireAdmin(ctx);const q=clean(p.get('q'));if(q.length>80)throw new Denied('คำค้นยาวเกินไป',400);
   let query=ctx.client.from('student_database').select('student_id_card,full_name,grade_level,classroom').eq('is_active',true).order('full_name').order('student_id_card').limit(50);
@@ -43,7 +45,7 @@ export async function GET(req:NextRequest){try{
  throw new Denied('คำขอไม่ถูกต้อง',400);
 }catch(e){return fail(e);}}
 export async function POST(req:NextRequest){try{
- const ctx=await context(req),raw=await req.text();if(raw.length>10000)throw new Denied('ข้อมูลมากเกินไป',400);let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{throw new Denied('ข้อมูลไม่ถูกต้อง',400);}if(!body||typeof body!=='object'||Array.isArray(body))throw new Denied('ข้อมูลไม่ถูกต้อง',400);
+ const ctx=await context(req);if(req.nextUrl.searchParams.get('mode')==='student-test')throw new Denied('โหมดทดสอบอ่านข้อมูลเท่านั้น',400);const raw=await req.text();if(raw.length>10000)throw new Denied('ข้อมูลมากเกินไป',400);let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{throw new Denied('ข้อมูลไม่ถูกต้อง',400);}if(!body||typeof body!=='object'||Array.isArray(body))throw new Denied('ข้อมูลไม่ถูกต้อง',400);
  const action=body.action;let payload:Record<string,unknown>;
  if(action==='SUBMIT'){if(ctx.admin)throw new Denied('ใช้บัญชีนักเรียนเพื่อยื่นคำขอ');const code=clean(body.student_code),name=clean(body.claimed_name),reason=clean(body.reason),order=Number(body.order_no),source=clean(body.source_title);if(!/^\d{4,12}$/.test(code)||name.length<2||name.length>160||reason.length<1||reason.length>500||!Number.isSafeInteger(order)||order<1||!source||source.length>500)throw new Denied('กรอกข้อมูลให้ครบถ้วนและถูกต้อง',400);payload={student_code:code,claimed_name:name,reason,order_no:order,source_title:source};}
  else if(action==='ASSIGN'){requireAdmin(ctx);const code=clean(body.student_code),order=Number(body.order_no),source=clean(body.source_title);if(body.confirmed!==true||!/^\d{4,12}$/.test(code)||!Number.isSafeInteger(order)||order<1||!source||source.length>500)throw new Denied('กรุณาตรวจสอบข้อมูลและยืนยัน',400);

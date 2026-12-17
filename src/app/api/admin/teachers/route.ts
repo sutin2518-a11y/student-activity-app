@@ -107,6 +107,24 @@ export async function GET(req: NextRequest) {
     const auth = await requireAdministrator(req);
     if ("error" in auth) return auth.error;
     const admin = auth.admin;
+    if (req.nextUrl.searchParams.get("mode") === "integration") {
+      const id = Number(req.nextUrl.searchParams.get("teacher"));
+      if (!Number.isSafeInteger(id) || id < 1) return reply({error:"รหัสครูไม่ถูกต้อง"},400);
+      const registry = await readRegistry(admin);
+      if (registry.settingsFallback) return reply({error:"ไม่สามารถยืนยันปีการศึกษา"},409);
+      const teacher = registry.teachers.find(t => t.id === id);
+      if (!teacher) return reply({error:"ไม่พบครูในทะเบียนกลาง"},404);
+      const year = registry.academicYear;
+      const norm = (v:unknown) => String(v??"").trim().toLowerCase().replace(/\s+/g,"");
+      const key = norm(teacher.full_name), email = norm(teacher.directory_email);
+      const unique = !!key && registry.teachers.filter(t=>norm(t.full_name)===key).length===1;
+      const [clubs, advisers, uniform] = await Promise.all([
+        readAll(admin,"sa_club_order_registry_24b","academic_year,order_no,title,is_active",["academic_year","order_no"]),
+        readAll(admin,"sa_club_adviser_registry_24b","academic_year,order_no,adviser_no,source_name,candidate_master_teacher_id,approved,is_active",["academic_year","order_no","adviser_no"]),
+        readAll(admin,"sa_uniform_teacher_registry_24b","academic_year,source_key,source_name,activity_name,grade,assignment_role,master_teacher_id,is_active",["academic_year","source_key"]),
+      ]);
+      return reply({year,teacher,rooms:registry.advisors.filter(a=>String(a.academic_year)===year && ((!!key && norm(a.teacher_name)===key)||(!!email && norm(a.teacher_email)===email))).map(a=>({label:`ม.${a.grade_level}/${a.classroom}`,name:a.teacher_name,email:a.teacher_email,status:!unique||norm(a.teacher_name)!==key?"ตรวจสอบตัวบุคคล":!email||!norm(a.teacher_email)?"รออีเมล":norm(a.teacher_email)===email?"ชื่อและอีเมลตรงกัน (ไม่ใช่การยืนยันสิทธิ์)":"อีเมลต่างจากทะเบียนกลาง"})),clubs:advisers.filter(a=>String(a.academic_year)===year && (String(a.candidate_master_teacher_id)===String(id)||(!!key&&norm(a.source_name)===key))).map(a=>({label:String(clubs.find(c=>String(c.academic_year)===year&&String(c.order_no)===String(a.order_no))?.title??a.order_no),name:a.source_name,status:!a.is_active?"ปิดรายการ":String(a.candidate_master_teacher_id)!==String(id)?"ตรวจสอบการจับคู่":a.approved!==true?"รอยืนยัน":!email?"รออีเมล":"จับคู่และยืนยันทะเบียนแล้ว"})),uniform:uniform.filter(a=>String(a.academic_year)===year&&(String(a.master_teacher_id)===String(id)||(!!key&&norm(a.source_name)===key))).map(a=>({label:`${a.activity_name} · ม.${a.grade??"—"}`,name:a.source_name,status:!a.is_active?"ปิดรายการ":String(a.master_teacher_id)!==String(id)?"ตรวจสอบการจับคู่":!email?"รออีเมล":`เชื่อมทะเบียนแล้ว (${a.assignment_role})`}))});
+    }
     const [registry, students] = await Promise.all([
       readRegistry(admin),
       readActiveStudentRooms(admin),
