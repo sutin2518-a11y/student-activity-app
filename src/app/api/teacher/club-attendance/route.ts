@@ -9,12 +9,29 @@ const clean=(v:unknown)=>String(v??"").trim();
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store","Vary":"Authorization","X-Content-Type-Options":"nosniff"}});
 class Denied extends Error{constructor(message:string,readonly status=403){super(message);}}
 async function readAll(client:SupabaseClient,table:string,fields:string,order:string,filter?:(q:any)=>any):Promise<Row[]>{
-  const out:Row[]=[];
-  for(let start=0;start<50000;){
-    let q=client.from(table).select(fields,{count:"exact"}).order(order,{ascending:true});if(filter)q=filter(q);
-    const {data,error,count}=await q.range(start,start+999);if(error||!Array.isArray(data))throw new Error(`read ${table}`);
-    const rows=data as unknown as Row[];if(!rows.length)return out;out.push(...rows);start+=rows.length;if(typeof count==="number"&&start>=count)return out;
-  }throw new Error("read limit");
+  async function page(start:number,size:number,withCount=false){
+    let q=client.from(table).select(fields,withCount?{count:"exact"}:undefined).order(order,{ascending:true});if(filter)q=filter(q);
+    const {data,error,count}=await q.range(start,start+size-1);if(error||!Array.isArray(data))throw new Error(`read ${table}`);
+    return {rows:data as unknown as Row[],count};
+  }
+  const first=await page(0,1000,true),out=[...first.rows];
+  if(!out.length||typeof first.count==="number"&&out.length>=first.count)return out;
+  if(typeof first.count==="number"&&first.count>50000)throw new Error("read limit");
+  const size=first.rows.length;
+  // Only fan out when the total is known. Actual first-page size respects a lower API row cap.
+  if(typeof first.count==="number"){
+    for(let start=size;start<first.count;start+=size*3){
+      const offsets=Array.from({length:3},(_,i)=>start+i*size).filter(i=>i<first.count!);
+      const batch=await Promise.all(offsets.map(i=>page(i,size)));
+      for(let i=0;i<batch.length;i++){
+        if(batch[i].rows.length!==Math.min(size,first.count-offsets[i]))throw new Error("roster changed during read; retry");
+        out.push(...batch[i].rows);
+      }
+    }
+    return out;
+  }
+  for(let start=out.length;start<50000;){const next=await page(start,1000);if(!next.rows.length)return out;out.push(...next.rows);start+=next.rows.length;}
+  throw new Error("read limit");
 }
 async function context(req:NextRequest){
   const token=/^Bearer\s+([^\s]+)$/i.exec(req.headers.get("authorization")||"")?.[1];

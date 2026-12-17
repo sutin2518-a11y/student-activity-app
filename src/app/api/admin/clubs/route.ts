@@ -135,13 +135,17 @@ export async function GET(req: NextRequest) {
   try {
     const auth = await requireAdministrator(req);
     if ("error" in auth) return auth.error;
+    const view=req.nextUrl?.searchParams.get("view")??"all";
+    if(!["all","registry","audit"].includes(view))return reply({error:"ตัวเลือกข้อมูลไม่ถูกต้อง"},400);
+    const auditQuery=()=>auth.admin.from("sa_club_registry_audit_24b").select("id,academic_year,entity_type,entity_key,action,actor_email,created_at").order("created_at",{ascending:false}).limit(300);
+    if(view==="audit"){const result=await auditQuery();if(result.error)throw new Error("AUDIT_READ");return reply({audit:result.data??[]});}
     const [clubs, advisers, groups, teacherRows, directoryRows, auditResult] = await Promise.all([
       readAll(auth.admin, "sa_club_order_registry_24b", "academic_year,order_no,title,source_order,source_page,transcription_reviewed,is_active,updated_at,updated_by", ["academic_year", "order_no"]),
       readAll(auth.admin, "sa_club_adviser_registry_24b", "academic_year,order_no,adviser_no,source_name,candidate_master_teacher_id,candidate_count,review_status,approved,is_active,updated_at,updated_by", ["academic_year", "order_no", "adviser_no"]),
       readAll(auth.admin, "sa_club_group_review_24b", "academic_year,source_title,excel_catalog_rows,excel_advisers,excel_registration_rows,excel_distinct_students,db_roster_rows,db_distinct_students,db_catalog_rows,db_master_class_rows,suggested_order_no,suggestion_type,approved,updated_at,updated_by", ["academic_year", "source_title"]),
       readAll(auth.admin, "teachers", "id,full_name,department", ["full_name", "id"]),
       readAll(auth.admin, "sa_teacher_directory_22b", "teacher_id,directory_email", ["teacher_id"]),
-      auth.admin.from("sa_club_registry_audit_24b").select("id,academic_year,entity_type,entity_key,action,actor_email,created_at").order("created_at", { ascending: false }).limit(300),
+      view==="all"?auditQuery():Promise.resolve({data:[],error:null}),
     ]);
     if (auditResult.error) throw new Error(`sa_club_registry_audit_24b:${auditResult.error.code || "READ_ERROR"}`);
 

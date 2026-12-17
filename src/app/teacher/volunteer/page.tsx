@@ -36,10 +36,16 @@ export default function TeacherVolunteerApprovalPage() {
   const [submittingClass, setSubmittingClass] = useState(false);
 
   const requestId=useRef(0);
+  const currentTab=useRef<"PENDING"|"APPROVED"|"SUMMARY">("PENDING");
+  const account=useRef<string|null|undefined>(undefined);
   useEffect(() => {
     void fetchAdvisorRecords();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const {data:{subscription}}=supabase.auth.onAuthStateChange(event=>{
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      const id=session?.user.id??null;
+      if(event==="INITIAL_SESSION"){account.current=id;return;}
+      if(event==="SIGNED_IN"&&account.current===id)return;
+      account.current=id;
       if(event!=="SIGNED_OUT"&&event!=="SIGNED_IN"&&event!=="USER_UPDATED")return;
       ++requestId.current;clearTimeout(timer);
       setAssignedClasses([]);setPendingRecords([]);setApprovedRecords([]);setStudentSummaries([]);setSelectedStudentCards([]);setShowClassModal(false);
@@ -49,27 +55,27 @@ export default function TeacherVolunteerApprovalPage() {
     return ()=>{++requestId.current;clearTimeout(timer);subscription.unsubscribe();};
   }, []);
 
-  const fetchAdvisorRecords = async () => {
+  const fetchAdvisorRecords = async (view=currentTab.current, keepHeader=false) => {
     const seq=++requestId.current;
     setLoading(true);
-    setAdvisorState("loading");
+    if(!keepHeader)setAdvisorState("loading");
     setAdvisorNotice("");
     // รีเซ็ตข้อมูลเก่าป้องกันแสดงรายชื่อจากบัญชีที่เคยเข้าใช้ก่อนหน้า
-    setAssignedClasses([]);
+    if(!keepHeader)setAssignedClasses([]);
     setPendingRecords([]);
     setApprovedRecords([]);
     setStudentSummaries([]);
     setSelectedStudentCards([]);
 
     try {
-      const result=await activityPreview("VOLUNTEER");
+      const result=await activityPreview("VOLUNTEER",undefined,{view});
       if(seq!==requestId.current)return;
       const advisorMap=result.assignments as any[];
       if(!advisorMap.length){setAdvisorState("not-assigned");setAdvisorNotice("ยังไม่พบห้องที่ปรึกษาปีปัจจุบันของบัญชีนี้");return;}
       setAssignedClasses(advisorMap);
       const uniqueStudents=result.students as any[];
       const safeRecords=result.records as any[];
-      if(result.missing>0)setAdvisorNotice(`ปีการศึกษา ${result.year} · มีนักเรียน ${result.missing} คนที่ยังจับคู่ Profiles ไม่ได้หรือข้อมูลขัดแย้ง แสดงรายชื่อครบจากทะเบียนกลาง แต่ยังสรุปประวัติและผลไม่ได้`);
+      if(result.missing>0)setAdvisorNotice(`ปีการศึกษา ${result.year} · มีนักเรียน ${result.missing} คนที่ยังจับคู่ Profiles ไม่ได้หรือข้อมูลขัดแย้ง จึงยังสรุปประวัติและผลของนักเรียนกลุ่มนี้ไม่ได้`);
       setPendingRecords(safeRecords.filter((r) => r.status === "PENDING"));
       setApprovedRecords(safeRecords.filter((r) => r.status !== "PENDING"));
 
@@ -102,6 +108,8 @@ export default function TeacherVolunteerApprovalPage() {
       if(seq===requestId.current)setLoading(false);
     }
   };
+
+  const selectTab=(view:"PENDING"|"APPROVED"|"SUMMARY")=>{if(view===currentTab.current&&!loading)return;currentTab.current=view;setTab(view);void fetchAdvisorRecords(view,true);};
 
   const handleSelectAllToggle = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
@@ -196,7 +204,7 @@ export default function TeacherVolunteerApprovalPage() {
                 เข้าสู่ระบบกิจกรรม
               </Link>
             ) : advisorState !== "loading" ? (
-              <button onClick={fetchAdvisorRecords} className="px-4 py-2 rounded-xl bg-blue-700 text-white text-sm font-bold">
+              <button onClick={()=>void fetchAdvisorRecords()} className="px-4 py-2 rounded-xl bg-blue-700 text-white text-sm font-bold">
                 ตรวจสอบอีกครั้ง
               </button>
             ) : null}
@@ -266,7 +274,7 @@ export default function TeacherVolunteerApprovalPage() {
           <div className="flex gap-1.5 bg-slate-100 p-1.5 rounded-2xl flex-wrap">
             <button
               onClick={() => {
-                setTab("PENDING");
+                selectTab("PENDING");
                 setSelectedStudentCards([]);
               }}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
@@ -275,11 +283,11 @@ export default function TeacherVolunteerApprovalPage() {
                   : "text-slate-500 hover:text-slate-900"
               }`}
             >
-              ⏳ รออนุมัติ ({pendingRecords.length})
+              ⏳ รออนุมัติ {tab==="PENDING"&&!loading?`(${pendingRecords.length})`:""}
             </button>
             <button
               onClick={() => {
-                setTab("APPROVED");
+                selectTab("APPROVED");
                 setSelectedStudentCards([]);
               }}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
@@ -288,10 +296,10 @@ export default function TeacherVolunteerApprovalPage() {
                   : "text-slate-500 hover:text-slate-900"
               }`}
             >
-              ✅ ตรวจแล้ว ({approvedRecords.length})
+              ✅ ตรวจแล้ว {tab==="APPROVED"&&!loading?`(${approvedRecords.length})`:""}
             </button>
             <button
-              onClick={() => setTab("SUMMARY")}
+              onClick={() => selectTab("SUMMARY")}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
                 tab === "SUMMARY"
                   ? "bg-blue-600 text-white shadow-md"

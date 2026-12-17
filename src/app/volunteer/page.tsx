@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import Swal from "sweetalert2";
 
@@ -8,6 +8,9 @@ export default function StudentVolunteerPage() {
   const [records, setRecords] = useState<any[]>([]);
   const [studentProfile, setStudentProfile] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [historyLoaded,setHistoryLoaded]=useState(false);
+  const request=useRef(0);
+  const account=useRef<string|null|undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [loadError, setLoadError] = useState("");
 
@@ -24,10 +27,21 @@ export default function StudentVolunteerPage() {
     "https://script.google.com/macros/s/AKfycbyh7rvOidqQd93BJ1hcbr2XTpApqBkYc-SG5V0aS76xV1njVdji9mu1vYKN1bRfv_vg/exec";
 
   useEffect(() => {
-    fetchMyRecords();
+    void fetchMyRecords(false);
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      const id=session?.user.id??null;
+      if(event==="INITIAL_SESSION"){account.current=id;return;}
+      if(event!=="SIGNED_IN"&&event!=="SIGNED_OUT"&&event!=="USER_UPDATED")return;
+      if(event==="SIGNED_IN"&&account.current===id)return;
+      account.current=id;++request.current;clearTimeout(timer);setRecords([]);setHistoryLoaded(false);setStudentProfile(null);setLoading(true);
+      timer=setTimeout(()=>void fetchMyRecords(false),0);
+    });
+    return()=>{++request.current;clearTimeout(timer);subscription.unsubscribe();};
   }, []);
 
-  const fetchMyRecords = async () => {
+  const fetchMyRecords = async (includeHistory=false) => {
+    const seq=++request.current;setHistoryLoaded(false);setRecords([]);
     setLoading(true);
     setLoadError("");
     setStudentProfile(null);
@@ -42,7 +56,9 @@ export default function StudentVolunteerPage() {
         .single();
       if (profileError || !profile) throw new Error("ไม่พบข้อมูลนักเรียนที่เชื่อมกับบัญชีนี้");
       if (profile.role !== "student") throw new Error("หน้านี้สำหรับบัญชีนักเรียนเท่านั้น");
+      if(seq!==request.current)return;
       setStudentProfile(profile);
+      if(!includeHistory)return;
 
       const { data: history, error: historyError } = await supabase
         .from("volunteer_records")
@@ -50,12 +66,14 @@ export default function StudentVolunteerPage() {
         .eq("student_id", user.id)
         .order("created_at", { ascending: false });
       if (historyError) throw new Error(`อ่านประวัติจิตอาสาไม่สำเร็จ: ${historyError.message}`);
-      setRecords(history ?? []);
+      if(seq!==request.current)return;
+      setRecords(history ?? []);setHistoryLoaded(true);
     } catch (error) {
+      if(seq!==request.current)return;
       setRecords([]);
       setLoadError(error instanceof Error ? error.message : "ไม่สามารถโหลดข้อมูลจิตอาสาได้");
     } finally {
-      setLoading(false);
+      if(seq===request.current)setLoading(false);
     }
   };
 
@@ -157,7 +175,7 @@ export default function StudentVolunteerPage() {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       setPreviewUrl(null);
       setDescription("");
-      await fetchMyRecords();
+      await fetchMyRecords(historyLoaded);
     } catch (error) {
       await Swal.fire({
         icon: "error", title: "บันทึกไม่สำเร็จ",
@@ -204,7 +222,7 @@ export default function StudentVolunteerPage() {
             </div>
 
             {/* ป้ายประเมินผล ผ / มผ */}
-            <div className="flex items-center gap-3 bg-slate-50 p-3 rounded-2xl border w-full md:w-auto justify-between md:justify-end">
+            {historyLoaded&&<div className="flex items-center gap-3 bg-slate-50 p-3 rounded-2xl border w-full md:w-auto justify-between md:justify-end">
               <div className="text-right">
                 <p className="text-[10px] font-bold text-slate-400 uppercase">สะสมอนุมัติ</p>
                 <p className="text-lg font-bold text-slate-800">
@@ -220,11 +238,11 @@ export default function StudentVolunteerPage() {
               >
                 {isPass ? "ถึงเป้า*" : "สะสม*"}
               </div>
-            </div>
+            </div>}
           </div>
 
           {/* Progress Bar แสดงเป้าหมาย */}
-          <div className="space-y-1.5 pt-2 border-t">
+          {historyLoaded&&<div className="space-y-1.5 pt-2 border-t">
             <div className="flex justify-between text-xs font-bold">
               <span className="text-slate-600">
                 ความคืบหน้าสะสมชั่วโมงจิตอาสา ({progressPercent}%)
@@ -243,7 +261,7 @@ export default function StudentVolunteerPage() {
                 style={{ width: `${progressPercent}%` }}
               ></div>
             </div>
-          </div>
+          </div>}
           <p className="text-xs text-amber-700 bg-amber-50 rounded-xl p-3 border border-amber-200">
             * ชั่วโมงที่แสดงเป็นยอดรวมรายการอนุมัติที่มีอยู่ทั้งหมด ยังไม่ใช่ผลประเมิน ผ/มผ อย่างเป็นทางการ
             เพราะฐานข้อมูลเดิมยังไม่มีปีการศึกษาและภาคเรียน กรุณารอการปรับเกณฑ์และแยกภาคเรียนก่อนออกผลประเมิน
@@ -251,7 +269,7 @@ export default function StudentVolunteerPage() {
           {loadError && (
             <div role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800 border border-rose-200">
               {loadError} <a href="/login" className="underline font-semibold">เข้าสู่ระบบ</a>
-              <button type="button" onClick={fetchMyRecords} className="ml-3 underline">ลองใหม่</button>
+              <button type="button" onClick={()=>void fetchMyRecords(false)} className="ml-3 underline">ลองใหม่</button>
             </div>
           )}
         </div>
@@ -357,6 +375,8 @@ export default function StudentVolunteerPage() {
             <h2 className="font-bold text-slate-900 text-base">📋 ประวัติการส่งขออนุมัติ</h2>
             {loading ? (
               <p className="text-xs text-slate-400 text-center py-8">กำลังโหลดข้อมูล...</p>
+            ) : !historyLoaded ? (
+              <button disabled={!studentProfile||submitting} type="button" onClick={()=>void fetchMyRecords(true)} className="rounded-lg bg-blue-700 text-white px-4 py-2 text-sm disabled:opacity-50">โหลดประวัติและชั่วโมงสะสม</button>
             ) : records.length === 0 ? (
               <p className="text-xs text-slate-400 py-8 text-center">ยังไม่มีประวัติการทำกิจกรรมจิตอาสา</p>
             ) : (
@@ -368,11 +388,7 @@ export default function StudentVolunteerPage() {
                   >
                     <div className="flex gap-3 items-center">
                       {r.drive_url && (
-                        <img
-                          src={r.drive_url}
-                          alt="Activity"
-                          className="w-14 h-14 object-cover rounded-xl border border-slate-200 shrink-0"
-                        />
+                        /^https?:\/\//i.test(r.drive_url) && <a href={r.drive_url} target="_blank" rel="noopener noreferrer" className="text-xs font-bold text-blue-700 underline shrink-0">ดูหลักฐาน</a>
                       )}
                       <div className="space-y-0.5">
                         <p className="font-bold text-slate-800 text-sm">{r.activity_name}</p>

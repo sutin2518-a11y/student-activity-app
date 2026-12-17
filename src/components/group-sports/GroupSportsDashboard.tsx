@@ -2320,6 +2320,7 @@ export default function GroupSportsDashboard() {
                     className="flex min-h-12 w-full items-center justify-between rounded-xl px-3 py-3 text-left text-sm font-semibold text-slate-800 hover:bg-blue-50 hover:text-blue-900">
                     <span>เกี่ยวกับงานและรายละเอียดการแข่งขัน</span>
                   </button>
+                  {!isDemo && roles.some(r=>r.role === "school_manager" && r.competition_id === competition?.id) && <Link prefetch={false} href="/group-sports/school-helpers" tabIndex={schoolInfoMenuOpen ? 0 : -1} className="flex min-h-12 w-full items-center rounded-xl px-3 py-3 text-sm font-bold text-blue-900 hover:bg-blue-50">ลงทะเบียนนักเรียนช่วยงาน</Link>}
                   {/* School printing: login shortcut only; signed-in users use the system menu. */}
                   {(!canAccessSystemMenu || canManageSchool) && <Link
                     href="/group-sports/certificates"
@@ -2368,6 +2369,7 @@ export default function GroupSportsDashboard() {
                 {(canManageSchool || canAdminCertificates || canCentralPrint) && <details className="my-1 rounded-xl border border-blue-100 bg-white">
                   <summary className="cursor-pointer rounded-xl bg-blue-50 px-3 py-3 text-sm font-black text-blue-950">ศูนย์เกียรติบัตร</summary>
                   {canManageSchool && <Link prefetch={false} href="/group-sports/certificates">ดาวน์โหลดเกียรติบัตรของโรงเรียน</Link>}
+                  {!isDemo && roles.some(r=>r.role === "school_manager" && r.competition_id === competition?.id) && <Link prefetch={false} href="/group-sports/school-helpers">ลงทะเบียนนักเรียนช่วยงาน</Link>}
                   {canAdminCertificates && <><Link prefetch={false} href="/group-sports/certificates/numbering">ตั้งค่าแม่แบบและทะเบียนเลขกลาง</Link><Link prefetch={false} href="/group-sports/certificates/manage">จัดการเกียรติบัตร</Link></>}
                   {canCentralPrint && <Link prefetch={false} href="/group-sports/certificates/central">พิมพ์เกียรติบัตรส่วนกลาง</Link>}
                 </details>}

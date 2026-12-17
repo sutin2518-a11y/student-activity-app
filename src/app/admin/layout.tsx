@@ -100,6 +100,7 @@ export default function AdminLayout({
       <Link
         key={menu.href}
         href={menu.href}
+        prefetch={false}
         title={menu.title}
         aria-label={menu.title}
         aria-current={isActive ? "page" : undefined}

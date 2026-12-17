@@ -25,7 +25,7 @@ export default function Navbar() {
             return (
               <Link
                 key={item.href}
-                href={item.href}
+                href={item.href} prefetch={/^\/(teacher|student)\/(club|uniform|volunteer)$/.test(item.href)?false:undefined}
                 className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-semibold transition whitespace-nowrap ${
                   isActive
                     ? "bg-rose-600 text-white shadow-sm"

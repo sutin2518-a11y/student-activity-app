@@ -21,6 +21,8 @@ export default function TeacherUniformPage() {
   const [students, setStudents] = useState<any[]>([]);
   const [attendanceDate, setAttendanceDate] = useState("");
   const [loading, setLoading] = useState(false);
+  const [historyLoaded,setHistoryLoaded]=useState(false);
+  const account=useRef<string|null|undefined>(undefined);
   const [hasSearched, setHasSearched] = useState(false);
   
   const [loadError, setLoadError] = useState("");
@@ -44,10 +46,14 @@ export default function TeacherUniformPage() {
     setAttendanceDate(todayStr);
     void loadIdentity(todayStr);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const {data:{subscription}} = supabase.auth.onAuthStateChange((event) => {
+    const {data:{subscription}} = supabase.auth.onAuthStateChange((event,session) => {
+      const id=session?.user.id??null;
+      if(event==="INITIAL_SESSION"){account.current=id;return;}
+      if(event==="SIGNED_IN"&&account.current===id)return;
+      account.current=id;
       if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") {
         ++identityRequest.current; ++loadRequestId.current; clearTimeout(timer);
-        setAssignedActivities([]); setSelectedActivity(null); setStudents([]); setSearchTeacher(""); setIsAdminViewer(false); setAcademicYear(""); setReviewCount(0);
+        setHistoryLoaded(false);setAssignedActivities([]); setSelectedActivity(null); setStudents([]); setSearchTeacher(""); setIsAdminViewer(false); setAcademicYear(""); setReviewCount(0);
         setHasSearched(false); setIdentityError(""); setLoading(event !== "SIGNED_OUT");
         if(event === "SIGNED_OUT") {setNeedsLogin(true);setIdentityError("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");}
         else timer=setTimeout(()=>{const date=new Date(Date.now()-new Date().getTimezoneOffset()*60_000).toISOString().slice(0,10);setAttendanceDate(date);void loadIdentity(date);},0);
@@ -59,13 +65,13 @@ export default function TeacherUniformPage() {
   const loadIdentity = async (dateStr: string) => {
     const seq=++identityRequest.current; ++loadRequestId.current;
     setLoading(true);setIdentityError("");setNeedsLogin(false);setReviewCount(0);setHasSearched(false);setSearchTeacher("");setAcademicYear("");
-    setAssignedActivities([]);setSelectedActivity(null);setStudents([]);setLoadError("");setIsAdminViewer(false);
+    setHistoryLoaded(false);setAssignedActivities([]);setSelectedActivity(null);setStudents([]);setLoadError("");setIsAdminViewer(false);
     try {
       const data=await activityPreview("UNIFORM");
       if(seq!==identityRequest.current)return;
       setSearchTeacher(data.teacherName);setIsAdminViewer(data.accessMode === "ADMIN_ALL");setAcademicYear(data.year);setReviewCount(data.review||0);setHasSearched(true);
       setAssignedActivities(data.items);
-      if(data.items.length){setSelectedActivity(data.items[0]);await loadUniformStudents(data.items[0],dateStr);}
+      // Wait for a teacher/admin to select the activity; do not preload a grade roster.
     } catch(e) {
       if(seq!==identityRequest.current)return;
       setNeedsLogin(e instanceof ActivityPreviewError && e.status===401);
@@ -89,10 +95,10 @@ export default function TeacherUniformPage() {
   };
 
   // อ่านเฉพาะนักเรียนของกิจกรรม/ระดับชั้น และใช้ activity_id เดิมสำหรับความเข้ากันได้กับข้อมูลย้อนหลัง
-  const loadUniformStudents = async (act: any, dateStr: string) => {
+  const loadUniformStudents = async (act: any, dateStr: string, includeHistory=false) => {
     const requestId = ++loadRequestId.current;
     setLoading(true);
-    setLoadError("");setUnmatched(0);setDuplicateCollapsed(0);
+    setHistoryLoaded(false);setLoadError("");setUnmatched(0);setDuplicateCollapsed(0);
     setStudents([]);
     setAttendanceStatus({});
     setEvaluations({});
@@ -101,7 +107,7 @@ export default function TeacherUniformPage() {
     setSelectedL2("ALL");
     setSelectedL3("ALL");
     try {
-      const preview=await activityPreview("UNIFORM",act.id);
+      const preview=await activityPreview("UNIFORM",act.id,{history:includeHistory});
       const data=preview.rows as any[];
       const formatted = (data || []).map((s: any, idx: number) => ({
         // ใช้ student_id_card (เลขประจำตัว) ให้ตรงกับการนำเข้า ไม่ใช้ id ของแถว
@@ -150,7 +156,7 @@ export default function TeacherUniformPage() {
       setHistoryPresentMap(counts);
       setAttendanceStatus(statuses);
       setEvaluations(evals);
-      setStudents(formatted);
+      setStudents(formatted);setHistoryLoaded(preview.historyLoaded===true);
       return true;
     } catch (err) {
       if (requestId === loadRequestId.current) {
@@ -165,8 +171,8 @@ export default function TeacherUniformPage() {
   const handleDateChange = (newDate: string) => {
     if (!newDate) return;
     setAttendanceDate(newDate);
-    if (selectedActivity) {
-      loadUniformStudents(selectedActivity, newDate);
+    if (selectedActivity && historyLoaded) {
+      loadUniformStudents(selectedActivity, newDate,true);
     }
   };
 
@@ -301,6 +307,7 @@ export default function TeacherUniformPage() {
           ) : null}
         </div>
 
+        {!selectedActivity&&assignedActivities.length>0&&!loading&&<p className="text-sm text-slate-500">เลือกกิจกรรมด้านบนเพื่อโหลดรายชื่อนักเรียน</p>}
         {/* Dashboard Table & Sub-level Filters */}
         {selectedActivity && (
           <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm space-y-5">
@@ -319,6 +326,7 @@ export default function TeacherUniformPage() {
                   <input
                     type="date"
                     value={attendanceDate}
+                    disabled={loading}
                     onChange={(e) => handleDateChange(e.target.value)}
                     className="px-3 py-1.5 border border-slate-300 rounded-xl text-xs bg-white font-bold outline-none focus:ring-2 focus:ring-purple-500"
                   />
@@ -408,7 +416,9 @@ export default function TeacherUniformPage() {
                 ⚠️ {loadError} — ยังไม่สามารถบันทึกได้
               </div>
             )}
+            {!historyLoaded&&<div className="flex flex-wrap items-center gap-2"><button disabled={loading} onClick={()=>void loadUniformStudents(selectedActivity,attendanceDate,true)} className="rounded-lg border bg-white px-4 py-2 text-sm font-bold disabled:opacity-50">โหลดประวัติเช็กชื่อและผลสะสม</button><span className="text-xs text-slate-500">ยังไม่ได้โหลดประวัติ ไม่ใช่ผลประเมินเป็นศูนย์</span></div>}
             {/* สถิติ Dashboard */}
+            {historyLoaded&&<>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 text-center">
                 <span className="text-[11px] font-bold text-slate-500 block">นักเรียนแสดงผล</span>
@@ -447,6 +457,7 @@ export default function TeacherUniformPage() {
               </span>
             </div>
 
+            </>}
             {loading ? (
               <p className="text-xs text-center py-10 text-slate-400">กำลังโหลดรายชื่อนักเรียนและคำนวณสถิติสะสม...</p>
             ) : displayedStudents.length === 0 ? (
@@ -483,7 +494,7 @@ export default function TeacherUniformPage() {
                             ].filter(Boolean).join(" / ") || "ยังไม่ระบุ (EMPTY)"}
                           </td>
                           <td className="p-3 text-center border-r border-slate-100">
-                            <div className="flex justify-center gap-1.5">
+                            {!historyLoaded? <span className="text-slate-400">ยังไม่โหลด</span>:<div className="flex justify-center gap-1.5">
                               {["มา", "ลา", "ป่วย", "ขาด"].map((st) => (
                                 <button
                                   key={st}
@@ -502,10 +513,10 @@ export default function TeacherUniformPage() {
                                   {st}
                                 </button>
                               ))}
-                            </div>
+                            </div>}
                           </td>
                           <td className="p-3 text-center">
-                            <div className="flex flex-col items-center gap-1">
+                            {!historyLoaded?<span className="text-slate-400">ยังไม่โหลด</span>:<div className="flex flex-col items-center gap-1">
                               <select
                                 value={evaluations[s.id] || "มผ"}
                                 disabled={isAdminViewer}
@@ -523,7 +534,7 @@ export default function TeacherUniformPage() {
                               <span className={`text-[10px] font-bold ${totalPresentCount >= 14 ? "text-emerald-600" : "text-rose-500"}`}>
                                 มาสะสม {totalPresentCount}/18 ครั้ง
                               </span>
-                            </div>
+                            </div>}
                           </td>
                         </tr>
                       );
@@ -537,11 +548,11 @@ export default function TeacherUniformPage() {
         )}
 
         {/* พื้นที่เผื่อท้ายหน้า ไม่ให้แถวสุดท้ายถูกแถบบันทึกบัง */}
-        {selectedActivity && students.length > 0 && <div aria-hidden="true" className="h-40 sm:h-28" />}
+        {historyLoaded && selectedActivity && students.length > 0 && <div aria-hidden="true" className="h-40 sm:h-28" />}
       </div>
 
       {/* แถบสถานะรอบทดสอบอ่านอย่างเดียว */}
-      {selectedActivity && students.length > 0 && (
+      {historyLoaded && selectedActivity && students.length > 0 && (
         <div
           className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 pt-3 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md sm:px-6"
           style={{ paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}

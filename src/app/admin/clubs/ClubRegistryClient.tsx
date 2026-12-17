@@ -57,6 +57,8 @@ export default function ClubRegistryClient() {
   const [data, setData] = useState<Data | null>(null);
   const [baseline, setBaseline] = useState<Data | null>(null);
   const [tab, setTab] = useState<Tab>("clubs");
+  const activeTab=useRef<Tab>("clubs");
+  const [auditReady,setAuditReady]=useState(false);
   const [search, setSearch] = useState("");
   const [showInactive, setShowInactive] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -73,21 +75,30 @@ export default function ClubRegistryClient() {
   const stopBulk = useRef(false);
 
   const load = useCallback(async () => {
-    setLoading(true); setError(""); setRegistryFresh(false); setSelected([]);
+    setLoading(true); setError(""); setRegistryFresh(false); setSelected([]);setAuditReady(false);
     try {
       const { data: authData } = await supabase.auth.getSession();
       const token = authData.session?.access_token;
       if (!token) throw new Error("กรุณาเข้าสู่ระบบบัญชีผู้ดูแลระบบ");
-      const response = await fetch("/api/admin/clubs", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      const response = await fetch("/api/admin/clubs?view=registry", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "โหลดทะเบียนชุมนุมไม่สำเร็จ");
       setData(body as Data); setBaseline(body as Data); setRegistryFresh(true);
+      if(activeTab.current==="audit"){
+        const r=await fetch("/api/admin/clubs?view=audit",{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});const extra=await r.json();if(!r.ok)throw new Error(extra.error||"โหลดประวัติไม่สำเร็จ");setData(old=>old?{...old,audit:extra.audit}:old);setAuditReady(true);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "ไม่สามารถโหลดทะเบียนชุมนุมได้");
     } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  async function chooseTab(key:Tab){
+    if(busy||loading)return;activeTab.current=key;setTab(key);setSearch("");setSelected([]);
+    if(key!=="audit")return;
+    setAuditReady(false);setLoading(true);setError("");
+    try{const {data:auth}=await supabase.auth.getSession();const token=auth.session?.access_token;if(!token)throw new Error("กรุณาเข้าสู่ระบบ");const r=await fetch("/api/admin/clubs?view=audit",{headers:{Authorization:`Bearer ${token}`},cache:"no-store"});const extra=await r.json();if(!r.ok)throw new Error(extra.error||"โหลดประวัติไม่สำเร็จ");setData(old=>old?{...old,audit:extra.audit}:old);setAuditReady(true);}catch(e){setError(e instanceof Error?e.message:"โหลดประวัติไม่สำเร็จ");}finally{setLoading(false);}
+  }
 
   const send = useCallback(async (action: string, payload: Record<string, unknown>, expected: Record<string, unknown> | null, confirmText: string) => {
     if (busy) return;
@@ -266,7 +277,7 @@ export default function ClubRegistryClient() {
       <fieldset disabled={busy || loading} className="min-w-0 border-0 p-0">
       <div className="flex flex-col gap-3 border-b border-slate-100 p-3 md:flex-row md:items-center md:justify-between md:p-4">
         <div className="flex flex-wrap gap-2">
-          {tabItems.map((item) => <button key={item.key} onClick={() => { setTab(item.key); setSearch(""); setSelected([]); }} className={`rounded-xl px-3 py-2 text-sm font-bold ${tab === item.key ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>{item.label} <span className="ml-1 text-xs opacity-80">{item.count}</span></button>)}
+          {tabItems.map((item) => <button key={item.key} onClick={() => void chooseTab(item.key)} className={`rounded-xl px-3 py-2 text-sm font-bold ${tab === item.key ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>{item.label} <span className="ml-1 text-xs opacity-80">{item.key==="audit"&&!auditReady?"":item.count}</span></button>)}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {tab !== "audit" && <input className={`${field} min-w-[210px] md:w-64`} value={search} onChange={(event) => { setSearch(event.target.value); setSelected([]); }} placeholder="ค้นหาชื่อชุมนุมหรือครู…" aria-label="ค้นหาทะเบียน"/>}
@@ -307,7 +318,7 @@ export default function ClubRegistryClient() {
           }} disabled={busy}><option value="">ยังไม่จับคู่ทะเบียนครู</option>{data.teachers.map((teacher) => <option key={teacher.id} value={teacher.id}>{teacher.full_name} · #{teacher.id}</option>)}</select><div className="mt-1 text-xs text-slate-500">{adviserStatusLabel(row.review_status)}</div></td><td className="max-w-[220px] break-all p-3 text-xs">{row.directory_email || <span className="text-amber-700">ยังไม่มีอีเมลในทะเบียนกลาง</span>}</td><td className="p-3">{!row.is_active ? <span className="text-slate-400">ปิดรายการ</span> : row.approved ? <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-700">ยืนยันแล้ว</span> : <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">รอตรวจ</span>}</td><td className="p-3"><div className="flex flex-col gap-2"><button className={button} disabled={busy || !row.is_active} onClick={() => void saveAdviser(row, false)}>บันทึกข้อมูล</button><button className={green} disabled={busy || !row.is_active || row.candidate_master_teacher_id == null} onClick={() => void saveAdviser(row, true)}>ยืนยันครูคนนี้</button>{row.is_active ? <button className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700" disabled={busy} onClick={() => void setAdviserActive(row, false)}>ปิดรายการ</button> : <button className={button} disabled={busy} onClick={() => void setAdviserActive(row, true)}>คืนรายการ</button>}</div></td></tr>)}
         </tbody></table>{!visibleAdvisers.length && <p className="p-8 text-center text-sm text-slate-500">ไม่พบครูที่ปรึกษา</p>}</div>}
 
-        {tab === "audit" && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">วันเวลา</th><th className="p-3">ผู้ดำเนินการ</th><th className="p-3">ประเภท</th><th className="p-3">รายการ</th><th className="p-3">การกระทำ</th></tr></thead><tbody>{data.audit.map((row) => <tr key={row.id} className="border-t border-slate-100"><td className="p-3 text-xs">{dateTime(row.created_at)}</td><td className="p-3">{row.actor_email}</td><td className="p-3">{row.entity_type}</td><td className="p-3">{row.entity_key}</td><td className="p-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold">{row.action}</span></td></tr>)}</tbody></table>{!data.audit.length && <p className="p-8 text-center text-sm text-slate-500">ยังไม่มีประวัติการแก้ไข</p>}</div>}
+        {tab === "audit" && auditReady && <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">วันเวลา</th><th className="p-3">ผู้ดำเนินการ</th><th className="p-3">ประเภท</th><th className="p-3">รายการ</th><th className="p-3">การกระทำ</th></tr></thead><tbody>{data.audit.map((row) => <tr key={row.id} className="border-t border-slate-100"><td className="p-3 text-xs">{dateTime(row.created_at)}</td><td className="p-3">{row.actor_email}</td><td className="p-3">{row.entity_type}</td><td className="p-3">{row.entity_key}</td><td className="p-3"><span className="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold">{row.action}</span></td></tr>)}</tbody></table>{!data.audit.length && <p className="p-8 text-center text-sm text-slate-500">ยังไม่มีประวัติการแก้ไข</p>}</div>}
       </>}
       </fieldset>
     </section>
