@@ -1,9 +1,27 @@
 "use client";
 
-import React from "react";
+import React,{useState,useEffect} from "react";
+import {myAccount,type Identity} from "@/lib/sa-accounts";
+import {supabase} from "@/lib/supabase";
 import Link from "next/link";
 
 export default function StudentDashboardPage() {
+  const [info,setInfo]=useState<Identity|null>(null);
+  const [error,setError]=useState("");
+  useEffect(()=>{
+    let active=true,n=0;
+    async function load(){
+      const current=++n;
+      try{const student=await myAccount();if(active&&current===n){setInfo(student);setError("")}}
+      catch(e){if(active&&current===n){setInfo(null);setError(e instanceof Error?e.message:"ตรวจสอบบัญชีไม่ได้")}}
+    }
+    void load();
+    const sub=supabase.auth.onAuthStateChange((event)=>{
+      if(event==="SIGNED_OUT"||event==="SIGNED_IN"){++n;setInfo(null);if(event==="SIGNED_OUT")setError("กรุณาเข้าสู่ระบบ");else setTimeout(()=>{if(active)void load()},0)}
+    });
+    return()=>{active=false;sub.data.subscription.unsubscribe()};
+  },[]);
+  if(!info)return <main className="p-8 text-center">{error||"กำลังตรวจสอบทะเบียนนักเรียน…"}{error&&<a className="block p-4 text-red-800 underline" href="/login">เข้าสู่ระบบอีกครั้ง</a>}</main>;
   return (
     <div className="min-h-screen bg-slate-100 font-sans p-4 md:p-8 flex flex-col justify-between">
       <div className="max-w-5xl mx-auto w-full space-y-6">
@@ -20,14 +38,9 @@ export default function StudentDashboardPage() {
             </div>
             <h1 className="text-2xl font-black text-slate-800 mt-2">
               ศูนย์รวมกิจกรรมพัฒนาผู้เรียน
-            </h1>
+            </h1><p className="mt-3 font-semibold">{info.name}</p><p className="text-sm text-slate-600">{info.grade}/{info.room} · เลขที่ {info.number??"–"} · {info.code}@chiangkham.ac.th</p>
           </div>
-          <Link
-            href="/login"
-            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition text-center self-start sm:self-auto"
-          >
-            ออกจากระบบ
-          </Link>
+          <button className="rounded-xl border px-4 py-2 text-sm" onClick={async()=>{const {error}=await supabase.auth.signOut({scope:"local"});if(error){window.alert("ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง");return}window.location.replace("/login")}}>ออกจากระบบ</button>
         </div>
 
         {/* การ์ดเมนูกิจกรรม 3 หมวด (กดคลิกได้ทั้งกล่อง) */}

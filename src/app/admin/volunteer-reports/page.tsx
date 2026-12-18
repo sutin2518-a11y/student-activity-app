@@ -72,61 +72,14 @@ export default function AdminVolunteerReportPage() {
       // SA-38B.2: read active students through the existing admin-only API.
       const stdDb = (await loadAdminStudentMaster()).filter(s => s.is_active === true);
 
-      const [profPage1, profPage2, profPage3] = await Promise.all([
-        supabase.from("profiles").select("id, student_id_card").range(0, 999),
-        supabase.from("profiles").select("id, student_id_card").range(1000, 1999),
-        supabase.from("profiles").select("id, student_id_card").range(2000, 2999),
-      ]);
-
-      if([profPage1,profPage2,profPage3].some(p=>p.error))throw Error("อ่านข้อมูลบัญชีนักเรียนไม่สำเร็จ");
-      const profiles = [
-        ...(profPage1.data || []),
-        ...(profPage2.data || []),
-        ...(profPage3.data || []),
-      ];
-
-      const [recPage1, recPage2, recPage3] = await Promise.all([
-        supabase
-          .from("volunteer_records")
-          .select("student_id, hours, minutes, status")
-          .eq("status", "APPROVED")
-          .range(0, 999),
-        supabase
-          .from("volunteer_records")
-          .select("student_id, hours, minutes, status")
-          .eq("status", "APPROVED")
-          .range(1000, 1999),
-        supabase
-          .from("volunteer_records")
-          .select("student_id, hours, minutes, status")
-          .eq("status", "APPROVED")
-          .range(2000, 2999),
-      ]);
-
-      if([recPage1,recPage2,recPage3].some(p=>p.error))throw Error("อ่านประวัติจิตอาสาไม่สำเร็จ");
-      const records = [
-        ...(recPage1.data || []),
-        ...(recPage2.data || []),
-        ...(recPage3.data || []),
-      ];
-
-      const cardToRecordsMap: { [key: string]: any[] } = {};
-      if (profiles.length > 0 && records.length > 0) {
-        const profileIdToCard: { [key: string]: string } = {};
-        profiles.forEach((p) => {
-          if (p.id && p.student_id_card) {
-            profileIdToCard[p.id] = p.student_id_card.trim();
-          }
-        });
-
-        records.forEach((r) => {
-          const card = profileIdToCard[r.student_id];
-          if (card) {
-            if (!cardToRecordsMap[card]) cardToRecordsMap[card] = [];
-            cardToRecordsMap[card].push(r);
-          }
-        });
-      }
+      const token=(await supabase.auth.getSession()).data.session?.access_token;
+      if(!token)throw Error("กรุณาเข้าสู่ระบบใหม่");
+      const response=await fetch("/api/teacher/activity-preview?kind=VOLUNTEER_ADMIN",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+      if(!response.ok)throw Error("ตรวจสอบสิทธิ์และข้อมูลจิตอาสาไม่สำเร็จ");
+      const {records}=await response.json();
+      if(requestId.current!==seq)return;
+      const cardToRecordsMap:Record<string,any[]>=Object.create(null);
+      for(const row of records)(cardToRecordsMap[row.card]??=[]).push(row);
 
       let totalSchoolStudents = 0;
       let totalSchoolPass = 0;

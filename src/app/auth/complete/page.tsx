@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
+import { myAccount } from "@/lib/sa-accounts";
 const SCHOOL_DOMAIN = "@chiangkham.ac.th";
 const PATH_BY_ROLE: Record<string, string> = {
   admin: "/admin",
@@ -140,6 +141,12 @@ export default function AuthCompletePage() {
         }
         if (hasCentralAccess && !isPrincipalSportsAdmin) {
           if (mounted) router.replace("/group-sports/certificates/central");
+          return;
+        }
+        if (isCkwAccount && /^\d{4,12}@chiangkham\.ac\.th$/.test(email)
+          && (role==="student" || (!profile && !profileError && !hasSportsAccess))) {
+          await myAccount();
+          if(mounted) router.replace("/student");
           return;
         }
         if (isCkwAccount && destination) {

@@ -212,12 +212,13 @@ async function detail(caller:SupabaseClient,masterClient:SupabaseClient,kind:str
   return {rows,history,historyLoaded:includeHistory,unmatched,duplicateCollapsed,matchedRosterCount:legacyRows.length};
 }
 async function volunteer(req:NextRequest){
-  const {caller}=await verifiedCaller(req);
+  const {caller,url,secret,auth}=await verifiedCaller(req);
   const view=req.nextUrl.searchParams.get("view")??"ALL";
   if(!["ALL","PENDING","APPROVED","SUMMARY"].includes(view))throw new Denied("ตัวเลือกข้อมูลไม่ถูกต้อง",400);
   // SA-13 validates approved current-year advisor email, verified Google identity and conflicting teacher_id.
   const {data,error}=await caller.rpc("sa_advisor_my_class_23a");
   if(error||!data||!Array.isArray(data.rooms))throw new Denied("ไม่สามารถยืนยันห้องที่ปรึกษาปีปัจจุบัน",403);
+  const profileReader=createClient(url,secret,{auth});
   const rooms=(data.rooms as {grade:string;room:string;students:{student_card:string;name:string;no:number|null}[]}[]);
   const assignments=rooms.map(r=>({grade_level:r.grade,classroom:r.room}));
   const students:Row[]=[];let missing=0;
@@ -228,7 +229,7 @@ async function volunteer(req:NextRequest){
     const profiles:Row[]=[];
     for(let start=0;start<cards.length;start+=80){
       const chunk=cards.slice(start,start+80);
-      profiles.push(...await readAll(caller,"profiles","id,student_id_card,full_name,grade_level,classroom,role","id",q=>q.in("student_id_card",chunk)));
+      profiles.push(...await readAll(profileReader,"profiles","id,student_id_card,full_name,grade_level,classroom,role","id",q=>q.in("student_id_card",chunk)));
     }
     for(const [index,s] of room.students.entries()){
       const card=clean(s.student_card);
@@ -251,9 +252,51 @@ async function volunteer(req:NextRequest){
   records.sort((a,b)=>clean(b.created_at).localeCompare(clean(a.created_at)));
   return {assignments,students:view==="SUMMARY"||view==="ALL"?students:[],records,missing,year:data.academicYear};
 }
+// Only approved activity rows visible to this caller contribute to the dashboard.
+// Profile lookup keys come from those rows, never from request parameters.
+async function volunteerDashboard(req:NextRequest){
+ const url=process.env.NEXT_PUBLIC_SUPABASE_URL,anon=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+ secret=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
+ if(!url||!anon||!secret)throw new Denied("ตั้งค่าระบบไม่ครบ",503);
+ const auth={persistSession:false,autoRefreshToken:false,detectSessionInUrl:false};
+ const token=/^Bearer ([a-zA-Z0-9._-]+)$/.exec(req.headers.get("authorization")||"")?.[1];
+ const caller=createClient(url,anon,{auth,global:{headers:token?{Authorization:"Bearer "+token}:{}}});
+ const reader=createClient(url,secret,{auth});
+ const rows=await readAll(caller,"volunteer_records","id,student_id,hours,minutes,drive_url,activity_name,activity_date,created_at","id",q=>q.eq("status","APPROVED"));
+ const ids=[...new Set(rows.map(r=>clean(r.student_id)).filter(Boolean))];
+ const levels=new Map<string,string>();
+ for(let i=0;i<ids.length;i+=80){
+   const batch=ids.slice(i,i+80);
+   for(const p of await readAll(reader,"profiles","id,grade_level","id",q=>q.in("id",batch)))
+     levels.set(clean(p.id),gradeKey(p.grade_level));
+ }
+ const mins=(r:Row)=>Number(r.hours||0)*60+Number(r.minutes||0);
+ const total=rows.reduce((n,r)=>n+mins(r),0);
+ const grades=[1,2,3,4,5,6].map(g=>{
+   const group=rows.filter(r=>levels.get(clean(r.student_id))===String(g));
+   return {grade:"ม."+g,count:group.length,totalHours:Math.floor(group.reduce((n,r)=>n+mins(r),0)/60)};
+ });
+ const gallery=rows.filter(r=>/^https?:\/\//i.test(clean(r.drive_url))).sort((a,b)=>clean(b.created_at).localeCompare(clean(a.created_at)))
+ .map(({id,activity_name,activity_date,drive_url,hours,minutes})=>({id,activity_name,activity_date,drive_url,hours,minutes}));
+ return {stats:{totalHours:Math.floor(total/60),totalMinutes:total%60,totalApprovedRecords:rows.length,totalStudents:ids.length},grades,gallery};
+}
+async function volunteerAdmin(req:NextRequest){
+ const {url,secret,auth,email,userId,caller}=await verifiedCaller(req);
+ const reader=createClient(url,secret,{auth});
+ const admin=(process.env.STUDENT_ADMIN_EMAILS||"").split(",").map(s=>s.trim().toLowerCase()).includes(email);
+ if(!admin)throw new Denied("สำหรับแอดมินเท่านั้น");
+ const role=await reader.from("profiles").select("role").eq("id",userId).single();
+ if(role.error||role.data?.role!=="admin")throw new Denied("สำหรับแอดมินเท่านั้น");
+ const profiles=await readAll(reader,"profiles","id,student_id_card","id",q=>q.eq("role","student"));
+ const codes=new Map(profiles.map(p=>[clean(p.id),clean(p.student_id_card)]));
+ const rows=await readAll(caller,"volunteer_records","id,student_id,hours,minutes","id",q=>q.eq("status","APPROVED"));
+ return {records:rows.map(row=>({card:codes.get(clean(row.student_id)),hours:row.hours,minutes:row.minutes})).filter(r=>r.card)};
+}
 export async function GET(req:NextRequest){
   try{
     const kind=req.nextUrl.searchParams.get("kind");
+    if(kind==="VOLUNTEER_DASHBOARD")return reply(await volunteerDashboard(req));
+    if(kind==="VOLUNTEER_ADMIN")return reply(await volunteerAdmin(req));
     if(kind==="VOLUNTEER")return reply(await volunteer(req));
     if(kind!=="CLUB"&&kind!=="UNIFORM")return reply({error:"ประเภทกิจกรรมไม่ถูกต้อง"},400);
     if(kind==="CLUB")return reply(await clubPreview(req));

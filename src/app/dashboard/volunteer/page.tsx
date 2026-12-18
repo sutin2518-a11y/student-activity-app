@@ -14,53 +14,23 @@ export default function VolunteerDashboardPage() {
   const [gradeStats, setGradeStats] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchDashboardData();
-  }, []);
-
-  const fetchDashboardData = async () => {
-    setLoading(true);
-
-    // ดึงรายการที่อนุมัติแล้วทั้งหมด
-    const { data: approvedData } = await supabase
-      .from("volunteer_records")
-      .select("*, profiles(full_name, grade_level, classroom)")
-      .eq("status", "APPROVED")
-      .order("created_at", { ascending: false });
-
-    if (approvedData) {
-      // 1. คำนวณชั่วโมงรวมทั้งโรงเรียน
-      const totalMins = approvedData.reduce((sum, r) => sum + (r.hours || 0) * 60 + (r.minutes || 0), 0);
-      const uniqueStudents = new Set(approvedData.map((r) => r.student_id)).size;
-
-      setStats({
-        totalHours: Math.floor(totalMins / 60),
-        totalMinutes: totalMins % 60,
-        totalApprovedRecords: approvedData.length,
-        totalStudents: uniqueStudents,
-      });
-
-      // 2. ดึงรายการที่มีรูปภาพแสดงในแกลเลอรี
-      setGallery(approvedData.filter((r) => r.drive_url && r.drive_url.length > 0));
-
-      // 3. สรุปจำแนกตามระดับชั้น (ม.1 - ม.6)
-      const grades = ["ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6"];
-      const gSummary = grades.map((g) => {
-        const itemInGrade = approvedData.filter((r) => r.profiles?.grade_level === g || r.profiles?.grade_level === g.replace("ม.", ""));
-        const mins = itemInGrade.reduce((sum, r) => sum + (r.hours || 0) * 60 + (r.minutes || 0), 0);
-        return {
-          grade: g,
-          totalHours: Math.floor(mins / 60),
-          count: itemInGrade.length,
-        };
-      });
-
-      setGradeStats(gSummary);
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    async function load(){
+      try{
+        const token=(await supabase.auth.getSession()).data.session?.access_token;
+        const res=await fetch("/api/teacher/activity-preview?kind=VOLUNTEER_DASHBOARD",{cache:"no-store",headers:token?{Authorization:"Bearer "+token}:{}});
+        if(!res.ok)throw Error();
+        const data=await res.json();
+        if(live){setStats(data.stats);setGradeStats(data.grades);setGallery(data.gallery);}
+      }catch{if(live)setFailed(true);}
+      finally{if(live)setLoading(false);}
     }
-
-    setLoading(false);
-  };
-
+    void load();return()=>{live=false;};
+  },[]);
+  if(failed)return <p role="alert" className="p-6">โหลดรายงานจิตอาสาไม่สำเร็จ กรุณาลองใหม่</p>;
+  if(loading)return <p role="status" className="p-6">กำลังโหลดรายงานจิตอาสา…</p>;
   return (
     <div className="min-h-screen bg-slate-50 font-sans p-6 text-slate-800">
       <div className="max-w-6xl mx-auto space-y-6">
@@ -128,9 +98,7 @@ export default function VolunteerDashboardPage() {
                   </div>
                   <div className="p-3 space-y-1">
                     <p className="font-bold text-slate-800 text-xs truncate">{item.activity_name}</p>
-                    <p className="text-[11px] text-blue-600 font-bold">
-                      {item.profiles?.full_name} (ม.{item.profiles?.grade_level}/{item.profiles?.classroom})
-                    </p>
+                    
                     <div className="flex justify-between items-center text-[10px] text-slate-400 pt-1 border-t">
                       <span>📅 {new Date(item.activity_date).toLocaleDateString("th-TH")}</span>
                       <span className="font-bold text-emerald-700">⏱️ {item.hours} ชม. {item.minutes || 0} น.</span>

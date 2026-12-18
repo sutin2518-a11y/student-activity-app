@@ -23,6 +23,7 @@ const adminMenus: MenuItem[] = [
     title: "จัดการทะเบียนนักเรียน",
     href: "/admin/students",
   },
+  { icon:"🔐",title:"บัญชีนักเรียน",href:"/admin/student-accounts" },
   {
     icon: "👩‍🏫",
     title: "ทะเบียนครูและครูที่ปรึกษา",

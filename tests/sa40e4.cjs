@@ -1,0 +1,112 @@
+// Run from repository root with @electric-sql/pglite available. In-memory only.
+const { PGlite } = require("@electric-sql/pglite"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs");
+const sql = (name) => fs.readFileSync("sql act/" + name, "utf8");
+async function run() {
+  const db = new PGlite();
+  const legacy = sql("01-SA-39G-club-admission-apply.sql");
+  const uid = "00000000-0000-0000-0000-000000000001",
+    admin = "00000000-0000-0000-0000-000000000002";
+  await db.exec(`
+create role anon; create role authenticated; create role service_role;
+create schema auth;
+create table auth.users(id uuid,email text,email_confirmed_at timestamptz);
+insert into auth.users values ('${uid}','s@chiangkham.ac.th',now()),('${admin}','a@chiangkham.ac.th',now());
+create table profiles(id uuid,role text,student_id_card text);
+insert into profiles values ('${uid}','student','1234'),('${admin}','admin',null);
+create table system_settings(academic_year text);insert into system_settings values ('2569');
+create table sa_teacher_directory_22b(directory_email text);
+create table student_database(student_id_card text,full_name text,grade_level text,classroom text,no int,is_active boolean);
+insert into student_database values ('1234','Demo','ม.3','12',1,true),('1235','Other','ม.3','12',2,true);
+create table club_activities(academic_year text,student_id text,full_name text,grade_level text,classroom text,no int,club_name text);
+create table sa_club_order_registry_24b(academic_year text,order_no int,title text,is_active boolean,transcription_reviewed boolean);
+insert into sa_club_order_registry_24b values ('2569',1,'Club',true,true);
+create table sa_club_group_review_24b(academic_year text,suggested_order_no int,source_title text,approved boolean,suggestion_type text);
+insert into sa_club_group_review_24b values ('2569',1,'Club',true,'EXACT_TITLE');
+create table sa_club_adviser_registry_24b(academic_year text,order_no int,is_active boolean,approved boolean,review_status text,candidate_master_teacher_id int);
+insert into sa_club_adviser_registry_24b values ('2569',1,true,true,'ADMIN_CONFIRMED',1);
+create table sa40e2_club_rules(academic_year text,order_no int,registry_title text,confirmed boolean,condition_text text,capacity_override int);
+insert into sa40e2_club_rules values ('2569',1,'Club',true,'ม.ปลาย',null);
+`);
+  await db.exec(
+    legacy.slice(
+      legacy.indexOf("CREATE TABLE public.sa39g_club_requests"),
+      legacy.indexOf("GRANT EXECUTE ON FUNCTION public.sa39g_club_action"),
+    ),
+  );
+  await db.exec(sql("SA-40E3-club-catalog.sql"));
+  for (let i = 0; i < 2; i++) await db.exec(sql("SA-40E4.sql"));
+  const one = async (q, p = []) =>
+    (await db.query("select " + "(SELECT " + q + ") as v", p)).rows[0].v;
+  for (const [rule, g, h, sp, w] of [
+    ["ม.ปลาย", "ม.3", "12", null, "DENY"],
+    ["ม.ต้น", "ม.4", "1", null, "DENY"],
+    ["ม.4-6", "ม.5", "1", null, "OK"],
+    ["เฉพาะ ม.3/12 ม.4/12", "ม.3", "12", null, "OK"],
+    ["เฉพาะ ม.4/11, 5/11, 6/11", "ม.5", "11", null, "OK"],
+    ["เฉพาะ ม.1/12", "ม.1", "1", null, "DENY"],
+    ["ห้องเรียนพิเศษ", "ม.1", "1", null, "REVIEW"],
+    ["ห้องเรียนพิเศษ", "ม.1", "1", false, "DENY"],
+    ["ห้องเรียนพิเศษ", "ม.1", "1", true, "OK"],
+    ["ทุกระดับชั้น กีฬา", "ม.5", "1", null, "REVIEW"],
+  ])
+    assert.equal(
+      await one("sa40e4_match($1,$2,$3,$4)", [rule, g, h, sp]),
+      w,
+      rule,
+    );
+  const cat = () => one("c from sa40e4_catalog($1) c", [uid]);
+  assert.equal((await cat()).vacancy, 20);
+  assert.equal((await cat()).eligibility, "DENY");
+  assert.equal(
+    (await one("c from sa40e4_catalog($1,'ม.4','1',false) c", [admin]))
+      .eligibility,
+    "OK",
+  );
+  const apply = (a, p) =>
+    one("sa39g_club_action($1,$2,$3,$4)", [
+      a,
+      a === "SUBMIT" ? uid : admin,
+      (a === "SUBMIT" ? "s" : "a") + "@chiangkham.ac.th",
+      JSON.stringify(p),
+    ]);
+  const payload = {
+    order_no: 1,
+    source_title: "Club",
+    student_code: "1234",
+    claimed_name: "Demo",
+    reason: "test",
+    confirmed: true,
+  };
+  await assert.rejects(apply("SUBMIT", payload), /SA40E4_DENY/);
+  await assert.rejects(
+    apply("SUBMIT", { ...payload, student_code: "1235" }),
+    /SA40E4_LINK/,
+  );
+  await db.exec(
+    "update sa40e2_club_rules set condition_text='ม.ต้น',capacity_override=1",
+  );
+  const req = await apply("SUBMIT", payload);
+  await assert.rejects(apply("SUBMIT", payload), /REQUEST_EXISTS/);
+  assert.equal((await cat()).vacancy, 1);
+  const approve = { request_id: req.id, confirmed: true };
+  await db.exec("update sa40e2_club_rules set condition_text='ทดสอบทักษะ'");
+  await assert.rejects(apply("APPROVE", approve), /SA40E4_REVIEW/);
+  await apply("APPROVE", { ...approve, verified_rule: "ทดสอบทักษะ" });
+  assert.equal((await cat()).vacancy, 0);
+  await assert.rejects(
+    apply("ASSIGN", { ...payload, student_code: "1235" }),
+    /SA40E4_FULL/,
+  );
+  assert.equal(await one("count(*)::int from club_activities"), 1);
+  await db.exec(sql("SA-40E4-check-readonly.sql"));
+  await db.exec(sql("SA-40E4-rollback.sql"));
+  assert.equal(await one("count(*)::int from club_activities"), 1);
+  console.log("PASS SA40E4");
+  await db.close();
+}
+run().catch((e) => {
+  console.error(e.message, e.where, e.position);
+  process.exitCode = 1;
+});
