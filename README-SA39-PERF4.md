@@ -1,7 +1,0 @@
-# SA-39-PERF.4
-ฐาน: SA39-PERF3-source.zip (API เช็คชื่อและหน้ารายงานเดิม); ไม่ทับไฟล์คำขอ 3B.
-ติดตั้ง src และ tests ตาม path เดิม ไม่ต้อง SQL หรือเพิ่ม dependency.
-Admin เดิมเข้าผ่าน /admin/club-attendance; ผู้ติดตามเข้าผ่าน /club-monitor หลัง login Google โรงเรียน.
-กำหนด STUDENT_CLUB_MONITOR_EMAILS ใน .env.local และ Vercel (server-only, ไม่ใช้ NEXT_PUBLIC) เป็นอีเมลจริงของหัวหน้างาน/ผู้บริหาร คั่นด้วย comma. ห้ามใส่ wildcard หรือบัญชีทั่วไป. Restart/redeploy เมื่อเปลี่ยน env. ไม่เพิ่มรายชื่อจริงโดยอัตโนมัติ. สิทธิ์ติดตามใช้เฉพาะ GET monitor-report/monitor-detail; POST และโหมดเดิมใช้สิทธิ์เดิม. ผู้ติดตามที่เป็นครูยังเช็คชื่อกลุ่มตนเองได้ตามสิทธิ์เดิม.
-รายงานใช้กลุ่มสมัครที่จับคู่แล้ว ไม่ใช่จำนวนชุมนุมตามคำสั่ง. ผลรวมเป็นจำนวนสถานะที่บันทึก ไม่ใช่นักเรียนไม่ซ้ำ; รายชื่อที่แสดงคือทะเบียนปัจจุบัน ไม่ใช่ snapshot วันอดีต. วันไม่มีผลไม่ถือเป็นการขาดเช็คชื่อ; ช่วงภาคเรียนเป็นค่าเริ่มต้นที่แก้ได้. CSV เปิด Excel ได้ (ส่งออกตามตัวกรอง); ไม่มีการเขียนข้อมูล. รายชื่อผู้บันทึกจาก profiles ถ้าไม่พบแสดงว่าไม่พบชื่อ.
-ทดสอบ node tests/sa39-perf4-static-test.cjs, node tests/sa39-perf2-on-demand-test.cjs, npm run build, npm run dev. ทดสอบจริงทั้ง admin / monitor / teacher / student; monitor ดูทุกกลุ่มได้และไม่มีสิทธิ์ POST ข้ามกลุ่ม; teacher/student ที่ไม่ได้ allowlist ต้องไม่อ่าน report/detail; เปรียบเทียบผลรายวันกับข้อมูลเดิม. ตรวจปริมาณข้อมูลเมื่อเลือกทั้งภาคเรียน. หน้า /club-monitor ต้องตรวจว่า middleware/layout โปรเจกต์จริงไม่บล็อกผู้ติดตาม. ยังไม่มีการทดสอบกับโปรเจกต์เต็มหรือ Supabase จริง.

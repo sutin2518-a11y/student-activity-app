@@ -43,6 +43,7 @@ const adminMenus: MenuItem[] = [
     title: "จัดการทะเบียนเครื่องแบบ",
     href: "/admin/uniform",
   },
+  { icon: "📜", title: "ทะเบียนวุฒิครูผู้กำกับ", href: "/admin/uniform/qualifications" },
   {
     icon: "📥",
     title: "นำเข้าเครื่องแบบ (CSV)",

@@ -1,7 +1,0 @@
-SA-40B.1 — Searchable Dropdown standard
-Base: student-activity-app-SA39-LATEST.zip + SA-40A + SA-40B (install those first).
-Stop dev, overlay src and tests, then run node tests/sa40b1-searchable-select-test.cjs, node tests/sa40a-club-ui-test.cjs, node tests/sa40b-club-calendar-test.cjs, npm run build, npm run dev.
-13 long native selects replaced across 8 SA pages; reuse ClubChoicePicker via controlled string adapter. Typing and Escape preserve selection. Choosing existing value is a no-op. Empty/special values remain explicit options. Existing save/approval callbacks remain unchanged.
-Primary check /admin/clubs: groups tab, advisers tab, add adviser modal. Search by number/name and teacher name/email; open arrow to see all. Verify typing does not unapprove row, select different value and verify original save behavior. Also verify /teacher/club/summary, /teacher/club/evaluation, /admin/teachers, /admin/uniform, /admin/volunteer-reports, /teacher/uniform and /club-monitor.
-Existing teacher/student pickers retained. Small fixed status/term filters and sports untouched; no new SQL/API/dependencies. Existing free-text/datalist teacher name field not converted because it permits manual names.
-Tests: 33 SA scripts passed with global TypeScript in extracted baseline + patches; two existing test loaders updated to stub shared component import, new mock exercises 119 options and checks 13 call sites. No full Next build, browser or real database test here. Do not deploy until local build and UI checks pass.

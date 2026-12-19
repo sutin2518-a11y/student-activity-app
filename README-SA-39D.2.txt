@@ -1,8 +1,0 @@
-SA-39D.2 — Admin evaluation and pending monitor
-Requires SA-39D database migration and SA-39C Hotfix 2 (already installed in current workflow). No SQL changes. Includes SA-39D.1 bulk helper. Copy src and tests over existing project.
-
-Admin menu: /admin/club-evaluation. Choose semester, click Show, filter unfinished groups. Click Evaluate on a group, choose evidence dates and Show, review records and choose PASS/FAIL. Pending-only fills draft without changing existing results; full-group pass warns about FAIL changes. Explicit Save required, revision and roster validation retained. No cross-group mass write. No deadline or semester calendar configured; report is based on selected semester, not automatic overdue status. Unmatched roster rows and unmapped groups must be resolved separately. Monitor reads minimal master and membership fields plus evaluation snapshots once per request, no attendance history; no student details returned.
-Admin requires existing verified school Google identity, admin profile and STUDENT_ADMIN_EMAILS allowlist. Existing audit trigger records actual auth user ID and time; no extra role or reason column. Existing results retained except explicit edits.
-
-Tests: node tests/sa39a-club-attendance-test.cjs; node tests/sa39d1-bulk-pass-test.cjs; node tests/sa39-perf2-on-demand-test.cjs; node tests/sa39c-prerender-date-test.cjs; npm run build; npm run dev.
-Before production, test actual admin and teacher accounts, inspect actual saved results and audit. Do not save synthetic student evaluations to production. Full project build and live Supabase not tested in patch preparation.

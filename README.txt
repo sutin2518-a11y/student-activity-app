@@ -1,1 +1,0 @@
-SA-39-PERF.3B: direct admin ASSIGN using existing SQL RPC. Includes 3A. No SQL migration. Search limited to 50 rows. Pending check at API is not transactional; existing RPC prevents duplicate memberships. Test build and real accounts before deploy. Not a pending request workflow.

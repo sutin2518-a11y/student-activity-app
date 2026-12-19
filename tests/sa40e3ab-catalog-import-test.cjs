@@ -1,8 +1,0 @@
-const fs=require('node:fs'),assert=require('node:assert/strict'),ts=require('typescript');
-const read=p=>fs.readFileSync(p,'utf8');
-const seeds=JSON.parse(read('src/app/api/admin/club-rules/excel-seed.json'));
-assert.equal(seeds.length,115);assert.equal(new Set(seeds.map(x=>x.order_no)).size,115);assert.ok(seeds.every(x=>x.condition.trim()&&x.source&&(!x.capacity||x.reason)));assert.deepEqual([24,58,110,111].filter(n=>seeds.some(x=>x.order_no===n)),[]);
-const ui=read('src/components/sa/ClubAdmissionCatalog.tsx');assert.match(ui,/filter==='vacant'&&r.vacancy!==null&&r.vacancy>0/);assert.match(ui,/md:grid-cols-2/);assert.match(ui,/สมัครชุมนุม/);
-const sql=read('sql act/SA-40E3AB-import-teacher.sql');assert.match(sql,/EXISTS\(SELECT 1 FROM public.sa40e2_club_rules/);assert.match(sql,/sa40e2_save_rule\(c.order_no,c.title,0/);assert.match(sql,/sa40e3ab_teacher_orders\(p_actor,p_email\)/);assert.match(sql,/a.review_status='ADMIN_CONFIRMED'/);assert.match(sql,/IS DISTINCT FROM p_revision/);assert.match(sql,/INSERT INTO public.sa40e2_club_rules_audit/);assert.doesNotMatch(sql,/\b(?:INSERT INTO|UPDATE|DELETE FROM) public\.club_activities\b/i);
-for(const f of ['src/app/api/admin/club-rules/route.ts','src/app/admin/clubs/ClubAdmissionRules.tsx','src/app/student/club/page.tsx','src/components/sa/ClubAdmissionCatalog.tsx','src/app/api/teacher/club-rules/route.ts','src/app/teacher/club/rules/page.tsx','src/app/teacher/club/page.tsx']){const d=ts.transpileModule(read(f),{fileName:f,compilerOptions:{jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2020},reportDiagnostics:true}).diagnostics;assert.equal(d.filter(x=>x.category===ts.DiagnosticCategory.Error).length,0,f);}
-console.log('PASS_SA40E3AB_CATALOG_IMPORT_STATIC');

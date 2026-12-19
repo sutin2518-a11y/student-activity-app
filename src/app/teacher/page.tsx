@@ -21,6 +21,8 @@ export default function TeacherPortalHub() {
           <span aria-hidden="true">→</span>
         </Link>
 
+        <Link prefetch={false} href="/teacher/uniform/qualifications" className="flex items-center justify-between rounded-2xl border border-red-200 bg-white p-4 text-red-800 shadow-sm hover:bg-red-50"><span className="font-bold">📜 ทะเบียนวุฒิครูผู้กำกับ · เพิ่มหรือแก้ไขวุฒิของฉัน</span><span aria-hidden="true">→</span></Link>
+
         {/* เมนูการ์ด 3 หมวดหมู่หลัก */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           

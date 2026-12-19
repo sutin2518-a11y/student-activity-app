@@ -250,6 +250,7 @@ export default function TeacherUniformPage() {
                 {isAdminViewer ? "ผู้ดูแลระบบ · ทุกระดับชั้น (อ่านอย่างเดียว)" : "เฉพาะระดับชั้นที่ได้รับมอบหมาย"}
               </span>
             </div>
+            <Link prefetch={false} href="/teacher/uniform/qualifications" className="mt-3 inline-flex rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-bold text-red-800 hover:bg-red-100">📜 ทะเบียนวุฒิครูผู้กำกับ · บันทึกวุฒิของฉัน</Link>
             <p className="text-xs text-slate-500 mt-1">
               จัดการเวลาเรียนและประเมินผล (เกณฑ์เดิม 14 ครั้งจาก 18 ครั้ง (77.8%) — โปรดตรวจระเบียบก่อนปรับเกณฑ์)
             </p>
