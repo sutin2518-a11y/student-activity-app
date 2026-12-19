@@ -1,4 +1,5 @@
 'use client';
+import { registrationAlert, registrationInvalid } from "@/lib/group-sports/sports-dialog";
 import RegisteredSchoolsList from "@/components/group-sports/RegisteredSchoolsList";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -238,16 +239,19 @@ export default function AthleticsSchoolSheet({onOpenStandardRegistration,onSaved
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const saveAndRelay = submitter?.getAttribute('data-after-save') === 'relay';
     setNotice('');setError('');setSavedReceipt(null);
-    if(!canRegister){setError('บัญชีนี้ไม่มีสิทธิ์สมัครหลายรายการให้โรงเรียนที่เลือก');return;}
+    const invalid=(message:string)=>{setError(message);void registrationAlert.validation(message);};
+    if(!canRegister){invalid('บัญชีนี้ไม่มีสิทธิ์สมัครหลายรายการให้โรงเรียนที่เลือก');return;}
     if(!fullName.trim() || !coachName.trim() || !/^\+?\d{9,15}$/.test(coachPhone.replace(/[ ()-]/g,'')) || selected.length===0){
-      setError('กรอกชื่อนักกีฬา ครูผู้ควบคุม เบอร์โทรศัพท์ และเลือกรายการอย่างน้อย 1 รายการ');return;
+      invalid('กรอกชื่อนักกีฬา ครูผู้ควบคุม เบอร์โทรศัพท์ และเลือกรายการอย่างน้อย 1 รายการ');return;
     }
-    if(selected.some(id=>existingInSelected.has(id))){setError('มีรายการที่นักกีฬาคนนี้สมัครแล้ว กรุณายกเลิกการเลือกรายการที่ซ้ำ');return;}
-    if((!!coach2Name.trim() !== !!coach2Phone.trim()) || (!!coach3Name.trim() !== !!coach3Phone.trim())) {setError('ระบุชื่อและเบอร์โทรผู้ควบคุมเพิ่มเติมเป็นคู่');return;}
+    if(selected.some(id=>existingInSelected.has(id))){invalid('มีรายการที่นักกีฬาคนนี้สมัครแล้ว กรุณายกเลิกการเลือกรายการที่ซ้ำ');return;}
+    if((!!coach2Name.trim() !== !!coach2Phone.trim()) || (!!coach3Name.trim() !== !!coach3Phone.trim())) {invalid('ระบุชื่อและเบอร์โทรผู้ควบคุมเพิ่มเติมเป็นคู่');return;}
     const coaches=[{name:coachName.trim(),phone:coachPhone.trim()},...([[coach2Name,coach2Phone],[coach3Name,coach3Phone]].filter(([n])=>n.trim()).map(([name,phone])=>({name:name.trim(),phone:phone.trim()})))];
     if(canAdminRegister && !(await sportsConfirm(`ยืนยันการสมัครแทน ${school?.name||'โรงเรียนที่เลือก'}\nนักกีฬา: ${activeName}\nรายการที่สมัคร: ${selected.length} รายการ\nกรุณาตรวจสอบว่าเลือกโรงเรียนถูกต้อง`))) return;
     const submittedEvents = activeIndividual.filter(e=>selected.includes(e.id)).map(e=>e.sport_name.replace(/^กรีฑา\s*/,''));
     const expectedCount = selected.length;
+    let committed=false;
+    const successText=(school?.name||'โรงเรียนที่เลือก')+' · สมัครกรีฑา '+expectedCount+' รายการ';
     setBusy(true);
     try {
       const result=await supabase.rpc('sports_ath_school_register_many_v1',{
@@ -260,9 +264,12 @@ export default function AthleticsSchoolSheet({onOpenStandardRegistration,onSaved
       const returnedCount=(result.data as {count?:number}|null)?.count;
       // Do not announce success for an unexpected partial response; review server outcome first.
       if(returnedCount !== expectedCount){
-        setError('เซิร์ฟเวอร์ตอบจำนวนรายการไม่ตรงกับที่เลือก กรุณาตรวจสอบใบสมัครก่อนส่งซ้ำ');
+        const note='เซิร์ฟเวอร์ตอบจำนวนรายการไม่ตรงกับที่เลือก';
+        setError(note+' กรุณาตรวจสอบใบสมัครก่อนส่งซ้ำ');
+        await registrationAlert.uncertain(note);
         return;
       }
+      committed=true;
       const receipt:AthleticsRegistrationReceipt = {
         schoolName:school?.name||'โรงเรียนที่เลือก',
         schoolId,
@@ -276,15 +283,26 @@ export default function AthleticsSchoolSheet({onOpenStandardRegistration,onSaved
       setNotice(`บันทึกสำเร็จ ${expectedCount} รายการ — ${activeName}`);
       // The relay form remains the existing team-registration form. Never submit a team implicitly.
       if(saveAndRelay && onSavedAndOpenRelay){
+        await registrationAlert.success(successText+'\nกดตกลงเพื่อไปสมัครวิ่งผลัด');
         onSavedAndOpenRelay(receipt);
         return;
       }
       try {
         await loadSchoolData(schoolId,events);
+        await registrationAlert.success(successText);
       } catch(refreshError) {
+        await registrationAlert.partial('โหลดใบแยกประเภทไม่สำเร็จ กรุณารีเฟรชเพื่อตรวจสอบ');
         setError('บันทึกใบสมัครสำเร็จแล้ว แต่การรีเฟรชใบแยกประเภทไม่สำเร็จ กรุณากดโหลดหน้าใหม่เพื่อตรวจสอบ อย่ากดบันทึกซ้ำ');
       }
-    }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+    }catch(e){
+      if(committed){
+        const note="บันทึกรายการแล้ว แต่เปิดข้อมูลล่าสุดไม่ได้";
+        setError(note);await registrationAlert.partial(note);
+      }else{
+        setError(e&&typeof e==="object"&&"message" in e?String(e.message):String(e));
+        await registrationAlert.failure(e);
+      }
+    }finally{setBusy(false);}
   }
   return <>
     <section className="rounded-2xl border border-blue-200 bg-white p-4 shadow-sm sm:p-5">
@@ -318,7 +336,7 @@ export default function AthleticsSchoolSheet({onOpenStandardRegistration,onSaved
         <span><b>สิทธิ์บัญชีปัจจุบัน:</b> ดูรายชื่อและพิมพ์ใบแยกประเภทได้ และไม่มีสิทธิ์ลงทะเบียนหลายรายการให้โรงเรียนที่เลือก กรุณาเข้าสู่ระบบด้วยบัญชีโรงเรียนที่ได้รับมอบหมายหรือให้แอดมินหลักตรวจสิทธิ์</span>
         <a href="/group-sports/login" className="rounded-lg border border-amber-300 bg-white px-3 py-2 font-semibold text-amber-950 hover:bg-amber-100">หน้าเข้าสู่ระบบโรงเรียน</a>
       </div>}
-      {canRegister&&!!school&&<form id="ath-school-multi-registration-form" onSubmit={submit} className="scroll-mt-5 rounded-xl border border-emerald-200 p-3 sm:p-4">
+      {canRegister&&!!school&&<form id="ath-school-multi-registration-form" onInvalidCapture={registrationInvalid} onSubmit={submit} className="scroll-mt-5 rounded-xl border border-emerald-200 p-3 sm:p-4">
         <h3 className="text-base font-black">สมัครหลายรายการในครั้งเดียว</h3>
         {canAdminRegister&&<p className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-950" role="note">แม่แอดมินกำลังลงทะเบียนแทน: <b>{school.name}</b> · ตรวจสอบโรงเรียนก่อนบันทึก</p>}
         <p className="mt-1 text-xs text-slate-500">รุ่นนี้มีทั้งหมด {currentEvents.length} รายการ · สมัครแบบรายบุคคล {activeIndividual.length} รายการ · สมัครแบบทีม {teamEvents.length} รายการ</p>

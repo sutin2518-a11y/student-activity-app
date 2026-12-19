@@ -1,4 +1,5 @@
 "use client";
+import Registration from "@/components/group-sports/Registration";
 import { Fragment as InlineMatchFragment } from "react";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 import Link from 'next/link';
@@ -66,7 +67,7 @@ export default function TableTennisDashboard(){
  
  {!eventMatches.length&&!loading&&<p className="mt-3 text-slate-500">ยังไม่มีโปรแกรมที่มองเห็นได้ · ตรวจ Migration 045 และสถานะรายการ</p>}</section>}
  {tab==='bracket'&&<section className={panel}><h2 className="mb-3 text-xl font-black">สายการแข่งขันแบบแพ้คัดออก</h2><div className="grid gap-3 lg:grid-cols-3">{['quarter','semifinal','final'].map((r,i)=><div key={r} className="space-y-2"><h3 className={`${colors[i]} rounded-lg p-3 font-bold text-white`}>{rounds[r]}</h3>{eventMatches.filter(m=>m.stage===r).map(m=><div key={m.id} className="rounded-xl border border-blue-200 p-3"><p className="text-xs text-slate-500">คู่ {m.match_no} · {m.status==='completed'?'จบแล้ว':'รอผล'}</p><p className="mt-2 font-bold">{m.team1_name} {m.score1??'–'}</p><p className="font-bold">{m.team2_name} {m.score2??'–'}</p><p className="text-xs text-slate-500">{m.source_participants}</p></div>)}</div>)}</div></section>}
- {tab==='registration'&&(event?<TableTennisRegistration key={event.id} eventId={event.id} status={event.status} code={code}/>:<section className={panel}>ยังไม่พบรายการแข่งขันรุ่นนี้</section>)}
+ {tab==='registration'&&<Registration sport="TT" code={code} eventId={event?.id} officialExpected={canScore}>{event?<TableTennisRegistration key={event.id} eventId={event.id} status={event.status} code={code}/>:<section className={panel}>ยังไม่พบรายการแข่งขันรุ่นนี้</section>}</Registration>}
  {tab==='rules'&&<section className={panel}><h2 className="text-xl font-black">ระเบียบการแข่งขัน</h2><p className="my-3">แพ้คัดออก 15 รายการ · ผู้แพ้รอบรองอันดับ 3 ร่วม · จำนวนเกมให้ผู้จัดยืนยันก่อนเผยแพร่ · ส่งรายชื่อก่อนแข่งขัน 10 นาที</p><p className="my-3 text-slate-700">{cfg.note||'ตรวจสอบกำหนดวันเวลาและโต๊ะก่อนใช้งาน'}</p><a href="/docs/tabletennis/tabletennis-2569.pdf" target="_blank" rel="noreferrer" className={btn}>เปิด PDF ระเบียบและโปรแกรมต้นฉบับ</a></section>}
  {canScore&&event&&<Link className={`${btn} inline-block`} href={`/group-sports/results/event?event=${encodeURIComponent(event.id)}`}>บันทึกอันดับรางวัล / เกียรติบัตร →</Link>}
  </div></main>;

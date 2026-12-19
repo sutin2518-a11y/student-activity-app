@@ -1,4 +1,5 @@
 "use client";
+import { registrationAlert } from "@/lib/group-sports/sports-dialog";
 import RegisteredSchoolsList from "@/components/group-sports/RegisteredSchoolsList";
 import McAwardsExport from "@/components/group-sports/McAwardsExport";
 import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
@@ -1178,8 +1179,15 @@ export default function GroupSportsDashboard() {
 
   async function addEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
     setRegistrationError("");
-    const showRegistrationError = (message: string) => {
+    setNotice("");
+    let committed = false;
+    const showRegistrationError = (message: string, kind: "validation"|"failure"|"uncertain"|"partial" = "validation") => {
+      if (kind === "uncertain") void registrationAlert.uncertain(message);
+      else if (kind === "partial") void registrationAlert.partial(message);
+      else if (kind === "failure") void registrationAlert.failure(message);
+      else void registrationAlert.validation(message);
       setRegistrationError(message);
       setError(message);
       // The source form may be many screens tall when several players are imported.
@@ -1283,7 +1291,9 @@ export default function GroupSportsDashboard() {
         });
         if (result.error) throw new Error(result.error.message);
         const records = result.data as {id:string;entry_name:string}[];
-        if (!Array.isArray(records) || records.length !== athletes.length) throw new Error("ผลการนำเข้าจากฐานข้อมูลไม่ครบ กรุณาตรวจสอบใบสมัคร");
+        if (!Array.isArray(records) || records.length !== athletes.length || records.some(row=>!row?.id)) {
+          return showRegistrationError("ฐานข้อมูลส่งผลการบันทึกกลับมาไม่ครบ", "uncertain");
+        }
         batchSaved = records.map(row=>({...payload,id:row.id,entry_name:row.entry_name,assistant_coach:assistant,coaches:normalizedCoaches,athlete_count:1} as Entry));
       } else if (chosenIsAthleticsRelay && !editEntry) {
         // SQL 079: resolve selected source athletes again server-side.
@@ -1294,12 +1304,16 @@ export default function GroupSportsDashboard() {
         });
         if (result.error) throw new Error(result.error.message);
         id = result.data as string;
-        if (!id) throw new Error("ฐานข้อมูลไม่ส่งรหัสใบสมัครกลับมา กรุณาตรวจสอบก่อนบันทึกซ้ำ");
+        
       } else {
         const result = await supabase.rpc(editEntry && !rosterAdmin ? "sports_school_edit_roster_v1" : "sports_register_roster",{p_entry:id||null,p_event:eventId,p_school:schoolId,p_name:entryName,p_coach:payload.coach_name,p_assistant:assistant||null,p_players:athletes,p_coaches:normalizedCoaches});
         if (result.error) throw new Error(result.error.message);
         id = result.data as string;
       }
+      if (!individualBatch && (!id || typeof id !== "string")) {
+        return showRegistrationError("ยังไม่ได้รับรหัสใบสมัครจากฐานข้อมูล", "uncertain");
+      }
+      committed = !isDemo;
       if (individualBatch) {
         setEntries(current=>[...batchSaved,...current]);
       } else {
@@ -1317,7 +1331,10 @@ export default function GroupSportsDashboard() {
           // Individual batch saves one separate entry per athlete. Photos are
           // attached to the corresponding entry at roster index 0.
           const targetEntryId = individualBatch ? batchSaved[index]?.id : id;
-          if (!athlete || !targetEntryId) continue;
+          if (!athlete || !targetEntryId) {
+            failedPhotos.push("ลำดับ " + (index + 1) + " ไม่พบข้อมูลสำหรับแนบรูป");
+            continue;
+          }
           try { await uploadAthletePhoto(targetEntryId, individualBatch ? 0 : index, athlete, file); }
           catch (cause) { failedPhotos.push(`${index + 1}: ${cause instanceof Error ? cause.message : "ไม่ทราบสาเหตุ"}`); }
         }
@@ -1329,7 +1346,13 @@ export default function GroupSportsDashboard() {
       setNotice(individualBatch ? `${isDemo ? "นำเข้าในโหมดสาธิต" : "รับข้อมูลลงทะเบียน"}กีฬาเดี่ยว ${batchSaved.length} คน (แยกใบสมัครรายคน) เรียบร้อยแล้ว · ตรวจตัวจริงที่สนามแข่งขัน` : isDemo ? "บันทึกการลงทะเบียนในโหมดสาธิตแล้ว" : "รับข้อมูลลงทะเบียนแล้ว · ตรวจตัวนักกีฬาและหลักฐานที่สนามแข่งขันในวันแข่งขันจริง");
       setFormOpen(false);
       if(lazyAthEntries && athAppliedSearch && !isDemo)setEntryReload(v=>v+1);
+      const summary = schoolName + " · " + sportEvent.sport_name + "\nบันทึกรายชื่อนักกีฬา " + athletes.length + " คน";
+      if (isDemo) await registrationAlert.demo(summary + "\nข้อมูลนี้อยู่ในโหมดสาธิตเท่านั้น");
+      else if (failedPhotos.length) await registrationAlert.partial(summary +
+        "\nกรุณาเปิด “ดูรายชื่อ” เพื่อแนบรูปอีกครั้ง ลำดับ " + failedPhotos.join(" · "));
+      else await registrationAlert.success(summary,editEntry?"แก้ไขใบสมัครสำเร็จ":"สมัครสำเร็จ");
     } catch (err) {
+      if (committed) return showRegistrationError("บันทึกใบสมัครแล้ว แต่ยังตรวจสอบข้อมูลหลังบันทึกไม่ครบ", "partial");
       const reason = err instanceof Error ? err.message : "ลงทะเบียนไม่สำเร็จ";
       const help = /PGRST202|Could not find the function|schema cache/i.test(reason)
         ? chosenIsAthleticsRelay ? "ฟังก์ชันทีมผลัดยังไม่พร้อม กรุณาติดตั้ง SQL 079 ก่อน" : "ตรวจสอบว่าได้ติดตั้ง SQL Migration 0015 และรีโหลด Schema Cache ของ Supabase แล้ว"
@@ -1338,7 +1361,7 @@ export default function GroupSportsDashboard() {
         : /duplicate key|23505/i.test(reason)
         ? "มีข้อมูลซ้ำในรายการนี้ โปรดตรวจสอบว่าเคยลงทะเบียนไว้แล้วหรือไม่"
         : "";
-      showRegistrationError(`${help ? `${help} — ` : ""}${reason}`);
+      showRegistrationError(`${help ? `${help} — ` : ""}${reason}`, "failure");
     } finally { setBusy(false); }
   }
 

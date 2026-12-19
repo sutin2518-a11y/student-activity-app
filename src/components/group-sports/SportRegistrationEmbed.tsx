@@ -1,4 +1,5 @@
 "use client";
+import { bindRegistrationFrame } from "@/lib/group-sports/sports-dialog";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -32,6 +33,11 @@ export default function SportRegistrationEmbed({ sport, title, onOpenAthleticsSh
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (frame) return bindRegistrationFrame(frame);
+  }, [sport]);
 
   const src = `/group-sports?section=registration&sport=${encodeURIComponent(sport)}&embed=1${sport === "athletics" && savedReceipt?.schoolId ? `&relay_school=${encodeURIComponent(savedReceipt.schoolId)}` : ""}`;
 

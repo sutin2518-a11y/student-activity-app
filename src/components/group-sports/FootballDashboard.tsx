@@ -1,4 +1,6 @@
 "use client";
+import { registrationAlert, registrationInvalid } from "@/lib/group-sports/sports-dialog";
+import Registration, {AthleteFields} from "@/components/group-sports/Registration";
 import RegisteredSchoolsList from "@/components/group-sports/RegisteredSchoolsList";
 import {RegistrationEntrySearch,useRegistrationEntrySearch,readRegistrationEntries} from "@/components/group-sports/RegistrationEntrySearch";
 import SchoolLateRosterAppend from "@/components/group-sports/SchoolLateRosterAppend";
@@ -193,18 +195,25 @@ export default function FootballDashboard(){
   setPlayers(details.players.map(p=>({...parseDisplayName(p.full_name),student_code:p.student_code||"",birth_date:p.birth_date||"",jersey_number:p.jersey_number==null?"":String(p.jersey_number),player_role:p.player_role||"",player_note:p.player_note||""})));
   setCoaches(details.coaches?.length?details.coaches.map(c=>({name:c.name,phone:c.phone})):[newCoach()]);
   setManagerName(details.coaches?.[0]?.manager_name||"");setManagerPhone(details.coaches?.[0]?.manager_phone||"");setManagerPhoto(undefined);setImportPreview(null);setTab("registration");
- }catch(e){setError(errorText(e));}finally{setBusy(false);}}
- async function register(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy||!selectedEvent||!schoolId||!canRegister||!eligibleSchools.some(s=>s.id===schoolId))return;
-  if(!players.length||players.length>20){setError("ระบุรายชื่อนักกีฬา 1–20 คน");return;}
-  if(!selectedEntry&&savedEntries.some(x=>x.school_id===schoolId)){setError("โรงเรียนนี้มีใบสมัครแล้ว กรุณาเปิดใบสมัครเดิมเพื่อแก้ไขหรือแนบรูป");return;}
-  if(importPreview){setError("กรุณากด ใช้รายชื่อในฟอร์ม หลังตรวจ Excel ก่อนส่งใบสมัคร");return;}
-  if(players.some(p=>!p.prefix||!p.name.trim()||!p.birth_date||footballAgeOnStart(p.birth_date,config.title)===null||!/^(?:[0-9]|[1-9][0-9])$/.test(p.jersey_number))){setError("กรุณาระบุคำนำหน้า ชื่อ วันเกิด และเบอร์เสื้อของนักกีฬาทุกคน");return;}
-  const codes=players.map(p=>p.student_code.trim()).filter(Boolean);if(new Set(codes).size!==codes.length){setError("รหัสนักเรียนซ้ำกันภายในทีม");return;}
-  const numbers=players.map(p=>p.jersey_number);if(new Set(numbers).size!==numbers.length){setError("หมายเลขเสื้อนักกีฬาซ้ำกัน กรุณาตรวจสอบ");return;}
-  if(!coaches.length||coaches.some(c=>!c.name.trim()||!/^\+?\d{9,15}$/.test(c.phone.replace(/[ ()-]/g,"")))){setError("กรุณากรอกชื่อและเบอร์โทรศัพท์ครูผู้ควบคุมอย่างน้อยหนึ่งคน");return;}
-  if(managerPhoto && !managerName.trim()){setError("กรุณาระบุชื่อผู้จัดการทีมก่อนส่งใบสมัครที่แนบรูปผู้จัดการทีม");return;}
-  if(managerPhone.trim() && !/^\+?\d{9,15}$/.test(managerPhone.replace(/[ ()-]/g,""))){setError("กรุณาตรวจสอบเบอร์โทรศัพท์ผู้จัดการทีม");return;}
-  if(selectedEntry&&selectedEntry.school_id!==schoolId){setError("ไม่สามารถเปลี่ยนโรงเรียนของใบสมัครเดิมได้");return;}
+  return true;
+ }catch(e){setError(errorText(e));return false;}finally{setBusy(false);}}
+ async function register(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy)return;
+  setMessage("");setError("");
+  if(!selectedEvent||!schoolId||!canRegister||!eligibleSchools.some(s=>s.id===schoolId)){
+    const reason="กรุณาเลือกโรงเรียนและรุ่นที่มีสิทธิ์สมัคร";setError(reason);void registrationAlert.validation(reason);return;
+  }
+  let committed=false;
+  const invalid=(reason:string)=>{setError(reason);void registrationAlert.validation(reason);};
+  if(!players.length||players.length>20){invalid("ระบุรายชื่อนักกีฬา 1–20 คน");return;}
+  if(!selectedEntry&&savedEntries.some(x=>x.school_id===schoolId)){invalid("โรงเรียนนี้มีใบสมัครแล้ว กรุณาเปิดใบสมัครเดิมเพื่อแก้ไขหรือแนบรูป");return;}
+  if(importPreview){invalid("กรุณากด ใช้รายชื่อในฟอร์ม หลังตรวจ Excel ก่อนส่งใบสมัคร");return;}
+  if(players.some(p=>!p.prefix||!p.name.trim()||!p.birth_date||footballAgeOnStart(p.birth_date,config.title)===null||!/^(?:[0-9]|[1-9][0-9])$/.test(p.jersey_number))){invalid("กรุณาระบุคำนำหน้า ชื่อ วันเกิด และเบอร์เสื้อของนักกีฬาทุกคน");return;}
+  const codes=players.map(p=>p.student_code.trim()).filter(Boolean);if(new Set(codes).size!==codes.length){invalid("รหัสนักเรียนซ้ำกันภายในทีม");return;}
+  const numbers=players.map(p=>p.jersey_number);if(new Set(numbers).size!==numbers.length){invalid("หมายเลขเสื้อนักกีฬาซ้ำกัน กรุณาตรวจสอบ");return;}
+  if(!coaches.length||coaches.some(c=>!c.name.trim()||!/^\+?\d{9,15}$/.test(c.phone.replace(/[ ()-]/g,"")))){invalid("กรุณากรอกชื่อและเบอร์โทรศัพท์ครูผู้ควบคุมอย่างน้อยหนึ่งคน");return;}
+  if(managerPhoto && !managerName.trim()){invalid("กรุณาระบุชื่อผู้จัดการทีมก่อนส่งใบสมัครที่แนบรูปผู้จัดการทีม");return;}
+  if(managerPhone.trim() && !/^\+?\d{9,15}$/.test(managerPhone.replace(/[ ()-]/g,""))){invalid("กรุณาตรวจสอบเบอร์โทรศัพท์ผู้จัดการทีม");return;}
+  if(selectedEntry&&selectedEntry.school_id!==schoolId){invalid("ไม่สามารถเปลี่ยนโรงเรียนของใบสมัครเดิมได้");return;}
   if((managerPhoto||players.some(p=>p.photo)||coaches.some(c=>c.photo))&&!(await sportsConfirm("ตรวจสอบว่ารูปที่เลือกตรงกับชื่อของนักกีฬาและเจ้าหน้าที่แต่ละคนแล้ว ใช่หรือไม่?")))return;
   setBusy(true);setError("");try{
     if(!eligibleSchools.some(s=>s.id===schoolId))throw new Error("ไม่มีสิทธิ์โรงเรียนนี้");
@@ -215,6 +224,11 @@ export default function FootballDashboard(){
     const result=selectedEntry&&!isAdmin?await supabase.rpc("sports_school_edit_team_v1",{p_entry:selectedEntry.id,p_event:selectedEvent.id,p_school:schoolId,p_players:roster,p_coaches:staffData,p_sport:"football"}):await supabase.rpc("sports_football_register_v3333",{p_entry:selectedEntry?.id||null,p_event:selectedEvent.id,p_school:schoolId,p_players:roster,p_coaches:staffData});
     if(result.error)throw result.error;
     const entryId=result.data as string;
+    if(!entryId || typeof entryId!=="string"){
+      const note="ระบบไม่ส่งรหัสใบสมัครกลับมา กรุณาตรวจสอบใบสมัครก่อนส่งซ้ำ";
+      setError(note);await registrationAlert.uncertain(note);return;
+    }
+    committed=true;
     setMessage("บันทึกใบสมัครแล้ว กำลังแนบรูปที่เลือก…");
     const failures:string[]=[];
     // Verify the saved roster before attaching any file. Never upload by position alone.
@@ -222,7 +236,8 @@ export default function FootballDashboard(){
     const saved=check.data as RosterDetails|null;
     if(check.error||!saved||saved.event_id!==selectedEvent.id||saved.school_id!==schoolId){
       setMessage("บันทึกใบสมัครแล้ว แต่ยังตรวจสอบรายชื่อเพื่อแนบรูปไม่ได้ กรุณาเปิดใบสมัครเดิม ไม่ต้องสมัครใหม่");
-      await loadEntries();return;
+      await loadEntries();
+      await registrationAlert.partial("ยังตรวจรายชื่อเพื่อแนบรูปไม่ได้ กรุณาเปิดใบสมัครเดิมเพื่อตรวจสอบรูปถ่าย");return;
     }
     for(let i=0;i<players.length;i++){
       const file=players[i].photo;if(!file)continue;const actual=saved.players[i],expected=roster[i];
@@ -236,10 +251,23 @@ export default function FootballDashboard(){
       if(!actual||actual.name!==slot.name){failures.push(`${slot.title}: ชื่อไม่ตรง`);continue;}
       try{await uploadAthletePhoto(entryId,actual.photoIndex,actual.identity,file);}catch(err){failures.push(`${slot.title}: ${errorText(err)}`);}
     }
-    await loadEntries();await loadRoster(entryId);
-    setMessage(failures.length?"บันทึกใบสมัครแล้ว แต่บางรูปยังไม่สำเร็จ กรุณาแนบรูปอีกครั้งจากใบสมัครเดิม":"บันทึกใบสมัครและรูปที่เลือกเรียบร้อยแล้ว สามารถพิมพ์ PDF ได้");
-    if(failures.length)setError(failures.join(" · "));
-  }catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+    await loadEntries();
+    const refreshed=await loadRoster(entryId);
+    if(!refreshed) failures.push("โหลดใบสมัครที่บันทึกไว้ไม่สำเร็จ กรุณาเปิดใบสมัครเดิมเพื่อตรวจสอบ");
+    if(failures.length){
+      const warning="กรุณาตรวจรายชื่อและรูปถ่ายในใบสมัครเดิม";
+      setMessage("บันทึกใบสมัครแล้ว");setError(warning+" · "+failures.join(" · "));
+      await registrationAlert.partial(warning+"\n"+failures.join("\n"));
+    }else{
+      const message=config.title+" · บันทึกรายชื่อ "+roster.length+" คนเรียบร้อยแล้ว สามารถพิมพ์เอกสารได้";
+      setMessage(message);await registrationAlert.success(message,selectedEntry?"แก้ไขใบสมัครสำเร็จ":"สมัครสำเร็จ");
+    }
+  }catch(cause){
+    if(committed){
+      const note="บันทึกใบสมัครแล้ว แต่ตรวจสอบรายชื่อหรือแนบรูปไม่ครบ กรุณาตรวจสอบใบสมัครเดิม";
+      setMessage("");setError(note);await registrationAlert.partial(note);
+    }else{setError(errorText(cause));await registrationAlert.failure(cause);}
+  }finally{setBusy(false);}
  }
  async function backupAll(){
   if(!isAdmin||backupBusy||busy)return;
@@ -367,12 +395,12 @@ export default function FootballDashboard(){
      {code==="GS3-FB-UM"&&<p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">รุ่นไม่จำกัดอายุชายต้องจับสลากทีมอันดับ 3 เพิ่ม 2 ทีมตามระเบียบ จึงไม่กำหนดคู่รอบ 8 ทีมอัตโนมัติโดยไม่ได้จับสลากจริง</p>}
      <div className="mt-4 grid gap-3 md:grid-cols-2">{eventMatches.filter(x=>x.stage!=="group").map(m=><div key={m.id} className="rounded-xl border border-rose-200 bg-white p-4"><div className="flex justify-between gap-2"><span className="text-xs font-bold text-red-800">{stageNames[m.stage]} · คู่ที่ {m.match_no}</span><span className="text-xs">{formatThaiFootballDate(m.scheduled_date)} · {m.start_time?.slice(0,5)} น.</span></div><div className="mt-3 text-sm font-black">{resolvedName(m.team1_name)} <span className="px-2 text-slate-400">พบ</span> {resolvedName(m.team2_name)}</div><div className="mt-2 font-black text-red-900">{signedScore(m)}</div>{isAdmin&&<button onClick={()=>{setTab("schedule");setEditMatch(m);}} className="inline-flex min-h-10 items-center justify-center rounded-lg border border-[#0755ce] bg-[#0755ce] px-4 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:border-[#10388d] hover:bg-[#10388d] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:border-blue-300 disabled:bg-blue-300 disabled:opacity-60 mt-3">กำหนดทีม / บันทึกผล</button>}</div>)}</div>
     </section>}
-    {tab==="registration"&&<section className={panel}>
+    {tab==="registration"&&<Registration sport="FB" code={code} eventId={selectedEvent?.id} officialExpected={isAdmin||Boolean(selectedEvent&&refAccess?.eventId===selectedEvent.id&&refAccess.allowed)}><section className={panel}>
       <div className="flex flex-wrap justify-between gap-2"><div><h2 className="text-lg font-black">ลงทะเบียนนักกีฬาฟุตบอล</h2><p className="mt-1 text-sm text-slate-500">โรงเรียนละ 1 ทีมต่อประเภท · ข้อมูลรับทันที ตรวจตัวและระเบียบที่สนาม</p></div><span className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-bold text-red-800">ใช้ร่วมกับระบบบัญชีโรงเรียนเดิม</span></div>
       {!email&&<p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">กรุณา <Link href="/group-sports/login" className="font-bold underline">เข้าสู่ระบบบัญชีโรงเรียน</Link> ก่อนลงทะเบียน</p>}
       {selectedEvent?.status==="draft"&&<p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">รายการนี้ยังไม่เปิดแสดงต่อโรงเรียน</p>}
       {isAdmin&&<button type="button" disabled={busy||backupBusy} onClick={()=>void backupAll()} className={`${ghostButton} mt-3`}>{backupBusy?"กำลังสำรองข้อมูล…":"ดาวน์โหลด Excel สำรองฟุตบอลทั้ง 4 รุ่น (Admin)"}</button>}
-      {canRegister&&<form onSubmit={e=>void register(e)} className="mt-4"><fieldset disabled={busy||backupBusy} className="space-y-4">
+      {canRegister&&<form onInvalidCapture={registrationInvalid} onSubmit={e=>void register(e)} className="mt-4"><fieldset disabled={busy||backupBusy} className="space-y-4">
        <div className="grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold">โรงเรียน<select disabled={Boolean(selectedEntry)} value={schoolId} onChange={e=>{setSchoolId(e.target.value);setSelectedEntry(null);setPlayers([newPlayer()]);setCoaches([newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);setImportPreview(null);}} className={control}>{eligibleSchools.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label className="text-xs font-bold">ประเภทการแข่งขัน<input disabled readOnly value={config.title} className={`${control} bg-slate-50`}/></label></div>
        <div className="rounded-xl border border-slate-200 p-3"><div className="mb-3 flex flex-wrap justify-between gap-2"><h3 className="font-extrabold">ครูผู้ควบคุมทีม</h3><button type="button" disabled={coaches.length>=30} onClick={()=>setCoaches(prev=>[...prev,newCoach()])} className={ghostButton}>+ เพิ่มครู</button></div>
         <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50/50 p-3">
@@ -393,7 +421,7 @@ export default function FootballDashboard(){
         </div>
        <div className="rounded-xl border border-slate-200 p-3"><div className="mb-3 flex flex-wrap justify-between gap-2"><div><h3 className="font-extrabold">รายชื่อนักกีฬา ({players.length}/20)</h3><p className="text-xs text-slate-500">กรอกชื่อ วันเกิด เบอร์เสื้อ และระบุผู้เล่นจริง/สำรองได้ตามแบบฟอร์ม · ไม่มีการตรวจสอบกติกาคุณสมบัติอัตโนมัติ</p></div><button type="button" disabled={players.length>=20} onClick={()=>setPlayers(prev=>[...prev,newPlayer()])} className={ghostButton}>+ เพิ่มนักกีฬา</button></div>
         <div className="space-y-3">{players.map((p,i)=><div key={i} className="rounded-lg border border-slate-200 bg-slate-50/50 p-3"><div className="mb-2 flex items-center justify-between"><span className="text-xs font-extrabold">นักกีฬาคนที่ {i+1}</span><button type="button" disabled={players.length===1} onClick={()=>setPlayers(prev=>prev.filter((_,n)=>n!==i))} className="text-xs font-bold text-red-800 disabled:text-slate-400">ลบคนนี้</button></div>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><label className="text-xs font-bold">คำนำหน้าชื่อ<select required className={control} value={p.prefix} onChange={e=>editPlayer(i,"prefix",e.target.value)}><option value="">เลือกคำนำหน้า</option>{FOOTBALL_NAME_PREFIXES.map(x=><option key={x} value={x}>{x}</option>)}</select></label><label className="text-xs font-bold sm:col-span-1">ชื่อ–สกุล<input required className={control} value={p.name} onChange={e=>editPlayer(i,"name",e.target.value)} placeholder="ชื่อ–สกุล"/></label><div className="text-xs font-bold"><span>วันเดือนปีเกิด (พ.ศ.)</span><ThaiDatePicker required className={control} value={p.birth_date} onChange={value=>editPlayer(i,"birth_date",value)}/></div><label className="text-xs font-bold">เบอร์เสื้อ<input type="number" min="0" max="99" required className={control} value={p.jersey_number} onChange={e=>editPlayer(i,"jersey_number",e.target.value)}/></label></div>
+          <AthleteFields player={p} prefixes={FOOTBALL_NAME_PREFIXES} required={true} birth={true} busy={busy} change={(k,v)=>editPlayer(i,k,v)}/>
           <div className="mt-2 grid gap-2 sm:grid-cols-3"><label className="text-xs font-bold">รหัสนักเรียน (ถ้ามี)<input className={control} value={p.student_code} onChange={e=>editPlayer(i,"student_code",e.target.value)}/></label><label className="text-xs font-bold">ตำแหน่ง (เลือกได้)<select className={control} value={p.player_role} onChange={e=>editPlayer(i,"player_role",e.target.value)}><option value="">ยังไม่ระบุ</option><option value="ผู้เล่นจริง">ผู้เล่นจริง</option><option value="สำรอง">ตัวสำรอง</option></select></label><label className="text-xs font-bold">หมายเหตุ<input className={control} value={p.player_note} onChange={e=>editPlayer(i,"player_note",e.target.value)} placeholder="ถ้ามี"/></label></div>
           <FootballPhotoPicker label={`รูปนักกีฬาคนที่ ${i+1}`} file={p.photo} onChange={file=>setPlayers(prev=>prev.map((x,j)=>j===i?{...x,photo:file}:x))}/>
         </div>)}</div>
@@ -406,7 +434,7 @@ export default function FootballDashboard(){
        {!isAdmin&&savedEntries.map(x=><SchoolLateRosterAppend key={`append:${x.id}`} entryId={x.id} onSaved={()=>{void loadEntries();}}/>)}
        
       </div>}
-    <RegisteredSchoolsList eventId={selectedEvent?.id} title={config.title} busy={busy}/></section>}
+    <RegisteredSchoolsList eventId={selectedEvent?.id} title={config.title} busy={busy}/></section></Registration>}
     {tab==="rules"&&<section className={panel}><h2 className="text-lg font-black">ระเบียบการแข่งขันและแบบฟอร์ม</h2><p className="mt-2 text-sm leading-7 text-slate-600">ระบบแสดงระเบียบต้นฉบับเป็นเอกสารให้โรงเรียนอ่าน ไม่ใช้กติกาการเปลี่ยนตัว อายุที่เคยสังกัด หรือประวัติผู้เล่นมาตรวจสอบหรือบล็อกการสมัครอัตโนมัติ</p>
      <Link href={config.source} target="_blank" className={`${redButton} mt-4 inline-flex`}>เปิด PDF โปรแกรมและระเบียบฉบับเต็ม ↗</Link>
      <p className="mt-3 text-xs text-slate-500">เอกสารประกอบการส่งรายชื่อ แผงรูป และลายเซ็นผู้จัดการทีมอยู่ในไฟล์เดียวกันและในหน้าพิมพ์ใบสมัคร</p>

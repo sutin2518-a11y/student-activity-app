@@ -1,4 +1,5 @@
 "use client";
+import { registrationAlert } from "@/lib/group-sports/sports-dialog";
 
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -32,6 +33,7 @@ export default function SchoolLateRosterAppend({entryId,onSaved}:{entryId:string
  function change(i:number,key:keyof NewPlayer,value:string){setRows(old=>old.map((p,j)=>j===i?{...p,[key]:value}:p));}
  async function submit(){
   if(!info||!info.remaining||busy)return;
+  let committed=false;
   setBusy(true);setError("");setMessage("");
   try{
     const payload=rows.map(p=>Object.fromEntries(Object.entries(p).map(([key,value])=>[key,value.trim()])));
@@ -39,10 +41,19 @@ export default function SchoolLateRosterAppend({entryId,onSaved}:{entryId:string
     if(rows.length>info.remaining) throw new Error("จำนวนที่เพิ่มเกินโควตาคงเหลือ");
     const {data,error:e}=await supabase.rpc("sports_school_append_roster_v1",{p_entry:entryId,p_players:payload});
     if(e)throw e;
+    if(data?.entry_id!==entryId||data.added!==payload.length||typeof data.total!=="number"){
+      const note="จำนวนรายชื่อที่ระบบยืนยันไม่ตรงกับที่ส่ง";
+      setError(note+" กรุณาตรวจสอบใบสมัครเดิม");await registrationAlert.uncertain(note);return;
+    }
+    committed=true;
     setInfo({...info,count:Number(data?.total??info.count+rows.length),remaining:info.maximum-Number(data?.total??info.count+rows.length)});
     setRows([blank()]);setMessage(`เพิ่มรายชื่อสำเร็จ ${Number(data?.added||payload.length)} คน · รายชื่อเดิมยังอยู่ครบ`);
     onSaved?.();
-  }catch(e){setError(errorText(e));}finally{setBusy(false);}
+    await registrationAlert.success("เพิ่มรายชื่อในใบสมัครเดิม "+data.added+" คน รวม "+data.total+" คน","เพิ่มนักกีฬาสำเร็จ");
+  }catch(e){
+    if(committed){const note="เพิ่มรายชื่อแล้ว แต่โหลดข้อมูลใหม่ไม่ได้";setError(note);await registrationAlert.partial(note);}
+    else{setError(errorText(e));await registrationAlert.failure(e);}
+  }finally{setBusy(false);}
  }
  return <div className="mt-2 w-full text-left">
    <button type="button" className={btn} disabled={busy} aria-expanded={open} onClick={()=>void toggle()}>{busy?"กำลังตรวจสอบ…":open?"ปิดเพิ่มนักกีฬา":"＋ เพิ่มนักกีฬาในใบสมัครเดิม"}</button>

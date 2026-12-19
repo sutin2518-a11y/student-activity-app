@@ -1,4 +1,5 @@
 'use client';
+import { registrationAlert } from "@/lib/group-sports/sports-dialog";
 import {useEffect,useRef,useState,type ChangeEvent,type MouseEvent} from 'react';
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
@@ -35,8 +36,14 @@ export default function AthleticsBulkRegistration(){
  async function recheck(){if(!school||!batch.length||lock.current)return;lock.current=true;setBusy(true);setErrors([]);setPreview(null);setReceipt(null);setEligible(false);try{const r=await supabase.rpc('sports_ath_bulk_register_v1',{p_school:school.id,p_batch:batch,p_commit:false,p_expected:null});if(r.error)throw r.error;const p=r.data as Preview;if(!Array.isArray(p?.plan)||p.plan.length!==batch.length||!p.token)throw new Error('ผลตรวจจากฐานข้อมูลไม่ครบ');setPreview(p);}catch(e){setErrors([errorText(e)]);}finally{lock.current=false;setBusy(false);}}
  const newCount=preview?.plan.filter(p=>p.state==='new').length||0,sameCount=preview?.plan.filter(p=>p.state==='same').length||0,conflicts=preview?.plan.filter(p=>p.state==='conflict').length||0;
  async function commit(){if(!school||!preview||!eligible||!newCount||conflicts||receipt||lock.current)return;lock.current=true;setBusy(true);setErrors([]);try{if(!await sportsConfirm(`ยืนยันส่งใบสมัครกรีฑา ${school.name}\n\nใบสมัครใหม่ ${newCount} รายการ · ข้ามใบสมัครเดิม ${sameCount} รายการ\nระบบจะไม่เขียนทับใบสมัครเดิม หากบันทึกไม่ได้จะย้อนกลับทั้งชุด`))return;
-   const r=await supabase.rpc('sports_ath_bulk_register_v1',{p_school:school.id,p_batch:batch,p_commit:true,p_expected:preview.token});if(r.error)throw r.error;const out=r.data as Preview;if(out.count!==newCount||!Array.isArray(out.created)||out.created.length!==newCount)throw new Error('ผลการบันทึกไม่ตรงกับที่ตรวจไว้ กรุณาตรวจใบสมัครก่อนส่งซ้ำ');setReceipt(out);setEligible(false);
-  }catch(e){setErrors([errorText(e),'หากการเชื่อมต่อขาดหาย ให้ตรวจสอบข้อมูลล่าสุดก่อนส่งซ้ำ']);setPreview(null);setEligible(false);}finally{lock.current=false;setBusy(false);}}
+   const r=await supabase.rpc('sports_ath_bulk_register_v1',{p_school:school.id,p_batch:batch,p_commit:true,p_expected:preview.token});if(r.error)throw r.error;const out=r.data as Preview;if(out?.count!==newCount||!Array.isArray(out.created)||out.created.length!==newCount){
+     const note="ผลการบันทึกไม่ตรงกับจำนวนที่ตรวจไว้";
+     setErrors([note,"กรุณาตรวจสอบใบสมัครก่อนส่งซ้ำ"]);setPreview(null);setEligible(false);
+     await registrationAlert.uncertain(note);return;
+   }
+   setReceipt(out);setEligible(false);
+   await registrationAlert.success(school.name+"\nบันทึกใบสมัครใหม่ "+newCount+" รายการ ข้ามใบสมัครเดิม "+sameCount+" รายการ");
+  }catch(e){setErrors([errorText(e),'หากการเชื่อมต่อขาดหาย ให้ตรวจสอบข้อมูลล่าสุดก่อนส่งซ้ำ']);setPreview(null);setEligible(false);await registrationAlert.failure(e);}finally{lock.current=false;setBusy(false);}}
  async function changeSchool(id:string){if(lock.current)return;if(batch.length&&!receipt&&!(await sportsConfirm('เปลี่ยนโรงเรียนและล้างผลตรวจ Excel ที่ยังไม่ได้ส่งหรือไม่?')))return;clear();setSchoolId(id);}
  async function back(e:MouseEvent<HTMLAnchorElement>){if(lock.current){e.preventDefault();return;}if(batch.length&&!receipt){e.preventDefault();if(await sportsConfirm('ออกจากหน้านี้โดยไม่ส่งใบสมัครหรือไม่?')){setBatch([]);router.push('/group-sports/athletics?tab=registration');}}}
  return <main className="min-h-screen bg-[#eaf5ed] text-[#07123d]"><header className="border-b-4 border-cyan-400 bg-gradient-to-r from-[#07123d] via-[#0755ce] to-[#078de9] p-6 text-white"><Link href="/group-sports/athletics?tab=registration" onClick={back} className="text-sm font-bold underline">← กลับหน้าลงทะเบียนกรีฑา</Link><p className="mt-3 text-xs font-black tracking-widest text-yellow-200">PHAYAO GAMES 2026 · ATHLETICS</p><h1 className="mt-1 text-2xl font-black sm:text-3xl">นำเข้า Excel กรีฑาทั้งโรงเรียน</h1><p className="mt-2 text-sm">สมัครประเภทบุคคลและวิ่งผลัดจากไฟล์เดียว · ตรวจสอบก่อนบันทึก</p></header>

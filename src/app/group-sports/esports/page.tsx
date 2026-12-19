@@ -1,4 +1,5 @@
 "use client";
+import Registration from "@/components/group-sports/Registration";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
 import EsportsSessionSchedule, { makePlan } from "@/components/group-sports/EsportsSessionSchedule";
@@ -918,7 +919,7 @@ export default function EsportsPage() {
         <button type="button" className={secondary} disabled={loading || !!busyId} onClick={() => void load()}>รีเฟรชข้อมูล</button>
       </div>
 
-      {tab === "registration" && <SportRegistrationEmbed sport="esports" title="E-Sport (RoV)" />}
+      {tab === "registration" && <Registration sport="ES" eventId={currentEvent?.id} officialExpected={mainAdmin||admin}><SportRegistrationEmbed sport="esports" title="E-Sport (RoV)" /></Registration>}
 
       {!loading && !currentEvent && tab !== "registration" && <div className={`${panel} text-center text-sm text-slate-600`}>ยังไม่มีรายการ E-Sport ที่เผยแพร่ หรือไม่พบข้อมูลรายการแข่งขันในฐานข้อมูล {admin ? "โปรดตรวจสอบ event_code GS3-ES-SM / GS3-ES-SF" : "โปรดกลับมาตรวจสอบเมื่อผู้จัดเผยแพร่ข้อมูล"}</div>}
 
