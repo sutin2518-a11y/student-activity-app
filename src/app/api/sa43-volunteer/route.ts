@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { notifyAdvisersForRecord } from "@/lib/sa43-advisor-mail";
 
 // SA-43A.1: all writes are server-only, using the current-year central student master.
 type Row = Record<string, unknown>;
@@ -371,7 +372,16 @@ export async function POST(req: NextRequest) {
     }));
     const {error}=await ctx.db.from(TABLE).upsert(records,{onConflict:"event_key,student_card",ignoreDuplicates:true});
     if(error)throw Error("SA43_CREATE_"+error.code);
-    return reply({ok:true,saved:cards.length,year:ctx.year});
+    // One email to EACH verified room adviser. Student writes remain successful
+    // even if email transport is temporarily unavailable.
+    let notification: Awaited<ReturnType<typeof notifyAdvisersForRecord>> | undefined;
+    if (ctx.type==="student") {
+      const found=await ctx.db.from(TABLE).select("id")
+        .eq("event_key",event_key).eq("student_card",cards[0]).maybeSingle();
+      if(!found.error && found.data?.id) notification=await notifyAdvisersForRecord(ctx.db,Number(found.data.id));
+      else notification={state:"SEND_FAILED",queued:0,sent:0,message:"บันทึกกิจกรรมแล้ว แต่ยังไม่สามารถตรวจสอบคิวแจ้งครูได้"};
+    }
+    return reply({ok:true,saved:cards.length,year:ctx.year,...(notification?{notification}:{})});
   }catch(e){return errorReply(e);}
 }
 export async function PATCH(req: NextRequest) {
@@ -434,6 +444,10 @@ export async function PATCH(req: NextRequest) {
     }
     if(!row)throw new Denied("ไม่พบรายการ",404);
     if(ctx.type==="teacher")await authorizedCards(ctx,[str(row.student_card)]);
+    // Two classroom advisers share one request status; only the FIRST decision
+    // on a pending request is accepted. Admin corrections remain possible.
+    if(ctx.type==="teacher" && str(row.status)!=="PENDING")
+      throw new Denied("คำขอนี้มีผู้ตรวจสอบแล้ว กรุณารีเฟรชเพื่อดูสถานะล่าสุด",409);
     if(row.status===status)throw new Denied("รายการอยู่ในสถานะนี้แล้ว",409);
     if(!STATUSES.has(str(row.status)))throw new Denied("สถานะเดิมไม่ถูกต้อง",409);
     if(source==="new"){

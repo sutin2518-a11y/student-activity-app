@@ -23,8 +23,8 @@ export default function StudentVolunteerPage(){
    if(submitEvent.current?.fingerprint!==fingerprint)submitEvent.current={fingerprint,key:crypto.randomUUID()};
    const event_key=submitEvent.current!.key;
    const evidence_urls=await uploadSocialEvidence(files);
-   await volunteerApi("POST",undefined,{event_key,activity_name:activity,activity_date:day,hours,minutes,description,evidence_urls});
-   await Swal.fire({icon:"success",title:"ส่งกิจกรรมสำเร็จ",text:"บันทึกแล้ว รอครูที่ปรึกษาตรวจสอบ",confirmButtonColor:"#b91c1c"});
+   const saved=await volunteerApi<{notification?:{state:string;queued:number;sent:number;message:string}}>("POST",undefined,{event_key,activity_name:activity,activity_date:day,hours,minutes,description,evidence_urls});
+   await Swal.fire({icon:"success",title:"ส่งกิจกรรมสำเร็จ",text:saved.notification?.message||"บันทึกแล้ว รอครูที่ปรึกษาตรวจสอบ",confirmButtonColor:"#b91c1c"});
    submitEvent.current=null;setActivity("");setHours(1);setMinutes(0);setDescription("");setFiles([]);await load();
   }catch(e){await Swal.fire({icon:"error",title:"บันทึกไม่สำเร็จ",text:e instanceof Error?e.message:"เกิดข้อผิดพลาด"});}finally{setSaving(false);}
  }
@@ -35,7 +35,7 @@ export default function StudentVolunteerPage(){
    {data&&<div className="mt-4 flex flex-wrap items-center gap-3"><span className="font-semibold">{data.student.name} · ม.{data.student.grade}/{data.student.room}</span><span className="rounded-lg bg-rose-50 px-3 py-2 text-rose-800">ปี {data.year} · ชั่วโมงอนุมัติ {timeText(data.totalMinutes)}</span></div>}
    </header>
    {loading&&<p role="status" className="rounded-xl bg-white p-5">กำลังตรวจสอบบัญชีและรายการกิจกรรม...</p>}
-   {error&&<div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-800">{error} <button className="underline ml-2" onClick={()=>void load()}>ลองใหม่</button></div>}
+   {error&&<div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-rose-800">{error}{error.includes("เฉพาะนักเรียน")&&<p className="mt-2 text-sm">หน้านี้ใช้กับบัญชีนักเรียนที่เชื่อมทะเบียนกลางเท่านั้น หากเข้าสู่ระบบด้วยบัญชีแอดมิน ให้บันทึกกิจกรรมผ่านหน้าจัดการของแอดมินแทน โดยไม่ใช้บัญชีนักเรียนอื่นแทนตัวเอง <a className="ml-1 underline font-semibold" href="/admin/volunteer">ไปหน้าจัดการแอดมิน</a></p>} <button className="underline ml-2" onClick={()=>void load()}>ลองใหม่</button></div>}
    {data&&<div className="grid gap-5 lg:grid-cols-[340px_1fr]">
     <form onSubmit={submit} className="rounded-2xl border bg-white p-5 space-y-4 shadow-sm h-fit"><h2 className="font-semibold">+ บันทึกกิจกรรมใหม่</h2>
      <label className="block text-sm">ชื่อกิจกรรม *<input required minLength={2} maxLength={200} value={activity} onChange={e=>setActivity(e.target.value)} className="mt-1 w-full rounded-lg border p-3" placeholder="เช่น บำเพ็ญประโยชน์ในชุมชน"/></label>
@@ -43,7 +43,7 @@ export default function StudentVolunteerPage(){
      <div className="grid grid-cols-2 gap-3"><label className="text-sm">ชั่วโมง<input required type="number" min={0} max={24} value={hours} onChange={e=>setHours(Number(e.target.value))} className="mt-1 w-full rounded-lg border p-3"/></label><label className="text-sm">นาที<input required type="number" min={0} max={59} value={minutes} onChange={e=>setMinutes(Number(e.target.value))} className="mt-1 w-full rounded-lg border p-3"/></label></div>
      <label className="block text-sm">รายละเอียด<textarea rows={3} maxLength={2000} value={description} onChange={e=>setDescription(e.target.value)} className="mt-1 w-full rounded-lg border p-3"/></label>
      <label className="block text-sm">รูปหลักฐาน (ไม่บังคับ สูงสุด 4 รูป)<input type="file" accept="image/*" multiple onChange={e=>setFiles(Array.from(e.target.files||[]))} className="mt-1 block w-full text-xs"/>{files.length>4&&<span className="text-rose-700">เกิน 4 รูป</span>}</label>
-     <button disabled={saving||files.length>4} className="w-full rounded-xl bg-rose-700 py-3 text-white font-semibold disabled:opacity-50">{saving?"กำลังบันทึก...":"ส่งให้ครูตรวจสอบ"}</button>
+     <button disabled={saving||files.length>4} className="w-full rounded-xl bg-rose-700 py-3 text-white font-semibold disabled:opacity-50" style={{backgroundColor:"#9f1239",color:"#ffffff"}}>{saving?"กำลังบันทึก...":"ส่งให้ครูตรวจสอบ"}</button>
     </form>
     <section className="rounded-2xl border bg-white p-5 shadow-sm"><h2 className="font-semibold">ประวัติปีการศึกษา {data.year}</h2>
      <p className="mt-1 text-xs text-slate-500">นับเฉพาะรายการที่อนุมัติแล้วในปีปัจจุบัน ไม่ใช่ผลการประเมิน</p>

@@ -1,0 +1,9 @@
+{
+  "version": "SA-43T.1",
+  "created": [
+    "src/lib/sa43-social-test.ts",
+    "src/app/api/sa43-test-mode/route.ts",
+    "src/app/admin/volunteer-test/page.tsx",
+    "tests/sa43t-simulator.test.cjs"
+  ]
+}
