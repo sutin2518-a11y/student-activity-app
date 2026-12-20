@@ -5,6 +5,8 @@ import Link from "next/link";
 import Swal from "sweetalert2";
 import {supabase} from "@/lib/supabase";
 import TeacherCombobox, {type MasterTeacherChoice} from "@/app/admin/uniform/TeacherCombobox";
+import TeacherQualificationsDashboard from "@/components/sa/TeacherQualificationsDashboard";
+import type {UniformAssignmentRef} from "@/lib/sa-qualification-dashboard";
 import {
   UNIFORM_QUALIFICATION_ACTIVITIES, blankQualification, checkedQualificationPayload,
   draftFromRecord, hasDuplicateQualification,
@@ -12,6 +14,7 @@ import {
 } from "@/lib/sa-teacher-qualifications";
 
 type Mode = "admin" | "teacher";
+type AdminPanel = "overview" | "roster" | "manage";
 const field = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-red-200 focus:border-red-700 disabled:opacity-60";
 const button = "rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50";
 const primary = "rounded-xl bg-red-700 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50";
@@ -22,7 +25,7 @@ function message(error: unknown) {
   return "เกิดข้อผิดพลาด กรุณาตรวจสอบสิทธิ์และลองอีกครั้ง";
 }
 
-async function fetchAdminTeachers(token: string): Promise<MasterTeacherChoice[]> {
+async function fetchAdminTeachers(token: string): Promise<{teachers: MasterTeacherChoice[]; assignments: UniformAssignmentRef[]}> {
   // Reuse the project's existing, Google-verified SA admin gate. No service-role client in the browser.
   const response = await fetch("/api/admin/uniform?view=teachers", {
     headers: {Authorization: `Bearer ${token}`}, cache: "no-store",
@@ -30,10 +33,18 @@ async function fetchAdminTeachers(token: string): Promise<MasterTeacherChoice[]>
   const result = await response.json();
   if (!response.ok) throw Error(result.error || "บัญชีนี้ไม่มีสิทธิ์จัดการทะเบียนครู");
   if (!Array.isArray(result.teachers)) throw Error("โหลดทะเบียนครูกลางไม่สำเร็จ");
-  return result.teachers.map((t: MasterTeacherChoice) => ({
-    id: String(t.id), full_name: String(t.full_name ?? ""),
-    email: String(t.email ?? ""), department: String(t.department ?? ""),
-  }));
+  return {
+    teachers: result.teachers.map((t: MasterTeacherChoice) => ({
+      id: String(t.id), full_name: String(t.full_name ?? ""),
+      email: String(t.email ?? ""), department: String(t.department ?? ""),
+    })),
+    assignments: Array.isArray(result.rows) ? result.rows.map((row: UniformAssignmentRef) => ({
+      master_teacher_id: row.master_teacher_id ?? null,
+      activity_name: String(row.activity_name ?? ""),
+      assignment_role: String(row.assignment_role ?? ""),
+      is_active: row.is_active === true,
+    })) : [],
+  };
 }
 
 async function getQualificationRows(teacherId: string): Promise<QualificationRecord[]> {
@@ -52,13 +63,34 @@ async function getQualificationRows(teacherId: string): Promise<QualificationRec
   throw Error("พบข้อมูลมากกว่า 5,000 รายการ กรุณาติดต่อผู้ดูแลระบบ");
 }
 
+async function getAllQualificationRows(): Promise<QualificationRecord[]> {
+  const result: QualificationRecord[] = [];
+  for (let start = 0; start < 10000; start += 500) {
+    const {data, error} = await supabase.from("sa_teacher_qualifications_41a")
+      .select(selectedColumns).order("teacher_id", {ascending: true})
+      .order("id", {ascending: true}).range(start, start + 499);
+    if (error) throw Error(`ไม่สามารถโหลดข้อมูลวุฒิภาพรวม: ${error.message}`);
+    const page = (data ?? []) as QualificationRecord[];
+    result.push(...page);
+    if (page.length < 500) return result;
+  }
+  throw Error("ทะเบียนมีมากกว่า 10,000 รายการ กรุณาปรับขนาดการดึงข้อมูลก่อนใช้งาน");
+}
+
 export default function TeacherQualificationsClient({mode}: {mode: Mode}) {
   const adminPage = mode === "admin";
+  const [adminPanel, setAdminPanel] = useState<AdminPanel>("overview");
   const [authEpoch, setAuthEpoch] = useState(0);
   const [initializing, setInitializing] = useState(true);
   const [authError, setAuthError] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [teachers, setTeachers] = useState<MasterTeacherChoice[]>([]);
+  const [assignments, setAssignments] = useState<UniformAssignmentRef[]>([]);
+  const [overviewRows, setOverviewRows] = useState<QualificationRecord[]>([]);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState("");
+  const [overviewRefreshing, setOverviewRefreshing] = useState(false);
+  const overviewSeq = useRef(0);
   const [selectedTeacherId, setSelectedTeacherId] = useState("");
   const [teacherQuery, setTeacherQuery] = useState("");
   const [ownName, setOwnName] = useState("");
@@ -86,8 +118,10 @@ export default function TeacherQualificationsClient({mode}: {mode: Mode}) {
     let live = true;
     readSeq.current++;
     setInitializing(true); setLoadingRows(false); setRowsError("");
-    setAuthError(""); setTeachers([]); setRows([]);
+    setAuthError(""); setTeachers([]); setAssignments([]); setRows([]);
+    setOverviewRows([]); setOverviewError(""); setOverviewLoading(true); overviewSeq.current++;
     setSelectedTeacherId(""); setTeacherQuery(""); setIsAdmin(false);
+    setAdminPanel("overview");
     setOwnName(""); setFormOpen(false); setEditingId(null);
     async function establish() {
       try {
@@ -108,7 +142,7 @@ export default function TeacherQualificationsClient({mode}: {mode: Mode}) {
           const {data: {session}} = await supabase.auth.getSession();
           if (!session?.access_token) throw Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง");
           const staff = await fetchAdminTeachers(session.access_token);
-          if (live) setTeachers(staff);
+          if (live) {setTeachers(staff.teachers); setAssignments(staff.assignments);}
         } else {
           const id = ownerResult.data == null ? "" : String(ownerResult.data);
           if (id && !/^[1-9]\d*$/.test(id)) throw Error("รหัสครูกลางไม่ถูกต้อง");
@@ -131,6 +165,28 @@ export default function TeacherQualificationsClient({mode}: {mode: Mode}) {
     void establish();
     return () => {live = false; readSeq.current++;};
   }, [adminPage, authEpoch]);
+
+  const reloadOverview = useCallback(async (showRefreshing = false) => {
+    if (!adminPage || !isAdmin) return;
+    const seq = ++overviewSeq.current;
+    if (showRefreshing) setOverviewRefreshing(true);
+    else setOverviewLoading(true);
+    setOverviewError("");
+    try {
+      const data = await getAllQualificationRows();
+      if (seq === overviewSeq.current) setOverviewRows(data);
+    } catch (e) {
+      if (seq === overviewSeq.current) setOverviewError(message(e));
+    } finally {
+      if (seq === overviewSeq.current) {setOverviewLoading(false); setOverviewRefreshing(false);}
+    }
+  }, [adminPage, isAdmin]);
+
+  useEffect(() => {
+    if (initializing || authError || !adminPage || !isAdmin) return;
+    void reloadOverview();
+    return () => {overviewSeq.current++;};
+  }, [initializing, authError, adminPage, isAdmin, reloadOverview]);
 
   const reloadRows = useCallback(async (id: string) => {
     const seq = ++readSeq.current;
@@ -170,6 +226,12 @@ export default function TeacherQualificationsClient({mode}: {mode: Mode}) {
     setSelectedTeacherId(id); setTeacherQuery(""); setFormOpen(false);
     setEditingId(null); setFilterActivity(""); setFilterText("");
   }
+  useEffect(() => {
+    if (adminPage && adminPanel === "manage" && selectedTeacherId && !initializing) {
+      document.getElementById("sa41-selected-teacher")?.scrollIntoView({behavior: "smooth", block: "start"});
+    }
+  }, [adminPage, initializing, selectedTeacherId]);
+
   function createDraft() {setDraft(blankQualification()); setEditingId(null); setFormOpen(true);}
   function editDraft(row: QualificationRecord) {
     setEditingId(row.id); setDraft(draftFromRecord(row)); setFormOpen(true);
@@ -211,6 +273,7 @@ export default function TeacherQualificationsClient({mode}: {mode: Mode}) {
       }
       setFormOpen(false); setEditingId(null);
       await reloadRows(selectedTeacherId);
+      if (adminPage) await reloadOverview(true);
       await Swal.fire({icon: "success", title: "บันทึกข้อมูลวุฒิสำเร็จ", confirmButtonText: "ตกลง"});
     } catch (e) {
       await Swal.fire({icon: "error", title: "บันทึกไม่สำเร็จ", text: message(e), confirmButtonText: "ตกลง"});
@@ -233,6 +296,7 @@ export default function TeacherQualificationsClient({mode}: {mode: Mode}) {
       if (error) throw Error(error.message);
       if (data?.length !== 1) throw Error("ไม่พบรายการหรือไม่มีสิทธิ์ลบ กรุณารีเฟรชข้อมูล");
       await reloadRows(selectedTeacherId);
+      if (adminPage) await reloadOverview(true);
       await Swal.fire({icon: "success", title: "ลบข้อมูลวุฒิเรียบร้อย", confirmButtonText: "ตกลง"});
     } catch (e) {
       await Swal.fire({icon: "error", title: "ลบไม่สำเร็จ", text: message(e), confirmButtonText: "ตกลง"});
@@ -241,35 +305,48 @@ export default function TeacherQualificationsClient({mode}: {mode: Mode}) {
 
   const locked = busy || loadingRows || initializing;
   return <div className="mx-auto max-w-6xl space-y-5 text-slate-900">
-    <header className="rounded-2xl bg-gradient-to-r from-red-900 via-red-700 to-rose-600 p-5 text-white shadow-sm sm:p-7">
-      <p className="text-xs font-semibold tracking-widest text-red-100">SMART SCHOOL · SA-41A.09.07</p>
+    <header className="rounded-2xl bg-gradient-to-r from-blue-950 via-blue-800 to-sky-500 p-5 text-white shadow-sm sm:p-7">
+      <p className="text-xs font-semibold tracking-widest text-blue-100">SMART SCHOOL · SA-41A.09.12</p>
       <h1 className="mt-2 text-xl font-black sm:text-2xl">ทะเบียนวุฒิครูผู้กำกับกิจกรรมในเครื่องแบบ</h1>
-      <p className="mt-2 text-sm text-red-50">{adminPage ? "ผู้ดูแลระบบ · จัดการวุฒิครูในทะเบียนกลาง" : "บัญชีครู · บันทึกวุฒิของตนเอง"} · ไม่เปลี่ยนการมอบหมายหรือข้อมูลนักเรียน</p>
-      <div className="mt-4 flex flex-wrap gap-2 text-sm">
-        <Link href={adminPage ? "/admin/uniform" : "/teacher/uniform"} className="rounded-xl border border-white/50 px-3 py-2 font-semibold hover:bg-white/10">← กลับระบบเครื่องแบบ</Link>
-        {adminPage && <Link href="/admin/uniform/qualifications/import" className="rounded-xl border border-white/50 px-3 py-2 font-semibold hover:bg-white/10">นำเข้าวุฒิจริงจาก Excel เดิม</Link>}
-        {isAdmin && !adminPage && <Link href="/admin/uniform/qualifications" className="rounded-xl border border-white/50 px-3 py-2 font-semibold hover:bg-white/10">จัดการแบบแอดมิน</Link>}
-      </div>
+      <p className="mt-2 text-sm text-blue-50">{adminPage ? "สารสนเทศวุฒิครูจาก Supabase · แยกดูข้อมูลและจัดการรายบุคคล" : "บัญชีครู · บันทึกและปรับปรุงวุฒิของตนเอง"}</p>
+      {adminPage ? <nav aria-label="เมนูทะเบียนวุฒิครูผู้กำกับ" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/20 pt-3 text-sm">
+        {([ ["overview", "ภาพรวมข้อมูล"], ["roster", "สถานะวุฒิครู"], ["manage", "จัดการวุฒิรายบุคคล"] ] as const).map(([key,label]) =>
+          <button key={key} type="button" aria-current={adminPanel===key ? "page" : undefined}
+            onClick={() => setAdminPanel(key)}
+            className={`border-b-2 px-1 py-2 font-bold transition-colors ${adminPanel===key ? "border-white text-white" : "border-transparent text-blue-100 hover:border-white/50 hover:text-white"}`}>
+            {label}
+          </button>)}
+        <Link href="/admin/uniform" className="ml-auto border-b-2 border-transparent px-1 py-2 font-semibold text-blue-100 hover:text-white">← กลับระบบเครื่องแบบ</Link>
+      </nav> : <div className="mt-4 flex flex-wrap gap-2 text-sm">
+        <Link href="/teacher/uniform" className="rounded-xl border border-white/50 px-3 py-2 font-semibold hover:bg-white/10">← กลับระบบเครื่องแบบ</Link>
+        {isAdmin && <Link href="/admin/uniform/qualifications" className="rounded-xl border border-white/50 px-3 py-2 font-semibold hover:bg-white/10">จัดการแบบแอดมิน</Link>}
+      </div>}
     </header>
 
     {initializing && <p role="status" className="rounded-xl border bg-white p-4">กำลังตรวจสอบบัญชีและสิทธิ์...</p>}
     {authError && <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900"><p className="font-bold">ไม่สามารถเปิดทะเบียนวุฒิได้</p><p className="mt-1">{authError}</p><Link href="/login" className="mt-2 inline-block underline">ไปหน้าเข้าสู่ระบบ</Link></div>}
 
     {!initializing && !authError && <>
-      {adminPage ? <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-        <h2 className="mb-3 font-bold">เลือกครูจากทะเบียนกลาง ({teachers.length} คน)</h2>
+      {adminPage && adminPanel !== "manage" && <TeacherQualificationsDashboard
+        view={adminPanel} teachers={teachers} qualifications={overviewRows} assignments={assignments}
+        loading={overviewLoading} error={overviewError} refreshing={overviewRefreshing}
+        onRefresh={() => void reloadOverview(true)}
+        onViewTeacher={id => {setAdminPanel("manage"); chooseTeacher(id);}}
+      />}
+      {adminPage ? (adminPanel === "manage" && <section id="sa41-teacher-selection" className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <h2 className="mb-3 font-bold text-lg">จัดการวุฒิครูรายบุคคล · เลือกจากทะเบียนกลาง ({teachers.length} คน)</h2>
         <TeacherCombobox teachers={teachers} selectedId={selectedTeacherId} query={teacherQuery}
           onQueryChange={setTeacherQuery} onSelect={chooseTeacher} allowClear={false} disabled={busy}/>
         <p className="mt-2 text-xs text-slate-600">ค้นด้วยชื่อ นามสกุล รหัส หรืออีเมล · ครูที่ยังไม่มีบัญชีเข้าสู่ระบบให้แอดมินจัดการแทนได้</p>
-      </section> : <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+      </section>) : <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="text-xs text-slate-500">ครูเจ้าของบัญชี</div>
         <p className="mt-1 font-bold">{ownName || (isAdmin ? "บัญชีผู้ดูแลระบบ" : "ไม่พบข้อมูลครู")}</p>
         {selectedTeacherId && <p className="text-xs text-slate-500">รหัสทะเบียนครูกลาง {selectedTeacherId}</p>}
         {!selectedTeacherId && <p className="mt-2 text-sm text-amber-800">{isAdmin ? "บัญชีผู้ดูแลระบบไม่ใช่ครูผู้กำกับ โปรดใช้หน้าจัดการแอดมิน" : "ยังไม่เชื่อมครูกลาง กรุณาติดต่อแอดมิน"}</p>}
       </section>}
 
-      {!!selectedTeacherId && <>
-        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+      {!!selectedTeacherId && (!adminPage || adminPanel === "manage") && <>
+        <section id="sa41-selected-teacher" className="scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div><h2 className="text-lg font-bold">{teacherName || `ครูรหัส ${selectedTeacherId}`}</h2>
               <p className="text-sm text-slate-500">วุฒิที่บันทึกแล้ว {loadingRows ? "..." : rows.length} รายการ · รองรับหลายวุฒิต่อคน</p></div>
