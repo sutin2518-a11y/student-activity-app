@@ -1,0 +1,7 @@
+{
+  "patch": "SA-43A.1.1",
+  "path": "src\\app\\volunteer\\page.tsx",
+  "backup": "D:\\ระบบ\\student-activity-app\\.sa43a-prerender-fix-backups\\run-2026-12-20T13-06-16-761Z\\page.tsx",
+  "shaBefore": "d554d04009bb95c17c311147b3b5f9fc1203a21789555659d4a0e0eb2dd2c7a1",
+  "shaAfter": "c7b65ef6b75770a33b35eeca4bf50d3a10ef0a3e813b3597a72893d3f79e9648"
+}

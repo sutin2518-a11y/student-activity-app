@@ -1,0 +1,27 @@
+{
+  "version": "SA-41A.10.2",
+  "description": "activity-specific multi-select qualification dropdown, one atomic insert, no SQL + CKW 2569 Guide training levels verified in school workbook",
+  "files": [
+    {
+      "path": "src/components/sa/TeacherQualificationsClient.tsx",
+      "sha256": "5a7aeac868cacf39df0dc1433541d816770cf7b59d96d4d93dee17c63edd024d",
+      "action": "UPDATE",
+      "previousSha256": "aa7fa004f560f9954ea301249b177b3b38ffd0ab4190e75122d170a64cc441d8"
+    },
+    {
+      "path": "src/components/sa/QualificationMultiPicker.tsx",
+      "sha256": "ad88b9a2ea9e051eb16af70406201b7c9877004a9f301388cb956de149e2b613",
+      "action": "CREATE"
+    },
+    {
+      "path": "src/lib/sa-teacher-qualification-options.ts",
+      "sha256": "86d9fd4adf13504a4dc5501b735a786ea447497414cd1a7c2774fa6f846745d0",
+      "action": "CREATE"
+    },
+    {
+      "path": "src/lib/sa-qualification-batch.ts",
+      "sha256": "5db6f5e750a1f8ef55c3ccd6b384e60b50d393530c6850db7dcab54ae89a9641",
+      "action": "CREATE"
+    }
+  ]
+}
