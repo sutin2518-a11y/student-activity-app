@@ -247,6 +247,7 @@ export default function TeacherQualificationsClient({mode}: {mode: Mode}) {
       <p className="mt-2 text-sm text-red-50">{adminPage ? "ผู้ดูแลระบบ · จัดการวุฒิครูในทะเบียนกลาง" : "บัญชีครู · บันทึกวุฒิของตนเอง"} · ไม่เปลี่ยนการมอบหมายหรือข้อมูลนักเรียน</p>
       <div className="mt-4 flex flex-wrap gap-2 text-sm">
         <Link href={adminPage ? "/admin/uniform" : "/teacher/uniform"} className="rounded-xl border border-white/50 px-3 py-2 font-semibold hover:bg-white/10">← กลับระบบเครื่องแบบ</Link>
+        {adminPage && <Link href="/admin/uniform/qualifications/import" className="rounded-xl border border-white/50 px-3 py-2 font-semibold hover:bg-white/10">นำเข้าวุฒิจริงจาก Excel เดิม</Link>}
         {isAdmin && !adminPage && <Link href="/admin/uniform/qualifications" className="rounded-xl border border-white/50 px-3 py-2 font-semibold hover:bg-white/10">จัดการแบบแอดมิน</Link>}
       </div>
     </header>
