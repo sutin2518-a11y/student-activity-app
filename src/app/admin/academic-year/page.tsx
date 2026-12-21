@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Swal from "sweetalert2";
+import AcademicYearPreflight from "./AcademicYearPreflight";
 import { supabase } from "@/lib/supabase";
 import { formatThaiBuddhistDateRange } from "@/lib/sa49/buddhist-date";
 
@@ -82,7 +83,7 @@ export default function AcademicYearAdminPage() {
     <header className="rounded-2xl bg-red-800 px-5 py-5 text-white">
       <Link href="/admin" className="text-sm text-white underline">← กลับหน้าผู้ดูแลระบบ</Link>
       <h1 className="mt-2 text-xl font-bold">จัดการปีการศึกษากลาง</h1>
-      <p className="mt-1 text-sm text-red-100">SA-49.4D · เชื่อมปีการศึกษากับกิจกรรมระยะที่ 1 · ยังไม่เปิดสลับปี</p>
+      <p className="mt-1 text-sm text-red-100">SA-49.4E1 · ตรวจความพร้อมก่อนขึ้นปีใหม่ · ยังไม่เปิดสลับปี</p>
     </header>
     {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
     {loading ? <p role="status" className="rounded-xl border bg-white p-4 text-sm">กำลังตรวจสอบข้อมูลปีการศึกษาและสิทธิ์แอดมิน...</p> : data && <>
@@ -123,6 +124,7 @@ export default function AcademicYearAdminPage() {
         </div>
         <p className="text-xs font-semibold text-amber-900">ระบบยังไม่รองรับการสลับปีปฏิบัติการเป็น 2570 · ห้ามแก้ปีใน system_settings เพื่อข้ามตัวตรวจสอบ</p>
       </section>
+      <AcademicYearPreflight activeYear={data.config.academic_year} preparedYears={data.years.map(y => y.academic_year)} />
       <section className="rounded-xl border bg-white p-4 space-y-3">
         <h2 className="font-bold">ปีการศึกษาที่เตรียมไว้</h2>
         <div className="overflow-x-auto">
