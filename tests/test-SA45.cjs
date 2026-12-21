@@ -1,0 +1,17 @@
+'use strict';
+const fs=require('node:fs');const assert=require('node:assert/strict');const path=require('node:path');
+const root=path.join(__dirname,'..','patch-files');
+const page=fs.readFileSync(path.join(root,'src/app/teacher/uniform/page.tsx'),'utf8');
+const route=fs.readFileSync(path.join(root,'src/app/api/teacher/uniform-attendance/route.ts'),'utf8');
+assert(page.includes('/api/teacher/uniform-attendance?initial=1&date='),'Single initial request');
+assert(!page.includes('activityPreview("UNIFORM")'),'No serial preview call');
+assert(page.includes('applyRoster(data.initial)'),'Initial request applies roster');
+assert(page.includes('<details className='),'Filters are collapsible');
+assert(page.includes('<SearchableSelect label="กิจกรรมเครื่องแบบ"'),'Activity searchable combobox');
+assert(page.includes('เช็คมาทั้งหมด'),'Bulk attendance retained');
+assert(page.includes('saveAttendance()'),'Save retained');
+assert(route.includes('ctx.items[0], day'),'Existing initial API retained');
+assert(route.includes('sa42_save_uniform_attendance'),'Atomic database save retained');
+assert(route.includes('unmatched > 0'),'Roster mismatch protection retained');
+assert(route.includes('review: ctx.reviewCount'),'Review count retained');
+console.log('PASS SA-45 code checks (11)');

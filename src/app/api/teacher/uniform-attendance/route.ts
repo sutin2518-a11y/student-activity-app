@@ -80,6 +80,7 @@ async function context(req: NextRequest) {
   let teacherId: string | null = null;
   let teacherName = clean(profileResult.data?.full_name) || "ผู้ดูแลระบบ";
   let assignments: Row[] = [];
+  let reviewCount = 0;
   if (!admin) {
     const [directory, teachers] = await Promise.all([
       all(db, "sa_teacher_directory_22b", "teacher_id,directory_email", "teacher_id"),
@@ -114,9 +115,9 @@ async function context(req: NextRequest) {
       const name = clean(a.activity_name), grade = gradeKey(a.grade);
       // Do not elevate future unit-specific grants into a grade-wide grant.
       if (!ACTIVITIES.has(name) || !["1", "2", "3"].includes(grade) || clean(a.assignment_role) !== "TEACHER" ||
-          [a.level_1, a.level_2, a.level_3].some(v => v !== null && v !== undefined)) continue;
+          [a.level_1, a.level_2, a.level_3].some(v => v !== null && v !== undefined)) { reviewCount++; continue; }
       const key = JSON.stringify([name, grade]);
-      if (seen.has(key)) continue;
+      if (seen.has(key)) { reviewCount++; continue; }
       seen.add(key);
       items.push({
         id: `UNIFORM_REG_${clean(a.source_key)}`, activity_name: name, grade_level: `ม.${grade}`,
@@ -125,7 +126,7 @@ async function context(req: NextRequest) {
     }
   }
   items.sort((a, b) => a.activity_name.localeCompare(b.activity_name, "th") || Number(a.grade) - Number(b.grade));
-  return { db, userId: user.id, year, admin, teacherId, teacherName, items };
+  return { db, userId: user.id, year, admin, teacherId, teacherName, items, reviewCount };
 }
 
 type Ctx = Awaited<ReturnType<typeof context>>;
@@ -141,14 +142,19 @@ async function roster(ctx: Ctx, item: Entry) {
   const keys = [...new Set(group.map(r => clean(r.student_id_card)).filter(Boolean))];
   const master: Row[] = [];
   const scopes: Row[] = [];
-  for (let offset = 0; offset < keys.length; offset += 80) {
-    const batch = keys.slice(offset, offset + 80);
-    const [m, a] = await Promise.all([
+  // Bounded concurrency: no more than 4 batches at once, while preserving each registry check.
+  for (let offset = 0; offset < keys.length; offset += 320) {
+    const chunks = Array.from({length:4}, (_,i)=>keys.slice(offset+i*80, offset+(i+1)*80)).filter(a=>a.length);
+    const batches = await Promise.all(chunks.map(async batch=>Promise.all([
       all(ctx.db, "student_database", "id,student_id_card,full_name,grade_level,classroom,no,is_active", "id", q => q.in("student_id_card", batch).eq("is_active", true)),
       all(ctx.db, "uniform_activities", "id,student_id_card,activity_name,grade_level,classroom,level_1,level_2,level_3", "id", q => q.eq("academic_year", ctx.year).in("student_id_card", batch)),
-    ]);
-    master.push(...m); scopes.push(...a);
+    ])));
+    for(const [m,a] of batches){master.push(...m);scopes.push(...a);}
   }
+  const masterByKey = new Map<string, Row[]>();
+  for(const m of master){const k=clean(m.student_id_card);const a=masterByKey.get(k)||[];a.push(m);masterByKey.set(k,a);}
+  const scopesByKey = new Map<string, Row[]>();
+  for(const s of scopes){const k=clean(s.student_id_card);const a=scopesByKey.get(k)||[];a.push(s);scopesByKey.set(k,a);}
   const scopeKey = (r: Row) => JSON.stringify([
     clean(r.activity_name), gradeKey(r.grade_level), clean(r.classroom), clean(r.level_1), clean(r.level_2), clean(r.level_3),
   ]);
@@ -157,10 +163,10 @@ async function roster(ctx: Ctx, item: Entry) {
   let unmatched = 0, duplicateCollapsed = 0;
   for (const row of group) {
     const key = clean(row.student_id_card);
-    const found = master.filter(m => clean(m.student_id_card) === key);
+    const found = masterByKey.get(key) || [];
     if (!key || found.length !== 1 || gradeKey(row.grade_level) !== gradeKey(found[0].grade_level) ||
         clean(row.classroom) !== clean(found[0].classroom)) { unmatched++; continue; }
-    const studentScopes = scopes.filter(x => clean(x.student_id_card) === key);
+    const studentScopes = scopesByKey.get(key) || [];
     if (!studentScopes.length || studentScopes.some(s => scopeKey(s) !== scopeKey(row))) { unmatched++; continue; }
     if (emitted.has(key)) { duplicateCollapsed++; continue; }
     emitted.add(key);
@@ -219,7 +225,7 @@ export async function GET(req: NextRequest) {
   try {
     const ctx = await context(req);
     const id = req.nextUrl.searchParams.get("id");
-    const base = { year: ctx.year, teacherName: ctx.teacherName, admin: ctx.admin, items: ctx.items };
+    const base = { year: ctx.year, teacherName: ctx.teacherName, admin: ctx.admin, items: ctx.items, review: ctx.reviewCount };
     if (!id) {
       if (req.nextUrl.searchParams.get("initial") === "1" && ctx.items.length) {
         const day = checkedDate(req.nextUrl.searchParams.get("date") || undefined, ctx.year);
