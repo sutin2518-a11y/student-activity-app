@@ -1,3 +1,4 @@
+import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { clubActor, clubScopes, clubRoster } from "@/lib/sa-club-access";
@@ -57,7 +58,10 @@ async function context(req:NextRequest,monitorOnly=false){
   const allScopes=admin||monitor;
     if(profile&&!allScopes&&role!=="teacher")throw new Denied("บัญชีนี้ไม่มีสิทธิ์เช็กชื่อชุมนุม");
   const years=[...new Set(settings.map(x=>clean(x.academic_year)).filter(Boolean))];if(years.length!==1||!/^25\d{2}$/.test(years[0]))throw new Denied("ไม่สามารถยืนยันปีทะเบียนกิจกรรม",409);
-  const year=years[0];let teacherId:string|null=null,teacherName=clean(profile?.full_name)||"แอดมิน";
+  const year=years[0];
+  const sa49Year = await activityYearCheck(client, year);
+  if (!sa49Year.ok) throw new Denied(sa49Year.message, sa49Year.status);
+  let teacherId:string|null=null,teacherName=clean(profile?.full_name)||"แอดมิน";
 
   const [directory,teachers,clubs,advisers,groups]=await Promise.all([
     allScopes?Promise.resolve([] as Row[]):readAll(client,"sa_teacher_directory_22b","teacher_id,directory_email","teacher_id"),

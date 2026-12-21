@@ -82,7 +82,7 @@ export default function AcademicYearAdminPage() {
     <header className="rounded-2xl bg-red-800 px-5 py-5 text-white">
       <Link href="/admin" className="text-sm text-white underline">← กลับหน้าผู้ดูแลระบบ</Link>
       <h1 className="mt-2 text-xl font-bold">จัดการปีการศึกษากลาง</h1>
-      <p className="mt-1 text-sm text-red-100">SA-49.4C · ปีการศึกษากลางและวันเดือนปี พ.ศ. · ไม่กระทบข้อมูลเดิม</p>
+      <p className="mt-1 text-sm text-red-100">SA-49.4D · เชื่อมปีการศึกษากับกิจกรรมระยะที่ 1 · ยังไม่เปิดสลับปี</p>
     </header>
     {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
     {loading ? <p role="status" className="rounded-xl border bg-white p-4 text-sm">กำลังตรวจสอบข้อมูลปีการศึกษาและสิทธิ์แอดมิน...</p> : data && <>
@@ -111,6 +111,17 @@ export default function AcademicYearAdminPage() {
           {data.warnings.map((w, i) => <li key={i}>{w}</li>)}
         </ul>
         <p className="mt-2">การเพิ่มปีลงทะเบียนกลางไม่ใช่การย้ายทะเบียนหรือเปิดรับสมัครปีใหม่โดยอัตโนมัติ</p>
+      </section>
+      <section className="rounded-xl border bg-white p-4 space-y-2">
+        <h2 className="font-bold">ความคืบหน้าการเชื่อมปีการศึกษากลาง — SA-49.4D</h2>
+        <p className="text-sm text-slate-600">ระยะที่ 1 ตรวจสอบปีค่ากลางให้ตรงทะเบียนเดิมก่อนใช้งานกิจกรรมที่ปรับแล้ว และบันทึกภาคเรียนจิตอาสาตามปฏิทินที่ยืนยัน</p>
+        <div className="grid gap-2 text-sm sm:grid-cols-2">
+          <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900">✓ ชุมนุม · เช็กชื่อและประเมิน (ตรวจปีตรงกัน)</p>
+          <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900">✓ เครื่องแบบ · เช็กชื่อและประเมิน (ตรวจปีตรงกัน)</p>
+          <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900">✓ จิตอาสา · บันทึกและประเมิน (ตรวจปี + ปฏิทิน)</p>
+          <p className="rounded-lg bg-amber-50 p-3 text-amber-900">รอเชื่อมหลายปี · แนะแนว ทะเบียนปีใหม่ และโมดูลเดิมอื่น ๆ</p>
+        </div>
+        <p className="text-xs font-semibold text-amber-900">ระบบยังไม่รองรับการสลับปีปฏิบัติการเป็น 2570 · ห้ามแก้ปีใน system_settings เพื่อข้ามตัวตรวจสอบ</p>
       </section>
       <section className="rounded-xl border bg-white p-4 space-y-3">
         <h2 className="font-bold">ปีการศึกษาที่เตรียมไว้</h2>

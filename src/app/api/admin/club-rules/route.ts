@@ -1,3 +1,4 @@
+import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -54,13 +55,13 @@ async function requireAdministrator(req: NextRequest) {
 }
 
 export async function GET(req:NextRequest){
- try{const auth=await requireAdministrator(req);if("error" in auth)return auth.error;
+ try{const auth=await requireAdministrator(req);if("error" in auth)return auth.error;const aligned=await activityYearCheck(auth.admin);if(!aligned.ok)return reply({error:aligned.message},aligned.status);if(aligned.year!=="2569")return reply({error:"ฟังก์ชันกฎชุมนุมเดิมยังรองรับเฉพาะปี 2569"},409);
  const {data,error}=await auth.admin.from("sa40e2_club_rules").select("order_no,registry_title,condition_text,capacity_override,capacity_reason,confirmed,revision,updated_at").eq("academic_year","2569").limit(1000);
  if(error)return reply({error:"ยังไม่พร้อมอ่านเงื่อนไข กรุณาตรวจสอบ SQL SA-40E2"},503);
  return reply({rules:data??[],proposals});}catch{return reply({error:"โหลดเงื่อนไขไม่สำเร็จ"},500);}
 }
 export async function POST(req:NextRequest){
- try{const auth=await requireAdministrator(req);if("error" in auth)return auth.error;
+ try{const auth=await requireAdministrator(req);if("error" in auth)return auth.error;const aligned=await activityYearCheck(auth.admin);if(!aligned.ok)return reply({error:aligned.message},aligned.status);if(aligned.year!=="2569")return reply({error:"ฟังก์ชันกฎชุมนุมเดิมยังรองรับเฉพาะปี 2569"},409);
  const raw=await req.text();if(raw.length>20000)return reply({error:"ข้อมูลยาวเกินไป"},400);
  let b;try{b=JSON.parse(raw);}catch{return reply({error:"ข้อมูลไม่ถูกต้อง"},400);}
  if(b?.action==='IMPORT_EXCEL'){

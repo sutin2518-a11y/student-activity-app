@@ -1,37 +1,56 @@
 {
-  "version": "SA-49.4C",
+  "version": "SA-49.4D",
+  "base": "student-activity-app-SA49.4.zip + SA-49.4B + SA-49.4C",
   "files": [
     {
-      "file": "src/app/admin/academic-calendar/page.tsx",
-      "baseline_sha256": "7d7ed64f5bbb2c145574255803f78f3cd8fdf63bc99dccb5d23fc95e8c474167",
-      "patched_sha256": "719fecaa80f6155a3e7d752e7121607b4d3d72a2427ee718e558a24b9e0a3b79"
+      "path": "src/lib/sa49/activity-year-bridge.ts",
+      "before_sha256": null,
+      "after_sha256": "f88d1b79ddfe79717019aed4811b50d466499167643245c088db03eb9d99954e"
     },
     {
-      "file": "src/app/admin/academic-year/page.tsx",
-      "baseline_sha256": "c4c88bf0092a809858d9bf313b79ee000ca3fc3d9594592801875f4158b45b7f",
-      "patched_sha256": "102b629dc0f94968126c1850736c757f6e62710617ea9f313427503f2c27e58a"
+      "path": "src/app/api/teacher/club-attendance/route.ts",
+      "before_sha256": "c78003b7abae13affef075195962272d4096e0f735d337a6ba96dee8755b02d4",
+      "after_sha256": "88d45e3c653cdbb8236ebe2ae981387f72d6e8b1ced8714e2b7533cb2250639f"
     },
     {
-      "file": "src/app/api/admin/academic-year/route.ts",
-      "baseline_sha256": "3de3d5a8d7160932f30f662f21efeef3da9cd4b0359c64c9aba95902b60d32ad",
-      "patched_sha256": "96e44f75d6f3707100fbfc604f9152cfce7580d6d1eca641f7ffabefbfbf9de5"
+      "path": "src/app/api/teacher/uniform-attendance/route.ts",
+      "before_sha256": "9b0310d4d860b1f8edc14af417abcc8e5f65b4630ca64725c436f651d25eb5a9",
+      "after_sha256": "a9bc7d2073a522816357c013222e41e9c6f59daffc4c5d5e684e4a9645b4de11"
     },
     {
-      "file": "src/components/admin/AdminOverview.tsx",
-      "baseline_sha256": "c5bdb1a42efae62428cae4df64df90e5a5c805e3235f7a6226a454eb94040de2",
-      "patched_sha256": "c590c58791dd9bd6240a0a8a11f07b4152c8011eb288f8f5f33134d007bcd744"
+      "path": "src/lib/sa49-uniform-context.ts",
+      "before_sha256": "cd4b44187502a4951e242c4b7e729f59166eb61d510e2ca5112874c6e00bbc6e",
+      "after_sha256": "45cb8ea41d90b9ec1ca0c4625e044a0d045931232aa2f348625723da14b156c2"
     },
     {
-      "file": "src/components/sa/BuddhistDateField.tsx",
-      "baseline_sha256": null,
-      "patched_sha256": "52049c97efc212582c5734561851e1eeaab94f980594a06ea2d21fccf76a2b12"
+      "path": "src/app/api/teacher/volunteer-evaluation/route.ts",
+      "before_sha256": "34164715a445cb30f0089f53e973e7c2d166babbd8f205a1d57f032eaa168b33",
+      "after_sha256": "2d532028d7be44933aa50f16fcd60b01f84fe0f1cc8a846fc1d55959179f36d3"
     },
     {
-      "file": "src/lib/sa49/buddhist-date.ts",
-      "baseline_sha256": null,
-      "patched_sha256": "4e447128a62b0280c9a065eec562faa21caefae7130107614426d9894ccbcfaf"
+      "path": "src/app/api/teacher/activity-preview/route.ts",
+      "before_sha256": "ba9b4b111747f71d5f777635ad1880b64f85913b547bf2a2eaa60288b4bd1664",
+      "after_sha256": "9182379d379f9b877a872c308166d303f22876839741cd1e9492706c175756e0"
+    },
+    {
+      "path": "src/app/api/sa43-volunteer/route.ts",
+      "before_sha256": "9edfb2f51646f01a51d95583c758ef82e090c1bfbcdcd48deba80a2ffaede5a0",
+      "after_sha256": "3e1d97815379d1634609067e067f8fc837422cf4caa3e3231abae745e61d7ed1"
+    },
+    {
+      "path": "src/app/api/teacher/club-rules/route.ts",
+      "before_sha256": "90aa911f374acc2c3a2422efde32201f3b52c979616d3dac7a36ffa7ca612069",
+      "after_sha256": "2f13a6837c1c876649c33e51636c2178f28b7baa08ffe97adb30c744b411300a"
+    },
+    {
+      "path": "src/app/api/admin/club-rules/route.ts",
+      "before_sha256": "b3a2b0c0f5cd2068b846ee40c1e4ef5179cf7b9bd1e11c2b9281e375f6347a16",
+      "after_sha256": "c51ef8693f7567a1960413da9521ee2c51b0b7a42fded7681c974ab9f19308c2"
+    },
+    {
+      "path": "src/app/admin/academic-year/page.tsx",
+      "before_sha256": "102b629dc0f94968126c1850736c757f6e62710617ea9f313427503f2c27e58a",
+      "after_sha256": "36efbff02e9540c44084354d36224c54b99847d9a31e88afd799fd4769534c54"
     }
-  ],
-  "changes_database": false,
-  "changes_old_school_year": false
+  ]
 }

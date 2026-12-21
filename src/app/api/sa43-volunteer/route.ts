@@ -1,3 +1,4 @@
+import { activityYearCheck, confirmedTermCalendar, semesterForActivityDate, type ConfirmedTermCalendar } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { notifyAdvisersForRecord } from "@/lib/sa43-advisor-mail";
@@ -52,6 +53,8 @@ async function actor(req: NextRequest) {
   if (profileResult.error) throw Error("SA43_PROFILE_LOOKUP");
   const years = [...new Set(settings.map(s => str(s.academic_year)).filter(Boolean))];
   if (years.length !== 1 || !/^25\d{2}$/.test(years[0])) throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน", 409);
+  const central = await activityYearCheck(db, years[0]);
+  if (!central.ok) throw new Denied(central.message, central.status);
   const profile = profileResult.data;
   const email = str(user.email).toLowerCase();
   const role = str(profile?.role).toLowerCase();
@@ -67,7 +70,7 @@ async function actor(req: NextRequest) {
     throw new Denied("ครูต้องใช้ Google Workspace โรงเรียนที่ยืนยันแล้ว");
   }
   if (type === "student" && !str(profile?.student_id_card)) throw new Denied("ยังไม่เชื่อมบัญชีนักเรียนกับทะเบียนกลาง");
-  return {db,caller,user,profile,year:years[0],type};
+  return {db,caller,user,profile,year:central.year,type};
 }
 type Ctx = Awaited<ReturnType<typeof actor>>;
 async function masterByCards(ctx: Ctx, cards: string[]): Promise<Map<string, Row>> {
@@ -83,16 +86,20 @@ async function masterByCards(ctx: Ctx, cards: string[]): Promise<Map<string, Row
   }
   return result;
 }
-function strictDay(day: unknown, year: string): {date: string; semester: number} {
+function strictDay(day: unknown, year: string, calendar: ConfirmedTermCalendar | null): {date: string; semester: number} {
   if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
       Number.isNaN(Date.parse(day + "T00:00:00Z")) || new Date(day + "T00:00:00Z").toISOString().slice(0,10) !== day ||
-      day < `${Number(year)-543}-05-01` || day > `${Number(year)-542}-04-30` || day > dateToday()) {
+      day > dateToday()) {
     throw new Denied("วันที่กิจกรรมไม่ถูกต้อง หรือไม่อยู่ในปีการศึกษาปัจจุบัน",400);
   }
-  const month = Number(day.slice(5,7));
-  return {date:day,semester:month>=5&&month<=10?1:2};
+  if (!calendar || calendar.academic_year !== year) {
+    throw new Denied("ยังไม่มีปฏิทินปีการศึกษาที่โรงเรียนยืนยัน กรุณาติดต่อแอดมิน",409);
+  }
+  const semester = semesterForActivityDate(day, calendar);
+  if (!semester) throw new Denied("วันที่กิจกรรมอยู่นอกช่วงภาคเรียนที่โรงเรียนยืนยัน",400);
+  return {date:day,semester};
 }
-function details(body: any, year: string) {
+function details(body: any, year: string, calendar: ConfirmedTermCalendar | null) {
   const activity_name = str(body?.activity_name).replace(/\s+/g," ");
   const description = str(body?.description);
   const h = Number(body?.hours), m = Number(body?.minutes);
@@ -104,7 +111,7 @@ function details(body: any, year: string) {
   if (evidence_urls.length > 4 || new Set(evidence_urls).size !== evidence_urls.length ||
       evidence_urls.some((u:string)=>u.length>1500 || !/^https:\/\//i.test(u)))
     throw new Denied("แนบลิงก์รูปหลักฐานได้สูงสุด 4 ภาพ (https เท่านั้น)",400);
-  return {activity_name,description,minutes_total:h*60+m,evidence_url:evidence_urls[0]||null,evidence_urls,...strictDay(body?.activity_date,year)};
+  return {activity_name,description,minutes_total:h*60+m,evidence_url:evidence_urls[0]||null,evidence_urls,...strictDay(body?.activity_date,year,calendar)};
 }
 async function myStudent(ctx: Ctx) {
   if (ctx.type!=="student") throw new Denied("เฉพาะนักเรียน");
@@ -308,7 +315,8 @@ export async function POST(req: NextRequest) {
       if(result.error)throw Error("SA43_CATALOG_WRITE");
       return reply({ok:true});
     }
-    const form=details(body,ctx.year);
+    const calendar=await confirmedTermCalendar(ctx.db,ctx.year);
+    const form=details(body,ctx.year,calendar);
     if(body?.mode==="group") {
       if(ctx.type==="student")throw new Denied("นักเรียนไม่สามารถสร้างกิจกรรมกลุ่ม",403);
       const scope=str(body?.scope);

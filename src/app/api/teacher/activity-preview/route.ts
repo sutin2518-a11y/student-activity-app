@@ -1,3 +1,4 @@
+import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { clean, gradeKey, volunteerProfile } from "@/lib/sa-activity-match";
@@ -40,7 +41,9 @@ async function currentYear(caller:SupabaseClient){
   const settings=await readAll(caller,"system_settings","academic_year","academic_year");
   const years=[...new Set(settings.map(x=>clean(x.academic_year)).filter(Boolean))];
   if(years.length!==1||!/^25\d{2}$/.test(years[0]))throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน",409);
-  return years[0];
+  const aligned = await activityYearCheck(caller, years[0]);
+  if (!aligned.ok) throw new Denied(aligned.message, aligned.status);
+  return aligned.year;
 }
 // SA-35.2: only the administrator-maintained directory identifies new teachers.
 // A missing profile never authorizes a student roster. Provisioning is POST-only and gated.

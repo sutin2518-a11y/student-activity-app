@@ -1,3 +1,4 @@
+import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { activeSchoolPeriod } from "@/lib/sa49-academic-calendar";
@@ -68,6 +69,9 @@ async function context(req: NextRequest) {
   const years=[...new Set(settings.map(x=>str(x.academic_year)).filter(Boolean))];
   if(years.length!==1||!/^25\d{2}$/.test(years[0]))throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน",409);
   const year=years[0];
+  const sa49Year = await activityYearCheck(db, year);
+  if (!sa49Year.ok) throw new Denied(sa49Year.message, sa49Year.status);
+
   let rooms: Room[]=[];
   let teacherRoster = new Map<string, {card:string;name:string;no:number|null}[]>();
   if(admin){

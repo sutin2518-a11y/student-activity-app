@@ -1,3 +1,4 @@
+import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { clean, gradeKey } from "@/lib/sa-activity-match";
@@ -77,6 +78,9 @@ async function context(req: NextRequest) {
   const years = [...new Set(settings.map(r => clean(r.academic_year)).filter(Boolean))];
   if (years.length !== 1 || !/^25\d{2}$/.test(years[0])) throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน", 409);
   const year = years[0];
+  const sa49Year = await activityYearCheck(db, year);
+  if (!sa49Year.ok) throw new Denied(sa49Year.message, sa49Year.status);
+
   let teacherId: string | null = null;
   let teacherName = clean(profileResult.data?.full_name) || "ผู้ดูแลระบบ";
   let assignments: Row[] = [];
