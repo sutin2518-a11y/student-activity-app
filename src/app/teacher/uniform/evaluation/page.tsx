@@ -9,7 +9,7 @@ type Evaluation="PASS"|"FAIL"|"PENDING";
 type Activity={id:string;activity_name:string;grade_level:string;grade:string;assignment_role:"TEACHER"|"ADMIN"};
 type Student={id:string;name:string;grade:string;room:string;no:number|string|null;level_1:string;level_2:string;level_3:string;counts:{present:number;absent:number;leave:number;sick:number;unrecorded:number};result:Evaluation};
 type Report={item:Activity;year:string;semester:number;from:string;to:string;rows:Student[];sessionCount:number;unmatched:number;duplicateCollapsed:number;revision:number;updatedAt:string|null;evidenceFrom:string|null;evidenceTo:string|null;historicalEvaluations:number};
-type Identity={year:string;teacherName:string;admin:boolean;items:Activity[];review:number;initial?:Report};
+type Identity={year:string;teacherName:string;admin:boolean;items:Activity[];review:number;initial?:Report;defaultSemester?:number;registryReady?:boolean};
 const label:Record<Evaluation,string>={PASS:"ผ",FAIL:"มผ",PENDING:"ยังไม่ประเมิน"};
 const choices:[Evaluation,string][]=[["PASS","ผ"],["FAIL","มผ"],["PENDING","รอ"]];
 const api="/api/teacher/uniform-evaluation";
@@ -35,8 +35,8 @@ export default function UniformEvaluationPage(){
  }
  async function boot(){
   const n=++active.current;setLoading(true);setError("");setIdentity(null);setReport(null);setDirty(false);
-  try{const data=await call(new URLSearchParams({initial:"1",semester:"2"})) as Identity;
-   if(n!==active.current)return;setIdentity(data);if(data.initial)receive(data.initial);
+  try{const data=await call(new URLSearchParams({initial:"1"})) as Identity;
+   if(n!==active.current)return;setIdentity(data);setSemester(String(data.defaultSemester??2));if(data.initial)receive(data.initial);
   }catch(e){if(n===active.current)setError(message(e));}
   finally{if(n===active.current)setLoading(false);}
  }
@@ -100,10 +100,11 @@ export default function UniformEvaluationPage(){
   <nav className="flex flex-wrap gap-2 text-xs"><Link className="rounded-lg border bg-white px-3 py-2" href="/teacher/uniform" prefetch={false}>เช็คชื่อเครื่องแบบ</Link><Link className="rounded-lg border bg-white px-3 py-2" href="/teacher/club/evaluation" prefetch={false}>ประเมินชุมนุม</Link><Link className="rounded-lg border bg-white px-3 py-2" href="/teacher/evaluations" prefetch={false}>ภาพรวมการประเมิน</Link></nav>
   {error&&<div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}<button type="button" className="ml-3 underline" onClick={()=>void boot()}>โหลดใหม่</button></div>}
   <section className="rounded-xl border bg-white p-3 shadow-sm">
+   {identity?.registryReady===false&&<p className="mb-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-800">ปีทะเบียนไม่ตรงปีการศึกษาปัจจุบัน ระบบป้องกันการบันทึกผลลงปีเก่า กรุณาติดต่อแอดมิน</p>}
    <p className="mb-2 text-xs text-slate-600">{identity?.teacherName||"กำลังตรวจสอบบัญชี"} · ปีการศึกษา {identity?.year||"—"}{identity?.admin?" · ผู้ดูแลระบบ": ""}</p>
    <div className="grid gap-2 sm:grid-cols-[2fr_1fr_1fr_1fr_auto] sm:items-end">
     <SearchableSelect label="กิจกรรม / ระดับชั้น" items={(identity?.items??[]).map(x=>({value:x.id,label:`${x.activity_name} (${x.grade_level})`}))} value={selected} onChange={v=>void load(v)} disabled={loading||saving||!identity?.items.length}/>
-    <label className="text-xs font-semibold">ภาคเรียน<select value={semester} onChange={e=>void load(selected,e.target.value)} disabled={loading||saving||!selected} className="mt-1 w-full rounded-lg border px-2 py-2 text-sm"><option value="1">ภาคเรียนที่ 1</option><option value="2">ภาคเรียนที่ 2</option></select></label>
+    <label className="text-xs font-semibold">ภาคเรียน<select value={semester} onChange={e=>void load(selected,e.target.value,"","")} disabled={loading||saving||!selected} className="mt-1 w-full rounded-lg border px-2 py-2 text-sm"><option value="1">ภาคเรียนที่ 1</option><option value="2">ภาคเรียนที่ 2</option></select></label>
     <label className="text-xs font-semibold">หลักฐานตั้งแต่<input type="date" className="mt-1 w-full rounded-lg border p-2 text-sm" value={from} disabled={loading||saving} onChange={e=>setFrom(e.target.value)}/></label>
     <label className="text-xs font-semibold">ถึงวันที่<input type="date" className="mt-1 w-full rounded-lg border p-2 text-sm" value={to} disabled={loading||saving} onChange={e=>setTo(e.target.value)}/></label>
     <button className="rounded-lg bg-slate-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={loading||saving||!selected} onClick={()=>void load(selected,semester,from,to)}>ดูหลักฐาน</button>

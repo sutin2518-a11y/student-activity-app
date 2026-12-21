@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { activeSchoolPeriod } from "@/lib/sa49-academic-calendar";
 
 type Row = Record<string, unknown>;
 type Student = { id: string; name: string; no: number | null; grade: string; room: string };
@@ -53,9 +54,10 @@ async function context(req: NextRequest) {
     throw new Denied("ใช้บัญชี Google Workspace โรงเรียนที่ยืนยันแล้วเท่านั้น",403);
   }
   const db=createClient(url,service,{auth:authOpts});
-  const [p,settings]=await Promise.all([
+  const [p,settings,academicPeriod]=await Promise.all([
     db.from("profiles").select("role").eq("id",user.id).maybeSingle(),
     getAll(db,"system_settings","academic_year","academic_year"),
+    activeSchoolPeriod(db),
   ]);
   if(p.error)throw Error("SA49V_PROFILE_UNAVAILABLE");
   const role=str(p.data?.role).toLowerCase();
@@ -93,7 +95,7 @@ async function context(req: NextRequest) {
     }
   }
   rooms.sort((a,b)=>Number(a.grade)-Number(b.grade)||Number(a.room)-Number(b.room));
-  return {db,userId:user.id,admin,year,rooms,teacherRoster};
+  return {db,userId:user.id,admin,year,rooms,teacherRoster,academicPeriod};
 }
 type Ctx=Awaited<ReturnType<typeof context>>;
 async function verifiedRoster(ctx:Ctx,room:Room):Promise<Student[]> {
@@ -174,13 +176,15 @@ export async function GET(req:NextRequest){
     const ctx=await context(req);
     const roomKey=req.nextUrl.searchParams.get("room")||"";
     const semester=parseSemester(req.nextUrl.searchParams.get("semester")??"2");
-    if(!roomKey)return respond({year:ctx.year,admin:ctx.admin,rooms:ctx.rooms});
+    if(!roomKey)return respond({year:ctx.year,admin:ctx.admin,rooms:ctx.rooms,
+      defaultSemester:ctx.academicPeriod.semester,registryReady:ctx.year===ctx.academicPeriod.academicYear});
     return respond(await detail(ctx,roomKey,semester));
   }catch(e){return failure(e);}
 }
 export async function POST(req:NextRequest){
   try{
     const ctx=await context(req);
+    if(ctx.year!==ctx.academicPeriod.academicYear)throw new Denied("ปีทะเบียนยังไม่ตรงกับปฏิทินกลาง กรุณาเตรียมทะเบียนและสิทธิ์ครูปีใหม่ก่อนบันทึกผล",409);
     const raw=await req.text();if(raw.length>150000)throw new Denied("ข้อมูลมากเกินกำหนด",413);
     let body:Record<string,unknown>;
     try{body=JSON.parse(raw) as Record<string,unknown>;}catch{throw new Denied("ข้อมูล JSON ไม่ถูกต้อง",400);}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { clean } from "@/lib/sa-activity-match";
 import { context, roster, selectItem, checkedDate, Denied, type Ctx } from "@/lib/sa49-uniform-context";
+import { initialCalendar, loadSchoolCalendars, periodForYear } from "@/lib/sa49-academic-calendar";
 
 type Row = Record<string, unknown>;
 type Verdict = "PASS" | "FAIL" | "PENDING";
@@ -10,11 +11,16 @@ const TABLE = "sa49_uniform_evaluations";
 const reply = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { "Cache-Control": "private, no-store", "Vary": "Authorization", "X-Content-Type-Options": "nosniff" } });
 const deny = (message: string, status = 400): never => { throw new Denied(message, status); };
 function term(v: unknown): number { if(v!=="1" && v!=="2" && v!==1 && v!==2)deny("กรุณาเลือกภาคเรียนที่ 1 หรือ 2"); return Number(v); }
-function interval(year: string, a: unknown, b: unknown) {
+async function interval(ctx: Ctx, semester: number, a: unknown, b: unknown) {
+  const year=ctx.year;
+  const config=(await loadSchoolCalendars(ctx.db)).find(r=>r.academic_year===year)??initialCalendar(year);
+  const termWindow=periodForYear(config,semester as 1|2);
   if(a!=null && a!=="" && typeof a!=="string")deny("วันที่เริ่มต้นไม่ถูกต้อง");
   if(b!=null && b!=="" && typeof b!=="string")deny("วันที่สิ้นสุดไม่ถูกต้อง");
-  const from = checkedDate(a || `${Number(year)-543}-05-01`, year);
-  const to = checkedDate(b || undefined, year);
+  const from = checkedDate(a || termWindow.startsOn, year);
+  const requestedEnd=b || (termWindow.endsOn<ctx.academicPeriod.today?termWindow.endsOn:ctx.academicPeriod.today);
+  const to = checkedDate(requestedEnd, year);
+  if(from<termWindow.startsOn || to>termWindow.endsOn) deny("ช่วงหลักฐานต้องอยู่ในภาคเรียนที่เลือก");
   if (from > to) deny("ช่วงหลักฐานไม่ถูกต้อง (เริ่มต้นต้องไม่เกินสิ้นสุด)");
   return {from,to};
 }
@@ -38,7 +44,7 @@ async function saved(ctx: Ctx, item: {activity_name:string;grade:string}, semest
 }
 async function detail(ctx:Ctx,id:unknown,semesterValue:unknown,fromValue:unknown,toValue:unknown) {
   const item=selectItem(ctx,id);
-  const semester=term(semesterValue),{from,to}=interval(ctx.year,fromValue,toValue);
+  const semester=term(semesterValue),{from,to}=await interval(ctx,semester,fromValue,toValue);
   const [{students,unmatched,duplicateCollapsed},existing,sessionsResult]=await Promise.all([
     roster(ctx,item),saved(ctx,item,semester),
     ctx.db.from("sa42_uniform_attendance_sessions").select("attendance_date,marks")
@@ -83,11 +89,13 @@ function failure(e:unknown){
 export async function GET(req:NextRequest){
   try{
     const ctx=await context(req),id=req.nextUrl.searchParams.get("id");
-    const base={year:ctx.year,teacherName:ctx.teacherName,admin:ctx.admin,items:ctx.items,review:ctx.reviewCount};
+    const base={year:ctx.year,teacherName:ctx.teacherName,admin:ctx.admin,items:ctx.items,review:ctx.reviewCount,
+      defaultSemester:ctx.academicPeriod.semester,calendarPeriod:ctx.academicPeriod,
+      registryReady:ctx.year===ctx.academicPeriod.academicYear};
     if(!id){
       if(req.nextUrl.searchParams.get("initial")==="1" && ctx.items.length){
         const first=ctx.items[0];
-        return reply({...base,initial:await detail(ctx,first.id,req.nextUrl.searchParams.get("semester")||"2",null,null)});
+        return reply({...base,initial:await detail(ctx,first.id,req.nextUrl.searchParams.get("semester")||String(ctx.academicPeriod.semester),null,null)});
       }
       return reply(base);
     }
@@ -101,7 +109,8 @@ export async function POST(req:NextRequest){
     let body:Record<string,unknown>;
     try{body=JSON.parse(raw);}catch{ return reply({error:"ข้อมูล JSON ไม่ถูกต้อง"},400); }
     if(!body||typeof body!=="object"||Array.isArray(body))deny("ข้อมูลบันทึกไม่ถูกต้อง");
-    const item=selectItem(ctx,body.id),semester=term(body.semester),{from,to}=interval(ctx.year,body.from,body.to);
+    if(ctx.year!==ctx.academicPeriod.academicYear)deny("ปีทะเบียนยังไม่ตรงกับปฏิทินกลาง ห้ามบันทึกผลลงปีเก่า กรุณาให้แอดมินเตรียมปีการศึกษาใหม่",409);
+    const item=selectItem(ctx,body.id),semester=term(body.semester),{from,to}=await interval(ctx,semester,body.from,body.to);
     const revision=body.revision;
     const submittedResults: unknown=body.results;
     if(body.confirmed!==true||typeof revision!=="number"||!Number.isSafeInteger(revision)||revision<0||revision>=2147483647)

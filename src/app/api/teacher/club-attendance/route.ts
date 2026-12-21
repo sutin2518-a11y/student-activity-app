@@ -3,6 +3,9 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { clubActor, clubScopes, clubRoster } from "@/lib/sa-club-access";
 
 import { clubCalendar } from "@/lib/sa-club-calendar";
+import { activeSchoolPeriod,initialCalendar,loadSchoolCalendars,periodForYear } from "@/lib/sa49-academic-calendar";
+
+
 
 type Row=Record<string,unknown>;
 const TABLE="sa39_club_attendance_sessions";
@@ -52,9 +55,10 @@ async function context(req:NextRequest,monitorOnly=false){
   const monitor=monitorOnly&&(admin||(process.env.STUDENT_CLUB_MONITOR_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).includes(email));
   if(monitorOnly&&!monitor)throw new Denied("รายงานนี้สำหรับผู้ได้รับสิทธิ์ติดตามเท่านั้น");
   const allScopes=admin||monitor;
-  if(profile&&!allScopes&&role!=="teacher")throw new Denied("บัญชีนี้ไม่มีสิทธิ์เช็กชื่อชุมนุม");
-  const years=[...new Set(settings.map(x=>clean(x.academic_year)).filter(Boolean))];if(years.length!==1||years[0]!=="2569")throw new Denied("ยังไม่รองรับปีการศึกษานี้",409);
+    if(profile&&!allScopes&&role!=="teacher")throw new Denied("บัญชีนี้ไม่มีสิทธิ์เช็กชื่อชุมนุม");
+  const years=[...new Set(settings.map(x=>clean(x.academic_year)).filter(Boolean))];if(years.length!==1||!/^25\d{2}$/.test(years[0]))throw new Denied("ไม่สามารถยืนยันปีทะเบียนกิจกรรม",409);
   const year=years[0];let teacherId:string|null=null,teacherName=clean(profile?.full_name)||"แอดมิน";
+
   const [directory,teachers,clubs,advisers,groups]=await Promise.all([
     allScopes?Promise.resolve([] as Row[]):readAll(client,"sa_teacher_directory_22b","teacher_id,directory_email","teacher_id"),
     admin&&!monitorOnly?Promise.resolve([] as Row[]):readAll(client,"teachers","id,full_name","id"),
@@ -71,8 +75,15 @@ async function context(req:NextRequest,monitorOnly=false){
   return {client,userId:user.id,year,teacherName,admin,monitor,adviserNames,items,review:scopes.review,excludedGroups:scopes.items.length-items.length,excludedItems:allScopes?scopes.items.filter(x=>!items.includes(x)):[]};
 }
 function today(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
-function checkedDate(value:unknown){const s=typeof value==="string"?value:"";if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||s<"2026-05-01"||s>"2027-04-30"||s>today()||!Number.isFinite(Date.parse(s+"T00:00:00Z"))||new Date(s+"T00:00:00Z").toISOString().slice(0,10)!==s)throw new Denied("วันที่ไม่ถูกต้องหรือเป็นวันในอนาคต",400);return s;}
+function checkedDate(value:unknown,year:string){
+ const s=typeof value==="string"?value:"",g=Number(year)-543;
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||s<`${g}-03-01`||s>`${g+1}-08-31`||s>today()||
+ !Number.isFinite(Date.parse(s+"T00:00:00Z"))||new Date(s+"T00:00:00Z").toISOString().slice(0,10)!==s)
+ throw new Denied("วันที่ต้องอยู่ในปีการศึกษาที่กำลังดู และไม่เป็นวันอนาคต",400);
+ return s;
+}
 type Context=Awaited<ReturnType<typeof context>>;
+
 function selection(ctx:Context,id:unknown){
   const selected=ctx.items.find(x=>x.id===id);if(!selected||selected.orderNo===null||selected.sourceTitle===null)throw new Denied("ไม่มีสิทธิ์ชุมนุมนี้หรือยังไม่ยืนยันกลุ่มสมัคร");
   return {selected,order:Number(selected.orderNo),source:selected.sourceTitle};
@@ -91,8 +102,9 @@ async function readRoster(ctx:Context,source:string){
   return clubRoster(ctx.year,source,roster,master);
 }
 async function detail(ctx:Context,id:unknown,date:unknown){
-  const {selected,order,source}=selection(ctx,id),day=checkedDate(date);
+  const {selected,order,source}=selection(ctx,id),day=checkedDate(date,ctx.year);
   const [data,attendance]=await Promise.all([
+
     readRoster(ctx,source),
     ctx.client.from(TABLE).select("revision,marks,updated_at").eq("academic_year",ctx.year).eq("order_no",order).eq("source_title",source).eq("attendance_date",day).maybeSingle()
   ]);
@@ -104,8 +116,9 @@ async function detail(ctx:Context,id:unknown,date:unknown){
 
 // Only the explicitly requested group/date range is read. No audit history or other groups.
 async function studentSummary(ctx:Context,id:unknown,from:unknown,to:unknown){
-  const {selected,order,source}=selection(ctx,id),start=checkedDate(from),end=checkedDate(to);
+  const {selected,order,source}=selection(ctx,id),start=checkedDate(from,ctx.year),end=checkedDate(to,ctx.year);
   if(start>end)throw new Denied("วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด",400);
+
   const [roster,sessions]=await Promise.all([
     readRoster(ctx,source),
     readAll(ctx.client,TABLE,"attendance_date,marks","attendance_date",q=>q.eq("academic_year",ctx.year).eq("order_no",order).eq("source_title",source).gte("attendance_date",start).lte("attendance_date",end))
@@ -150,9 +163,10 @@ async function evaluationReport(ctx:Context,id:unknown,term:unknown,from:unknown
  return {...summary,semester:key.semester,results,revision:existing?.revision??0,updatedAt:existing?.updated_at??null,evidenceFrom:existing?.evidence_from??null,evidenceTo:existing?.evidence_to??null,canEdit:true, historicalEvaluations:Object.keys(previous).filter(k=>!Object.prototype.hasOwnProperty.call(results,k)).length};
 }
 async function saveEvaluation(ctx:Context,body:Record<string,unknown>){
- // Admin authorization is verified in context (Google, profile role, email allowlist).
- const key=evaluationKey(ctx,body.id,body.semester),from=checkedDate(body.from),to=checkedDate(body.to);
+  // Admin authorization is verified in context (Google, profile role, email allowlist).
+ const key=evaluationKey(ctx,body.id,body.semester),from=checkedDate(body.from,ctx.year),to=checkedDate(body.to,ctx.year);
  if(from>to)throw new Denied("ช่วงวันที่ไม่ถูกต้อง",400);
+
  const revision=body.revision;
  if(typeof revision!=="number"||!Number.isSafeInteger(revision)||revision<0||revision>=2147483647||!Array.isArray(body.results)||body.confirmed!==true)throw new Denied("ข้อมูลประเมินไม่ถูกต้องหรือยังไม่ยืนยัน",400);
  const [roster,existing]=await Promise.all([readRoster(ctx,key.source_title),existingEvaluation(ctx,key)]);
@@ -197,9 +211,10 @@ function fail(e:unknown){if(e instanceof Denied)return reply({error:e.message},e
 function detailPayload(d:Awaited<ReturnType<typeof detail>>){return {...d.data,marks:d.marks,revision:d.existing?.revision??0,updatedAt:d.existing?.updated_at??null};}
 // Daily admin monitoring: saved marks only, no student master or roster reads.
 async function dailyReport(ctx:Awaited<ReturnType<typeof context>>,date:unknown){
-  if(!ctx.admin)throw new Denied("รายงานนี้สำหรับแอดมินเท่านั้น");
-  const day=checkedDate(date??today());
+    if(!ctx.admin)throw new Denied("รายงานนี้สำหรับแอดมินเท่านั้น");
+  const day=checkedDate(date??today(),ctx.year);
   const sessions=await readAll(ctx.client,TABLE,"order_no,source_title,marks,revision,updated_at","order_no",q=>q.eq("academic_year",ctx.year).eq("attendance_date",day).order("source_title",{ascending:true}));
+
   const key=(order:unknown,source:unknown)=>JSON.stringify([clean(order),String(source??"")]);
   const byKey=new Map(sessions.map(r=>[key(r.order_no,r.source_title),r]));
   const known=new Set(ctx.items.map(i=>key(i.orderNo,i.sourceTitle)));
@@ -222,9 +237,10 @@ async function dailyReport(ctx:Awaited<ReturnType<typeof context>>,date:unknown)
 }
 // SA-39-PERF.4: monitor access is only accepted for these two GET modes.
 async function monitorReport(ctx:Context,from:unknown,to:unknown,weekday:unknown,calendarMode=false,extraDates=""){
-  if(!ctx.monitor)throw new Denied("ไม่มีสิทธิ์ติดตาม");
-  const start=checkedDate(from),end=checkedDate(to);
+    if(!ctx.monitor)throw new Denied("ไม่มีสิทธิ์ติดตาม");
+  const start=checkedDate(from,ctx.year),end=checkedDate(to,ctx.year);
   if(start>end||Date.parse(end)-Date.parse(start)>366*86400000)throw new Denied("ช่วงวันที่ไม่ถูกต้อง",400);
+
   if(weekday!=="all"&&!/^[0-6]$/.test(String(weekday)))throw new Denied("วันไม่ถูกต้อง",400);
   const dates:string[]=[];
   for(let t=Date.parse(start);t<=Date.parse(end);t+=86400000){const d=new Date(t);if(weekday==="all"||d.getUTCDay()===Number(weekday))dates.push(d.toISOString().slice(0,10));}
@@ -232,9 +248,10 @@ async function monitorReport(ctx:Context,from:unknown,to:unknown,weekday:unknown
   if(calendarMode){
     if(weekday==="all")throw new Denied("กรุณาเลือกวันเรียนชุมนุมประจำสัปดาห์",400);
     if(extraDates.length>1000)throw new Denied("วันชดเชยมากเกินไป",400);
-    const makeups=[...new Set(extraDates.split(",").map(x=>x.trim()).filter(Boolean))];
-    if(makeups.length>60||makeups.some(d=>checkedDate(d)<start||d>end))throw new Denied("วันชดเชยต้องอยู่ในช่วงรายงาน",400);
+        const makeups=[...new Set(extraDates.split(",").map(x=>x.trim()).filter(Boolean))];
+    if(makeups.length>60||makeups.some(d=>checkedDate(d,ctx.year)<start||d>end))throw new Denied("วันชดเชยต้องอยู่ในช่วงรายงาน",400);
     const special=await readAll(ctx.client,"special_dates","event_date,title,activity_type","event_date",q=>q.gte("event_date",start).lte("event_date",end).in("activity_type",["ALL","CLUB"]).order("id")).catch(()=>{throw new Denied("อ่านปฏิทินวันงดกิจกรรมไม่ได้ กรุณาตรวจสอบ special_dates หรือปิดโหมดปฏิทิน",503);});
+
     calendar=clubCalendar(start,end,Number(weekday),makeups,special.map(r=>({event_date:r.event_date,title:r.title,activity_type:r.activity_type})));
     if(calendar.conflicts.length)throw new Denied("วันชดเชยตรงกับวันงดกิจกรรม: "+calendar.conflicts.join(", ")+" กรุณาตรวจสอบปฏิทินเดิม",400);
     dates.splice(0,dates.length,...calendar.dates);
@@ -310,17 +327,30 @@ export async function GET(req:NextRequest){try{
   if(req.nextUrl.searchParams.get("mode")==="evaluation-monitor")return reply(await evaluationMonitor(ctx,req.nextUrl.searchParams.get("semester")));
   if(req.nextUrl.searchParams.get("mode")==="evaluation")return reply(await evaluationReport(ctx,id,req.nextUrl.searchParams.get("semester"),req.nextUrl.searchParams.get("from"),req.nextUrl.searchParams.get("to")));
   if(req.nextUrl.searchParams.get("mode")==="student-summary")return reply(await studentSummary(ctx,id,req.nextUrl.searchParams.get("from"),req.nextUrl.searchParams.get("to")));
-  if(id)return reply(detailPayload(await detail(ctx,id,req.nextUrl.searchParams.get("date"))));
-  const day=today(),identity={items:ctx.items,year:ctx.year,teacherName:ctx.teacherName,admin:ctx.admin,review:ctx.review,today:day};
+    if(id)return reply(detailPayload(await detail(ctx,id,req.nextUrl.searchParams.get("date"))));
+  const day=today(),[period,calendarRows]=await Promise.all([activeSchoolPeriod(ctx.client),loadSchoolCalendars(ctx.client)]);
+  const cal=calendarRows.find(r=>r.academic_year===ctx.year)??initialCalendar(ctx.year);
+  const defaultSemester=ctx.year===period.academicYear?period.semester:2;
+  const bounds=periodForYear(cal,defaultSemester);
+  const identity={items:ctx.items,year:ctx.year,teacherName:ctx.teacherName,admin:ctx.admin,review:ctx.review,today:day,
+    defaultSemester,termStart:bounds.startsOn,termEnd:bounds.endsOn,
+    termWindows:{"1":periodForYear(cal,1),"2":periodForYear(cal,2)},
+    registryReady:ctx.year===period.academicYear};
   if(req.nextUrl.searchParams.get("initial")==="1"&&ctx.items.length===1){
+
     const selected=ctx.items[0];return reply({...identity,initial:detailPayload(await detail(ctx,selected.id,day))});
   }
   return reply(identity);
 }catch(e){return fail(e);}}
 export async function POST(req:NextRequest){try{
-  const ctx=await context(req);const raw=await req.text();if(raw.length>100000)throw new Denied("ข้อมูลมากเกินไป",400);let body:any;try{body=JSON.parse(raw);}catch{throw new Denied("ข้อมูลไม่ถูกต้อง",400);}
-  if(body&&typeof body==="object"&&body.mode==="evaluation")return reply(await saveEvaluation(ctx,body));
+    const ctx=await context(req);const raw=await req.text();if(raw.length>100000)throw new Denied("ข้อมูลมากเกินไป",400);let body:any;try{body=JSON.parse(raw);}catch{throw new Denied("ข้อมูลไม่ถูกต้อง",400);}
+  if(body&&typeof body==="object"&&body.mode==="evaluation"){
+    const current=await activeSchoolPeriod(ctx.client);
+    if(ctx.year!==current.academicYear)throw new Denied("ปีทะเบียนชุมนุมยังไม่ตรงปฏิทินกลาง กรุณาเตรียมทะเบียนปีใหม่ก่อนบันทึก",409);
+    return reply(await saveEvaluation(ctx,body));
+  }
   if(!body||typeof body!=="object"||!Number.isSafeInteger(body.revision)||body.revision<0||!Array.isArray(body.marks))throw new Denied("ข้อมูลไม่ถูกต้อง",400);
+
   const d=await detail(ctx,body.id,body.date);const allowed=new Set(d.data.rows.map(r=>clean(r.student_id)));
   if(!allowed.size||body.marks.length!==allowed.size)throw new Denied("ต้องเช็กชื่อครบทุกคนในทะเบียนที่พร้อมใช้งาน",409);
   if(body.revision!==(d.existing?.revision??0))throw new Denied("มีการบันทึกจากอีกหน้าต่างหรือครูอีกท่าน กรุณาโหลดข้อมูลใหม่",409);

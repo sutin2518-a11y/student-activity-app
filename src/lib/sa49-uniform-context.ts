@@ -4,6 +4,7 @@ import { NextRequest } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { clean, gradeKey } from "@/lib/sa-activity-match";
 import { clubActor } from "@/lib/sa-club-access";
+import { activeSchoolPeriod } from "@/lib/sa49-academic-calendar";
 
 type Row = Record<string, unknown>;
 type Entry = {
@@ -38,7 +39,7 @@ export function checkedDate(value: unknown, year: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) ||
       !Number.isFinite(Date.parse(day + "T00:00:00Z")) ||
       new Date(day + "T00:00:00Z").toISOString().slice(0, 10) !== day ||
-      day < `${gregorian}-05-01` || day > `${gregorian + 1}-04-30` || day > schoolToday()) {
+      day < `${gregorian}-03-01` || day > `${gregorian + 1}-08-31` || day > schoolToday()) {
     throw new Denied("วันที่ต้องอยู่ในปีการศึกษาปัจจุบันและไม่เป็นวันในอนาคต", 400);
   }
   return day;
@@ -61,9 +62,10 @@ export async function context(req: NextRequest) {
     throw new Denied("ต้องใช้ Google Workspace โรงเรียนที่ยืนยันแล้ว");
   }
   const db = createClient(url, service, { auth: authOptions });
-  const [profileResult, settings] = await Promise.all([
+  const [profileResult, settings, academicPeriod] = await Promise.all([
     db.from("profiles").select("role,full_name").eq("id", user.id).maybeSingle(),
     all(db, "system_settings", "academic_year", "academic_year"),
+    activeSchoolPeriod(db),
   ]);
   if (profileResult.error) throw new Error("profile lookup failed");
   const role = clean(profileResult.data?.role).toLowerCase();
@@ -123,7 +125,7 @@ export async function context(req: NextRequest) {
     }
   }
   items.sort((a, b) => a.activity_name.localeCompare(b.activity_name, "th") || Number(a.grade) - Number(b.grade));
-  return { db, userId: user.id, year, admin, teacherId, teacherName, items, reviewCount };
+  return { db, userId: user.id, year, admin, teacherId, teacherName, items, reviewCount, academicPeriod };
 }
 
 export type Ctx = Awaited<ReturnType<typeof context>>;

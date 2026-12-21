@@ -9,7 +9,7 @@ type Verdict = "PASS" | "FAIL" | "PENDING";
 type Room = {key:string;grade:string;room:string;count:number};
 type Row = {id:string;name:string;no:number|null;normal:number;special:number;total:number;approved:number;pending:number;result:Verdict};
 type Detail = {year:string;semester:number;room:Room;rows:Row[];revision:number;updatedAt:string|null;historicCount:number;legacyExcluded:boolean};
-type Overview = {year:string;admin:boolean;rooms:Room[]};
+type Overview = {year:string;admin:boolean;rooms:Room[];defaultSemester?:number;registryReady?:boolean};
 const labels:Record<Verdict,string>={PASS:"ผ",FAIL:"มผ",PENDING:"ยังไม่ประเมิน"};
 const minutes=(n:number)=>`${Math.floor(n/60)} ชม. ${n%60} นาที`;
 async function api<T>(method:"GET"|"POST", query?:Record<string,string>, body?:unknown):Promise<T>{
@@ -35,7 +35,7 @@ export default function VolunteerSemesterEvaluationPage(){
  const [loadingRooms,setLoadingRooms]=useState(true);
  const loadRooms=useCallback(async()=>{
   setLoadingRooms(true);setMessage("");
-  try{const r=await api<Overview>("GET");setOverview(r);setRoom(old=>r.rooms.some(x=>x.key===old)?old:(r.rooms[0]?.key??""));}
+  try{const r=await api<Overview>("GET");setOverview(r);setSemester(String(r.defaultSemester??2));setRoom(old=>r.rooms.some(x=>x.key===old)?old:(r.rooms[0]?.key??""));}
   catch(e){setMessage(e instanceof Error?e.message:"โหลดห้องเรียนไม่สำเร็จ");}
   finally{setLoadingRooms(false);}
  },[]);
@@ -92,6 +92,7 @@ export default function VolunteerSemesterEvaluationPage(){
    </header>
    <section className="rounded-xl border bg-white p-4 space-y-3">
     {message&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-700">{message}</p>}
+    {overview?.registryReady===false&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">ปีทะเบียนยังไม่ตรงปฏิทินกลาง ห้ามบันทึกผลใหม่จนกว่าแอดมินจะเตรียมทะเบียนปีใหม่</p>}
     {loadingRooms?<p className="text-sm">กำลังตรวจสอบสิทธิ์ห้องที่ปรึกษา...</p>:<div className="grid gap-3 sm:grid-cols-3 sm:items-end">
      <SearchableSelect label="ห้องที่ปรึกษา" value={room} onChange={setRoom}
        items={(overview?.rooms??[]).map(x=>({value:x.key,label:`ม.${x.grade}/${x.room} (${x.count} คน)`}))}/>
