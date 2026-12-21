@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Swal from "sweetalert2";
 import AcademicYearPreflight from "./AcademicYearPreflight";
+import AcademicYearRosterDraft from "./AcademicYearRosterDraft";
 import { supabase } from "@/lib/supabase";
 import { formatThaiBuddhistDateRange } from "@/lib/sa49/buddhist-date";
 
@@ -125,6 +126,7 @@ export default function AcademicYearAdminPage() {
         <p className="text-xs font-semibold text-amber-900">ระบบยังไม่รองรับการสลับปีปฏิบัติการเป็น 2570 · ห้ามแก้ปีใน system_settings เพื่อข้ามตัวตรวจสอบ</p>
       </section>
       <AcademicYearPreflight activeYear={data.config.academic_year} preparedYears={data.years.map(y => y.academic_year)} />
+      <AcademicYearRosterDraft activeYear={data.config.academic_year} preparedYears={data.years.map(y => y.academic_year)} />
       <section className="rounded-xl border bg-white p-4 space-y-3">
         <h2 className="font-bold">ปีการศึกษาที่เตรียมไว้</h2>
         <div className="overflow-x-auto">
