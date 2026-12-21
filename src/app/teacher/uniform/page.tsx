@@ -268,6 +268,7 @@ export default function TeacherUniformPage() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Link href="/" className="shrink-0 text-xs font-semibold text-red-700 hover:underline">← กลับหน้าหลักระบบกิจกรรม</Link>
             <h1 className="shrink-0 text-sm font-extrabold text-slate-900 sm:text-base">⚜️ เช็คชื่อกิจกรรมเครื่องแบบ</h1>
+            <Link href="/teacher/uniform/evaluation" prefetch={false} className="shrink-0 rounded-lg border border-red-200 bg-white px-2 py-1 text-xs font-bold text-red-800 hover:bg-red-50">ประเมิน ผ/มผ</Link>
             <span className="min-w-0 truncate text-[11px] text-slate-500" title={searchTeacher}>
               {searchTeacher || (loading?"กำลังตรวจสอบครู...":"บัญชีครู")}{academicYear?` · ${academicYear}`:""}
               {isAdminViewer?" · แอดมิน":""}
