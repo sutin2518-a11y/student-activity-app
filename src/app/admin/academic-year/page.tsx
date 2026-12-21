@@ -5,6 +5,7 @@ import Link from "next/link";
 import Swal from "sweetalert2";
 import AcademicYearPreflight from "./AcademicYearPreflight";
 import AcademicYearRosterDraft from "./AcademicYearRosterDraft";
+import AcademicYearRosterPlacement from "./AcademicYearRosterPlacement";
 import { supabase } from "@/lib/supabase";
 import { formatThaiBuddhistDateRange } from "@/lib/sa49/buddhist-date";
 
@@ -127,6 +128,7 @@ export default function AcademicYearAdminPage() {
       </section>
       <AcademicYearPreflight activeYear={data.config.academic_year} preparedYears={data.years.map(y => y.academic_year)} />
       <AcademicYearRosterDraft activeYear={data.config.academic_year} preparedYears={data.years.map(y => y.academic_year)} />
+      <AcademicYearRosterPlacement activeYear={data.config.academic_year} />
       <section className="rounded-xl border bg-white p-4 space-y-3">
         <h2 className="font-bold">ปีการศึกษาที่เตรียมไว้</h2>
         <div className="overflow-x-auto">
