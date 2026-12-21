@@ -55,7 +55,7 @@ export default function TeacherVolunteerPage(){
     finally{setSaving(false);}
   }
   return <main className="min-h-screen bg-slate-50 px-4 py-7 text-slate-800"><div className="max-w-7xl mx-auto space-y-5">
-    <header className="rounded-2xl border bg-white p-6"><Link href="/" prefetch={false} className="mb-2 inline-block text-sm font-semibold text-rose-700 hover:underline">← กลับหน้าหลักระบบกิจกรรม</Link><h1 className="text-2xl font-bold text-rose-800">กิจกรรมเพื่อสังคมฯ · ครูที่ปรึกษา</h1><p className="text-sm text-slate-500 mt-1">บันทึกให้นักเรียนเป็นรายห้อง · ตรวจรับชั่วโมง · ยังไม่ประเมิน ผ/มผ</p></header>
+    <header className="rounded-2xl border bg-white p-6"><Link href="/" prefetch={false} className="mb-2 inline-block text-sm font-semibold text-rose-700 hover:underline">← กลับหน้าหลักระบบกิจกรรม</Link><h1 className="text-2xl font-bold text-rose-800">กิจกรรมเพื่อสังคมฯ · ครูที่ปรึกษา</h1><a href="/teacher/volunteer/evaluation" className="inline-block mt-2 rounded-lg border border-rose-300 px-3 py-2 text-sm font-semibold text-rose-800">ประเมินผล ผ/มผ →</a><p className="text-sm text-slate-500 mt-1">บันทึกให้นักเรียนเป็นรายห้อง · ตรวจรับชั่วโมง · ยังไม่ประเมิน ผ/มผ</p></header>
     <SocialGroupAttendanceForm mode="teacher"/>
     <section className="rounded-2xl border bg-white p-5 space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-bold">คำขอนักเรียนรออนุมัติ</h2><button disabled={loading||saving} onClick={()=>void load()} className="border rounded-lg px-3 py-2 text-sm">รีเฟรช</button></div>
       {error&&<p role="alert" className="bg-rose-50 text-rose-800 rounded-lg p-3">{error}</p>}

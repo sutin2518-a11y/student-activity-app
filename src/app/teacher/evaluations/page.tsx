@@ -2,7 +2,7 @@ import Link from "next/link";
 const sections=[
  {title:"กิจกรรมชุมนุม",sub:"ประเมิน ผ/มผ แยกภาคเรียนจากทะเบียนชุมนุมเดิม",href:"/teacher/club/evaluation",action:"ประเมินชุมนุม",ready:true},
  {title:"กิจกรรมเครื่องแบบ",sub:"ใช้หลักฐานการเช็คชื่อจริง โดยครูตัดสินผลแยกภาคเรียน",href:"/teacher/uniform/evaluation",action:"ประเมินกิจกรรมเครื่องแบบ",ready:true},
- {title:"กิจกรรมเพื่อสังคมฯ",sub:"ตรวจสอบและรับรองชั่วโมงก่อน ยังไม่ตัดสิน ผ/มผ อัตโนมัติ",href:"/teacher/volunteer",action:"ตรวจสอบบันทึกกิจกรรม",ready:true},
+ {title:"กิจกรรมเพื่อสังคมฯ",sub:"ตรวจสอบและรับรองชั่วโมงก่อน ยังไม่ตัดสิน ผ/มผ อัตโนมัติ",href:"/teacher/volunteer/evaluation",action:"ประเมินกิจกรรมเพื่อสังคมฯ",ready:true},
  {title:"กิจกรรมแนะแนว",sub:"ยังอยู่ระหว่างพัฒนาระบบกิจกรรมและหลักฐาน",href:"",action:"ยังไม่เปิดประเมิน",ready:false},
 ];
 export default function EvaluationHub(){return <main className="mx-auto max-w-5xl space-y-4 p-4 text-slate-800">
