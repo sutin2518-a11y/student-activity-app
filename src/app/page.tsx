@@ -41,7 +41,7 @@ export default function HomePage() {
         <p className="max-w-60 truncate font-bold" title={account?.name}>{account === undefined ? "กำลังตรวจสอบบัญชี…" : account?.name || "ผู้เยี่ยมชมทั่วไป"}</p>
         {account && <p className="text-[11px] text-slate-600">{account.role ? roles[account.role] + (account.note ? " · " + account.note : "") : account.note}</p>}
       </div>
-      {account !== undefined && <Link prefetch={false} href={portal} className="shrink-0 rounded-lg bg-amber-400 px-3 py-2 font-bold text-slate-950 hover:bg-amber-300">{account ? account.sports ? "กีฬากลุ่ม" : account.role ? "เมนูของฉัน" : "ตรวจสิทธิ์" : "เข้าสู่ระบบ"}</Link>}
+      {account !== undefined && !account?.role && <Link prefetch={false} href={portal} className="shrink-0 rounded-lg bg-amber-400 px-3 py-2 font-bold text-slate-950 hover:bg-amber-300">{account ? account.sports ? "กีฬากลุ่ม" : "ตรวจสิทธิ์" : "เข้าสู่ระบบ"}</Link>}
       {account && <button disabled={busy} onClick={logout} className="shrink-0 py-2 font-semibold text-red-800 hover:underline">ออกจากระบบ</button>}
     </div>
   );
@@ -66,9 +66,9 @@ export default function HomePage() {
       </div>}
       <header className="relative w-full h-[110px] md:h-[200px] lg:h-[240px] shadow-lg">
         <Image src="/images/banner.jpg" alt="งานกิจกรรมพัฒนาผู้เรียน โรงเรียนเชียงคำวิทยาคม" fill priority className="object-cover object-left md:object-center" />
-        <div className="relative z-10 mx-auto hidden max-w-7xl justify-end px-4 pt-3 md:flex">{identity}</div>
+        <div className="absolute inset-x-0 top-0 z-10 hidden justify-end px-4 pt-3 md:flex lg:px-6">{identity}</div>
       </header>
-      <div className="mx-3 mt-3 md:hidden">{identity}</div>
+      <div className="mx-3 mt-3 flex justify-end md:hidden">{identity}</div>
       {error && <p role="alert" className="bg-red-50 p-3 text-center text-red-900">{error}</p>}
       <nav aria-label="เมนูกิจกรรม" className="relative z-20 mx-auto mt-3 max-w-7xl px-3 md:-mt-4 md:px-4">
         <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-white p-2 text-sm font-bold shadow-md">
