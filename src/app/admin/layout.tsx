@@ -18,6 +18,8 @@ const adminMenus: MenuItem[] = [
     title: "ภาพรวมระบบ",
     href: "/admin",
   },
+  { icon: "🗓️", title: "จัดการปีการศึกษากลาง", href: "/admin/academic-year" },
+  { icon: "📆", title: "ปฏิทินปีการศึกษา", href: "/admin/academic-calendar" },
   {
     icon: "🎓",
     title: "จัดการทะเบียนนักเรียน",
