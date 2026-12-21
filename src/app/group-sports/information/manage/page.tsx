@@ -68,7 +68,7 @@ export default function SchoolInformationManagePage() {
         <p className="mt-2 text-sm text-blue-100">แม่แอดมินสามารถเพิ่ม แก้ไข ซ่อน และลบเมนูจากหน้าเว็บได้เอง รวมถึงจัดการเนื้อหาและเอกสารของแต่ละเมนู</p>
       </header>
       {!ready && <div className="rounded-xl bg-white p-5">กำลังตรวจสอบสิทธิ์ Admin...</div>}
-      {error && <div role="alert" className="rounded-xl border border-red-300 bg-white p-5 font-semibold text-red-800">{error} <Link href="/login" className="underline">เข้าสู่ระบบ</Link></div>}
+      {error && <div role="alert" className="rounded-xl border border-red-300 bg-white p-5 font-semibold text-red-800">{error} <Link href="/login?sports=1" className="underline">เข้าสู่ระบบ</Link></div>}
       {ready && authorized && competitionId && <>
         <SchoolInformationMenuManager competitionId={competitionId} onMenusChanged={handleMenusChanged} />
         <section className="rounded-2xl border border-blue-100 bg-white p-4 shadow-sm sm:p-5">

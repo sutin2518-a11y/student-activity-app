@@ -36,7 +36,9 @@ export default function TeacherClubPage(){
   useEffect(()=>{mounted.current=true;void refresh();const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{if(event!=="SIGNED_OUT"&&event!=="SIGNED_IN"&&event!=="USER_UPDATED")return;const id=session?.user.id??null;if(id===account.current&&event!=="USER_UPDATED")return;account.current=id;++seq.current;setIdentity(null);setSelected(null);setDetail(null);setMarks({});setDirty(false);setNotice("");setError("");setTimeout(()=>{if(mounted.current)void refresh();},0);});return()=>{mounted.current=false;++seq.current;subscription.unsubscribe();};},[]);
   useEffect(()=>{if(!dirty)return;const handler=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};window.addEventListener("beforeunload",handler);return()=>window.removeEventListener("beforeunload",handler);},[dirty]);
   const canLeave=()=>!saving&&(!dirty||window.confirm("ยังไม่ได้บันทึกการเช็กชื่อ ต้องการออกจากรายการนี้หรือไม่?"));
-  async function login(){setError("");sessionStorage.setItem("sa39-club-login","1");const {error}=await supabase.auth.signInWithOAuth({provider:"google",options:{redirectTo:`${window.location.origin}/auth/complete`,queryParams:{prompt:"select_account"}}});if(error){sessionStorage.removeItem("sa39-club-login");setError("เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่");}}
+  function login() {
+    window.location.assign("/login?activity=teacher.club");
+  }
   const rows=detail?.rows??[],done=rows.filter(r=>statuses.includes(marks[r.student_id])).length;
   async function save(){if(!detail||!selected||saveLock.current||done!==rows.length||!rows.length)return;if(!window.confirm(`ยืนยันบันทึกการเช็กชื่อ ${rows.length} คน วันที่ ${date} ?`))return;saveLock.current=true;setSaving(true);setError("");setNotice("");const n=seq.current;
     try{const result=await call("",{id:selected.id,date,revision:detail.revision,marks:rows.map(r=>({student_id:r.student_id,status:marks[r.student_id]}))});if(n!==seq.current)return;setDetail({...detail,revision:result.revision,updatedAt:result.updatedAt,marks:{...marks}});setDirty(false);setNotice(`บันทึกสำเร็จ ${result.count} คน · ครั้งที่ ${result.revision}`);}

@@ -2412,7 +2412,7 @@ export default function GroupSportsDashboard() {
                 <button type="button" onClick={async()=>{await supabase.auth.signOut();window.location.assign("/group-sports/login");}}>ออกจากระบบ</button>
               </> : <>
                 {userEmail && !isDemo && <Link prefetch={false} href="/group-sports/officials/my/personnel">ลงทะเบียนกรรมการกีฬา (เฉพาะผู้ได้รับมอบหมาย)</Link>}
-                <Link prefetch={false} href="/login">Admin / กรรมการ — เข้าสู่ระบบ Google</Link>
+                <Link prefetch={false} href="/login?sports=1">Admin / กรรมการ — เข้าสู่ระบบ Google</Link>
                 <Link prefetch={false} href="/group-sports/login">โรงเรียน — เข้าสู่ระบบลงทะเบียน</Link>
                 {userEmail && <button type="button" onClick={async()=>{await supabase.auth.signOut();window.location.assign("/group-sports/login");}}>ออกจากระบบ</button>}
               </>}

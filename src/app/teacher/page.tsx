@@ -8,7 +8,10 @@ export default function TeacherPortalHub() {
     <div className="min-h-screen bg-slate-50 font-sans p-6 text-slate-800">
       <div className="max-w-5xl mx-auto space-y-6">
         
-        {/* Header */}
+        <nav className="flex flex-wrap justify-between gap-3 text-sm font-bold text-red-800">
+          <Link href="/">← หน้าหลักระบบกิจกรรม</Link>
+          <Link prefetch={false} href="/login?sports=1">🏆 เมนูกรรมการกีฬา</Link>
+        </nav>
         <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm">
           <h1 className="text-2xl font-bold text-slate-900">👨‍🏫 ศูนย์รวมระบบบริการสำหรับคุณครู</h1>
           <p className="text-xs text-slate-500 mt-1">

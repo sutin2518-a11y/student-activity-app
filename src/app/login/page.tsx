@@ -19,16 +19,26 @@ export default function LoginPage() {
 
   useEffect(() => {
     let mounted = true;
-    if(new URLSearchParams(window.location.search).get("gallery")==="1"){
-      sessionStorage.setItem("sports-gallery-login","1");
-    }else{
-      sessionStorage.removeItem("sports-gallery-login");
+    const params = new URLSearchParams(window.location.search);
+    const target = params.get("gallery") === "1" ? "gallery" :
+      params.get("sports") === "1" ? "sports" : (params.get("activity") || "");
+    function rememberDestination() {
+      for (const key of ["sports-gallery-login","sports-parade-login","sa39g-student-club-login","sa39-club-login"]) {
+        sessionStorage.removeItem(key);
+      }
+      sessionStorage.setItem("sa44-destination", target);
     }
+    rememberDestination();
     async function detectExistingLogin() {
       try {
-        const { data, error } = await supabase.auth.getUser();
+        const { data, error } = await supabase.auth.getSession();
         if (!mounted) return;
-        if (!error && data.user) {
+        if (!error && data.session) {
+          if (!data.session.user.identities?.some(i=>i.provider==="google") && data.session.user.app_metadata.provider !== "google") {
+            if (target === "sports") router.replace("/group-sports");
+            else setErrorMessage("กำลังใช้บัญชีกีฬากลุ่ม หากต้องการเข้าระบบกิจกรรม ให้เลือกบัญชี Google ของโรงเรียน");
+            return;
+          }
           // Revalidate domain and user profile on the completion page.
           router.replace("/auth/complete");
           return;
@@ -43,7 +53,7 @@ export default function LoginPage() {
     return () => { mounted = false; };
   }, [router]);
 
-  async function loginWithGoogle() {
+  async function loginWithGoogle(choose = false) {
     if (loading) return;
     setErrorMessage("");
     setLoading(true);
@@ -53,11 +63,7 @@ export default function LoginPage() {
         provider: "google",
         options: {
           redirectTo: `${window.location.origin}/auth/complete`,
-          queryParams: {
-            // ไม่ล็อกโดเมนที่หน้าล็อกอิน: ระบบกิจกรรมตรวจ @chiangkham.ac.th
-            // ส่วนระบบกีฬากลุ่มอนุญาตเฉพาะบัญชีโรงเรียนที่ผู้ดูแลกำหนดสิทธิ์ไว้
-            prompt: "select_account",
-          },
+          ...(choose ? { queryParams: { prompt: "select_account" } } : {}),
         },
       });
       if (error) throw error;
@@ -83,11 +89,11 @@ export default function LoginPage() {
         <div className="space-y-4 p-6">
           <p className="text-center text-sm text-slate-700">ใช้บัญชี Google Workspace ของโรงเรียน<br /><span className="font-semibold">ระบบกิจกรรม: @chiangkham.ac.th · กีฬา E-Sport: อีเมล Google ที่ได้รับสิทธิ์</span></p>
           {errorMessage && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{errorMessage}</p>}
-          <button type="button" onClick={loginWithGoogle} disabled={loading || checking}
+          <button type="button" onClick={()=>void loginWithGoogle()} disabled={loading || checking}
             className="w-full rounded-xl bg-red-700 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-red-800 disabled:opacity-50">
             {checking ? "กำลังตรวจสอบบัญชี..." : loading ? "กำลังเชื่อมต่อ Google..." : "เข้าสู่ระบบด้วย Google Workspace"}
           </button>
-          <p className="text-center text-xs text-slate-500">ไม่ต้องใช้รหัสผ่าน 12345678 หรือสมัครบัญชีด้วยตนเอง</p>
+          <p className="text-center text-xs text-slate-500"><button type="button" disabled={loading || checking} onClick={()=>void loginWithGoogle(true)} className="underline">เลือกบัญชี Google อื่น</button></p>
           <div className="border-t border-slate-100 pt-4 text-center">
             <div className="flex flex-col items-center gap-3"><Link href="/group-sports/login" className="rounded-lg bg-blue-50 px-4 py-2 text-xs font-bold text-blue-800 hover:bg-blue-100">โรงเรียนที่เข้าร่วมกีฬากลุ่ม · ใช้ Username / Password</Link><Link href="/" className="text-xs font-semibold text-slate-600 hover:text-red-700">← กลับไปหน้าหลัก</Link></div>
           </div>

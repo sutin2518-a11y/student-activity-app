@@ -81,7 +81,7 @@ export default function CentralCertificatePrint() {
       {error&&<p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-900">{error}</p>}
       {notice&&<p role="status" className="rounded-xl bg-green-50 p-3 text-sm text-green-900">{notice}</p>}
       {loading&&<p className="rounded-xl bg-white p-4">กำลังตรวจสอบสิทธิ์...</p>}
-      {!loading&&!context&&<Link href="/login" className={primary}>เข้าสู่ระบบ Google</Link>}
+      {!loading&&!context&&<Link href="/login?sports=1" className={primary}>เข้าสู่ระบบ Google</Link>}
       {context&&<>
         <section className="space-y-3 rounded-2xl bg-white p-4 shadow-sm">
           <label className="block text-sm font-bold">รายการแข่งขัน<select className={field} value={eventId} disabled={busy} onChange={e=>setEventId(e.target.value)}><option value="" disabled>เลือกรายการ</option>{context.events.map(e=><option key={e.id} value={e.id}>{e.sport_name} {e.event_code||""}</option>)}</select></label>

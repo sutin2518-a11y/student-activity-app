@@ -308,20 +308,8 @@ export default function StudentClubRequest() {
       subscription.unsubscribe();
     };
   }, []);
-  async function login() {
-    setError("");
-    sessionStorage.setItem("sa39g-student-club-login", "1");
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo: `${window.location.origin}/auth/complete`,
-        queryParams: { prompt: "select_account" },
-      },
-    });
-    if (error) {
-      sessionStorage.removeItem("sa39g-student-club-login");
-      setError("เข้าสู่ระบบไม่สำเร็จ");
-    }
+  function login() {
+    window.location.assign("/login?activity=student.club");
   }
   async function catalog() {
     const n = seq.current;

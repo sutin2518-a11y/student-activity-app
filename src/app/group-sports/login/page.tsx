@@ -77,7 +77,7 @@ export default function SportsSchoolLoginPage() {
         <p className="mt-4 text-center text-xs text-slate-500">ลืมรหัสผ่าน? ติดต่อผู้ดูแลการแข่งขันเพื่อขอรหัสใหม่</p>
         <div className="mt-6 grid gap-2 border-t border-slate-100 pt-5 text-center text-sm font-semibold">
           <Link href="/group-sports" className="rounded-xl bg-slate-100 px-4 py-2.5 text-slate-700 hover:bg-slate-200">← ดูข้อมูลกีฬากลุ่ม (ไม่ต้องล็อกอิน)</Link>
-          <Link href="/login" className="text-xs text-slate-500 hover:text-[#0755ce]">ผู้ดูแลที่ใช้ Google Workspace เข้าสู่ระบบที่นี่</Link>
+          <Link href="/login?sports=1" className="text-xs text-slate-500 hover:text-[#0755ce]">ผู้ดูแลที่ใช้ Google Workspace เข้าสู่ระบบที่นี่</Link>
         </div>
       </div>
     </div>

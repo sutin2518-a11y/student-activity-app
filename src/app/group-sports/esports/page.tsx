@@ -852,7 +852,7 @@ export default function EsportsPage() {
             <Link href="/group-sports?section=results" className="text-xs font-bold text-rose-200 underline-offset-4 hover:text-white hover:underline sm:text-sm">← กลับหน้าผลการแข่งขัน</Link>
             <Link href="/group-sports/schedule" className="text-xs font-bold text-rose-200 underline-offset-4 hover:text-white hover:underline sm:text-sm">โปรแกรมกีฬาทั้งหมด</Link>
           </nav>
-          <div className="max-w-full break-all text-[11px] text-rose-100 sm:text-xs">{email ? `${email} · ${mainAdmin ? "ผู้ดูแลระบบหลัก" : admin ? "ผู้ดูแล E-Sport" : "ผู้เข้าชม"}` : <Link href="/login" className="rounded-lg bg-white px-3 py-1.5 font-bold text-slate-900">เข้าสู่ระบบ</Link>}</div>
+          <div className="max-w-full break-all text-[11px] text-rose-100 sm:text-xs">{email ? `${email} · ${mainAdmin ? "ผู้ดูแลระบบหลัก" : admin ? "ผู้ดูแล E-Sport" : "ผู้เข้าชม"}` : <Link href="/login?sports=1" className="rounded-lg bg-white px-3 py-1.5 font-bold text-slate-900">เข้าสู่ระบบ</Link>}</div>
         </div>
       </div>
 

@@ -96,7 +96,7 @@ export default function EsportsAdminManager({ competitionId }: Props) {
       </div>
     }
     <div className="border-t border-slate-100 pt-3 text-xs leading-6 text-slate-600">
-      กรรมการเข้าสู่ระบบที่ <a className="font-bold text-red-800 underline" href="/login">/login</a> ด้วย Google แล้วเปิดหน้า <a className="font-bold text-red-800 underline" href="/group-sports/esports">/group-sports/esports</a> บัญชีผู้ดูแลหลักเท่านั้นที่แก้ไขรายชื่อในหน้านี้ได้
+      กรรมการเข้าสู่ระบบที่ <a className="font-bold text-red-800 underline" href="/login?sports=1">/login?sports=1</a> ด้วย Google แล้วเปิดหน้า <a className="font-bold text-red-800 underline" href="/group-sports/esports">/group-sports/esports</a> บัญชีผู้ดูแลหลักเท่านั้นที่แก้ไขรายชื่อในหน้านี้ได้
     </div>
   </section>;
 }

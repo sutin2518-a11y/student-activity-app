@@ -56,7 +56,7 @@ export default function SportsPracticeCenter(){
    {busy&&<p role="status" className="text-sm text-slate-600">กำลังดำเนินการ...</p>}
    <section className={panel}><h2 className="text-lg font-black">1. เลือกรายการแข่งขัน</h2><p className="mb-3 text-sm text-slate-600">{admin?"ผู้ดูแลหลัก · เปิดพื้นที่ TEST และล้างข้อมูลได้":"กรรมการ · เฉพาะรายการที่ได้รับมอบหมาย"}</p>
    <div className="flex flex-wrap gap-2"><select aria-label="รายการแข่งขัน" className={field+" flex-1"} disabled={busy} value={eventId} onChange={e=>void run(()=>loadEvent(e.target.value))}><option value="">เลือกรายการ</option>{events.map(e=><option key={e.id} value={e.id}>{e.enabled?"[TEST เปิด] ":""}{e.name} {e.code||""}</option>)}</select><button className={outline} disabled={busy} onClick={()=>void run(async()=>{await loadList();await loadEvent(eventId);})}>โหลดข้อมูลล่าสุด</button></div>
-   {!busy&&!events.length&&<p className="mt-3 text-sm text-slate-600">ไม่พบรายการที่ได้รับสิทธิ์ · <Link href="/login" className="underline">เข้าสู่ระบบ Google</Link></p>}
+   {!busy&&!events.length&&<p className="mt-3 text-sm text-slate-600">ไม่พบรายการที่ได้รับสิทธิ์ · <Link href="/login?sports=1" className="underline">เข้าสู่ระบบ Google</Link></p>}
    {event&&workspace&&!workspace.enabled&&<div className="mt-3 rounded-xl bg-slate-50 p-4">{admin?<button className={btn} disabled={busy} onClick={()=>void run(async()=>{apply(await rpc<Workspace>("enable",eventId));await loadList();setNotice("เปิดพื้นที่ TEST พร้อมทีมจำลอง 4 ทีมแล้ว");})}>เปิดพื้นที่ทดสอบรายการนี้</button>:"ยังไม่เปิดพื้นที่ TEST กรุณาติดต่อผู้ดูแลหลัก"}</div>}
    </section>
    {state&&<>

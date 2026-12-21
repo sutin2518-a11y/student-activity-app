@@ -1,209 +1,122 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { supabase } from "@/lib/supabase";
+import { activityPath, destinations, roles, sections, type Role } from "@/lib/sa-home";
+import { useSaHome } from "@/hooks/useSaHome";
 
 export default function HomePage() {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const { account, total, refresh } = useSaHome();
+  const [preview, setPreview] = useState<Role>("student");
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const role = account?.role || preview;
+  const portal = account?.role ? destinations[account.role] : account?.sports ? "/group-sports" : "/login";
+  const cards = sections.map(item => ({
+    ...item, action: item[role],
+    href: account?.role ? activityPath(role, item.key) : "/login?activity=" + role + "." + item.key,
+  }));
+  const extra = role === "student"
+    ? { key: "guidance", title: "งานแนะแนว", image: "guidance", icon: "🧭", bg: "bg-amber-700", text: "text-amber-700", action: "อยู่ระหว่างเตรียมระบบ", href: "/student/guidance" }
+    : { key: "portal", title: role === "admin" ? "ศูนย์ผู้ดูแลระบบ" : "ห้องเรียนของฉัน", image: "guidance", icon: "🏫", bg: "bg-amber-700", text: "text-amber-700",
+        action: role === "admin" ? "ดูภาพรวมและจัดการข้อมูล" : "ดูรายชื่อนักเรียนในที่ปรึกษา",
+        href: role === "admin" ? "/admin" : account?.role ? "/teacher/my-class" : "/login?activity=teacher.my-class" };
+  const items = [...cards, extra];
 
-  // 📌 ข้อมูลสำหรับการ์ดกิจกรรมทั้ง 4 หมวดหมู่ (เชื่อมลิงก์เข้าโฟลเดอร์จริง)
-  const activities = [
-    {
-      title: "ชุมนุม",
-      members: "862",
-      image: "/images/club.jpg", 
-      bgColor: "bg-red-500",
-      textColor: "text-red-500",
-      icon: "👥",
-      link: "/teacher/club" 
-    },
-    {
-      title: "กิจกรรมเครื่องแบบ",
-      members: "934",
-      image: "/images/scout.jpg",
-      bgColor: "bg-blue-500",
-      textColor: "text-blue-500",
-      icon: "🎓",
-      link: "/student/uniform"
-    },
-    {
-      title: "กิจกรรมเพื่อสังคม\nและสาธารณประโยชน์",
-      members: "776",
-      image: "/images/volunteer.jpg",
-      bgColor: "bg-emerald-500",
-      textColor: "text-emerald-500",
-      icon: "🌱",
-      link: "/student/volunteer"
-    },
-    {
-      title: "งานแนะแนว",
-      members: "1,102",
-      image: "/images/guidance.jpg",
-      bgColor: "bg-amber-500",
-      textColor: "text-amber-500",
-      icon: "🧭",
-      link: "/student/guidance"
-    }
-  ];
-
+  async function logout() {
+    setBusy(true); setError("");
+    try {
+      const { error } = await supabase.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      window.location.replace("/");
+    } catch { setError("ออกจากระบบไม่สำเร็จ กรุณาลองใหม่"); setBusy(false); }
+  }
+  const identity = (
+    <div aria-live="polite" className="flex max-w-full items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-md">
+      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-red-50 font-black text-red-800">{account?.name?.slice(0,1) || "👤"}</span>
+      <div className="min-w-0 flex-1">
+        <p className="max-w-60 truncate font-bold" title={account?.name}>{account === undefined ? "กำลังตรวจสอบบัญชี…" : account?.name || "ผู้เยี่ยมชมทั่วไป"}</p>
+        {account && <p className="text-[11px] text-slate-600">{account.role ? roles[account.role] : account.note}</p>}
+      </div>
+      {account !== undefined && <Link prefetch={false} href={portal} className="shrink-0 rounded-lg bg-amber-400 px-3 py-2 font-bold text-slate-950 hover:bg-amber-300">{account ? account.sports ? "กีฬากลุ่ม" : account.role ? "เมนูของฉัน" : "ตรวจสิทธิ์" : "เข้าสู่ระบบ"}</Link>}
+      {account && <button disabled={busy} onClick={logout} className="shrink-0 py-2 font-semibold text-red-800 hover:underline">ออกจากระบบ</button>}
+    </div>
+  );
+  const menu = <>
+    <Link href="/" onClick={()=>setOpen(false)} className="rounded-lg bg-red-800 px-4 py-2 text-white">หน้าหลัก</Link>
+    {items.map(i => <Link prefetch={false} key={i.key} href={i.href} className="rounded-lg px-3 py-2 hover:bg-slate-100">
+      <span className="block text-[10px] text-slate-500">{roles[role]}</span>{i.icon} {i.title}
+    </Link>)}
+    <Link prefetch={false} href="/group-sports" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">🏆 กีฬากลุ่มจังหวัดพะเยา</Link>
+    <a href="#news" onClick={()=>setOpen(false)} className="px-3 py-2">ข่าวประชาสัมพันธ์</a>
+    <a href="#calendar" onClick={()=>setOpen(false)} className="px-3 py-2">ปฏิทินกิจกรรม</a>
+  </>;
   return (
     <div className="min-h-screen bg-slate-100 font-sans text-slate-800 pb-10 relative overflow-x-hidden">
-      
-      {/* 🟢 Sidebar (เมนูด้านข้าง) */}
-      {isSidebarOpen && (
-        <div 
-          className="fixed inset-0 bg-black/60 z-40 backdrop-blur-sm transition-opacity"
-          onClick={() => setIsSidebarOpen(false)}
-        ></div>
-      )}
-      <div className={`fixed inset-y-0 left-0 z-50 w-72 bg-white shadow-2xl transform transition-transform duration-300 flex flex-col ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
-        <div className="bg-red-800 text-white p-5 flex justify-between items-center">
-          <div>
-            <h2 className="font-bold text-lg">เมนูทั้งหมด</h2>
-            <p className="text-xs text-red-200">งานกิจกรรมพัฒนาผู้เรียน</p>
-          </div>
-          <button onClick={() => setIsSidebarOpen(false)} className="text-white hover:bg-red-700 p-2 rounded-lg text-xl">✕</button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-4 space-y-1 font-semibold text-sm">
-          <Link href="/" className="flex items-center gap-3 p-3 bg-red-50 text-red-700 rounded-xl"><span className="text-xl">🏠</span> หน้าหลัก</Link>
-          <Link prefetch={false} href="/student/club" className="flex items-center gap-2 p-2 text-red-700 font-semibold text-sm">📝 ขอเข้าชุมนุม (นักเรียน)</Link>
-          <Link prefetch={false} href="/teacher/club" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">👥</span> กิจกรรมชุมนุม</Link>
-          <Link prefetch={false} href="/student/uniform" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">👮</span> กิจกรรมในเครื่องแบบ</Link>
-          <Link prefetch={false} href="/student/volunteer" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">🤝</span> กิจกรรมเพื่อสังคมฯ</Link>
-          <Link href="/student/guidance" className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">🧭</span> กิจกรรมแนะแนว</Link>
-          <Link href="/group-sports" className="flex items-center gap-3 p-3 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl transition border border-amber-100"><span className="text-xl">🏆</span> ระบบกีฬากลุ่มจังหวัดพะเยา</Link>
-
-
-          <div className="border-t border-slate-100 my-2"></div>
-          <a href="#news" onClick={() => setIsSidebarOpen(false)} className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">📢</span> ข่าวประชาสัมพันธ์</a>
-          <a href="#calendar" onClick={() => setIsSidebarOpen(false)} className="flex items-center gap-3 p-3 hover:bg-slate-50 text-slate-700 rounded-xl transition"><span className="text-xl">📅</span> ปฏิทินกิจกรรม</a>
-        </div>
-        <div className="p-4 border-t border-slate-100">
-          <Link href="/login" className="flex items-center justify-center gap-2 w-full p-3 bg-slate-800 text-white rounded-xl hover:bg-slate-700 transition">
-            <span>👤</span> เข้าสู่ระบบ
-          </Link>
-        </div>
-      </div>
-
-      {/* 🔴 ส่วนหัว (Header Banner) */}
-      <header className="relative w-full h-[160px] md:h-[200px] lg:h-[240px] overflow-hidden shadow-lg flex">
-        {/* รูปแบนเนอร์พื้นหลัง */}
-        <Image 
-          src="/images/banner.jpg" 
-          alt="Header Banner" 
-          fill 
-          priority
-          className="object-cover object-center z-0" 
-        />
-        
-        {/* เงาดำไล่สี */}
-        <div className="absolute inset-0 bg-gradient-to-l from-black/40 via-transparent to-transparent z-0 hidden md:block"></div>
-        
-        {/* คอนเทนต์ด้านบน */}
-        <div className="relative z-10 w-full h-full max-w-7xl mx-auto px-4 flex justify-end items-start pt-2 md:pt-3">
-          
-          {/* 👤 กล่อง User / Login */}
-          <div className="hidden md:flex items-center bg-white/95 backdrop-blur-md pl-2 pr-2 py-1.5 rounded-full border border-white/50 shadow-xl gap-3">
-            <div className="w-8 h-8 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-sm shadow-inner shrink-0">
-              👤
-            </div>
-            <div className="flex flex-col justify-center">
-              <span className="text-slate-800 font-extrabold text-xs">ผู้เยี่ยมชมทั่วไป</span>
-            </div>
-            <Link href="/login" className="ml-1 px-4 py-1.5 bg-yellow-500 hover:bg-yellow-400 text-slate-900 text-xs font-bold rounded-full transition shadow-md whitespace-nowrap">
-              เข้าสู่ระบบ
-            </Link>
-          </div>
-
-        </div>
+      {open && <div className="fixed inset-0 z-50 bg-black/60" onClick={()=>setOpen(false)} onKeyDown={e=>{if(e.key==="Escape")setOpen(false)}}>
+        <nav aria-label="เมนูทั้งหมด" className="flex h-full w-72 flex-col gap-2 overflow-y-auto bg-white p-4 text-sm font-bold shadow-xl" onClick={e=>e.stopPropagation()}>
+          <button autoFocus onClick={()=>setOpen(false)} className="p-3 text-right text-red-800">ปิดเมนู ×</button>
+          <Link prefetch={false} href={portal} className="p-2">{account?.name || (account === null ? "เข้าสู่ระบบ" : "กำลังตรวจสอบ…")}</Link>
+          {menu}
+          {account && <button disabled={busy} onClick={logout} className="p-2 text-red-800">ออกจากระบบ</button>}
+        </nav>
+      </div>}
+      <header className="relative w-full h-[110px] md:h-[200px] lg:h-[240px] shadow-lg">
+        <Image src="/images/banner.jpg" alt="งานกิจกรรมพัฒนาผู้เรียน โรงเรียนเชียงคำวิทยาคม" fill priority className="object-cover object-left md:object-center" />
+        <div className="relative z-10 mx-auto hidden max-w-7xl justify-end px-4 pt-3 md:flex">{identity}</div>
       </header>
-
-      {/* ⚪ แถบเมนูนำทาง (เชื่อมลิงก์จริง) */}
-      <nav className="max-w-7xl mx-auto px-2 md:px-4 -mt-4 relative z-20">
-        <div className="bg-white rounded-xl shadow-md p-2 flex items-center overflow-x-auto whitespace-nowrap hide-scrollbar gap-2 text-sm font-bold text-slate-700">
-          
-          <button 
-            onClick={() => setIsSidebarOpen(true)} 
-            className="flex items-center justify-center w-10 h-10 bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-800 rounded-lg transition mr-1 shrink-0"
-            title="เปิดเมนูทั้งหมด"
-          >
-            <span className="text-xl leading-none">☰</span>
-          </button>
-
-          <Link href="/" className="flex items-center gap-2 px-4 py-2 bg-red-800 text-white rounded-lg"><span className="text-lg">🏠</span> หน้าหลัก</Link>
-          <Link prefetch={false} href="/student/club" className="flex items-center gap-2 p-2 text-red-700 font-semibold text-sm">📝 ขอเข้าชุมนุม (นักเรียน)</Link>
-          <Link prefetch={false} href="/teacher/club" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-blue-500 text-lg">👥</span> กิจกรรมชุมนุม</Link>
-          <Link prefetch={false} href="/student/uniform" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-blue-600 text-lg">👮</span> กิจกรรมในเครื่องแบบ</Link>
-          <Link prefetch={false} href="/student/volunteer" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-emerald-500 text-lg">🤝</span> กิจกรรมเพื่อสังคมฯ</Link>
-          <Link href="/student/guidance" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-orange-500 text-lg">🧭</span> กิจกรรมแนะแนว</Link>
-          <Link href="/group-sports" className="flex items-center gap-2 px-3 py-2 bg-amber-50 text-amber-800 border border-amber-200 rounded-lg hover:bg-amber-100 transition"><span className="text-lg">🏆</span> กีฬากลุ่มจังหวัดพะเยา</Link>
-
-
-          <a href="#news" className="flex items-center gap-2 px-3 py-2 hover:bg-slate-100 rounded-lg transition"><span className="text-pink-500 text-lg">📢</span> ข่าวประชาสัมพันธ์</a>
-          
+      <div className="mx-3 mt-3 md:hidden">{identity}</div>
+      {error && <p role="alert" className="bg-red-50 p-3 text-center text-red-900">{error}</p>}
+      <nav aria-label="เมนูกิจกรรม" className="relative z-20 mx-auto mt-3 max-w-7xl px-3 md:-mt-4 md:px-4">
+        <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-white p-2 text-sm font-bold shadow-md">
+          <button aria-label="เปิดเมนูทั้งหมด" aria-expanded={open} onClick={()=>setOpen(true)} className="size-10 shrink-0 rounded-lg bg-slate-100 text-xl">☰</button>
+          {menu}
         </div>
       </nav>
-
-      <main className="max-w-7xl mx-auto px-4 mt-6 space-y-6">
-        
-        {/* 📊 สรุปสถิติรวม */}
-        <div className="flex flex-col md:flex-row justify-between items-center bg-white px-6 py-3 rounded-xl shadow-sm border border-slate-200 gap-4">
-          <div className="flex items-center gap-3">
-            <span className="text-2xl">👥</span>
-            <div>
-              <p className="text-[10px] text-slate-500 font-bold leading-none mb-1">จำนวนนักเรียนทั้งหมด (ปีการศึกษา 2569)</p>
-              <p className="text-lg font-black text-slate-800 leading-none">1,248 <span className="text-[10px] font-normal">คน</span></p>
-            </div>
+      <main className="mx-auto mt-5 max-w-7xl space-y-5 px-3 md:px-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm md:px-5">
+          <div className="flex flex-wrap items-center gap-2">
+            {account?.role ? <h2 className="font-bold text-red-800">เมนูสำหรับ{roles[role]}</h2> :
+            <div role="group" aria-label="เลือกชุดเมนู" className="flex rounded-lg bg-slate-100 p-1 text-sm font-bold">
+              {(["student","teacher"] as const).map(r=><button key={r} aria-pressed={role===r} onClick={()=>setPreview(r)}
+                className={`rounded-md px-3 py-2 ${role===r ? "bg-red-800 text-white shadow" : "text-slate-700"}`}>สำหรับ{roles[r]}</button>)}
+            </div>}
+            {role==="admin" && <Link href="/teacher" className="rounded-lg bg-red-50 p-2 text-sm text-red-800">เปิดเมนูครู</Link>}
+            {!account?.role && <p className="text-xs text-slate-600">เข้าสู่ระบบเพื่อใช้งานตามสิทธิ์</p>}
           </div>
-          <div className="flex-1 max-w-md w-full">
-            <div className="flex justify-between items-end mb-1">
-              <p className="text-[10px] font-bold text-slate-700 flex items-center gap-1"><span className="text-red-600">📈</span> สรุปการเข้าร่วมกิจกรรม</p>
-              <p className="text-[10px] font-bold text-red-600">95%</p>
-            </div>
-            <div className="w-full bg-slate-100 rounded-full h-2">
-              <div className="bg-red-600 h-2 rounded-full" style={{ width: '95%' }}></div>
-            </div>
+          <div className="hidden items-center gap-3 text-sm md:flex" aria-live="polite">
+            <span className="text-slate-600">นักเรียนที่ใช้งานในทะเบียนกลาง</span>
+            <strong className="text-lg">{total === undefined ? "กำลังโหลด…" : total === null ? "โหลดไม่ได้" : total.toLocaleString("en-US") + " คน"}</strong>
+            <button onClick={refresh} aria-label="โหลดข้อมูลใหม่" className="rounded-lg bg-slate-100 px-2 py-1 hover:bg-slate-200">{total === null ? "ลองใหม่" : "↻"}</button>
           </div>
         </div>
-
-        {/* 🟡 1. การ์ดกิจกรรม 4 สี */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {activities.map((item, index) => (
-            <Link prefetch={false} href={item.link} key={index} className={`relative rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col ${item.bgColor}`}>
-              <div className="relative w-full h-40 bg-gray-200 shrink-0">
-                <Image 
-                  src={item.image} 
-                  alt={item.title} 
-                  fill 
-                  className="object-cover"
-                />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {items.map(item => (
+            <Link prefetch={false} key={item.key} href={item.href} className={`group flex overflow-hidden rounded-2xl shadow-sm transition hover:shadow-lg sm:flex-col ${item.bg}`}>
+              <div className="relative w-24 shrink-0 overflow-hidden sm:h-40 sm:w-full">
+                <Image src={`/images/${item.image}.jpg`} alt="" fill sizes="(max-width: 639px) 96px, (max-width: 1023px) 50vw, 320px" className="object-cover transition-transform group-hover:scale-105" />
               </div>
-              <div className={`absolute top-40 -translate-y-1/2 left-4 w-12 h-12 rounded-full ${item.bgColor} flex items-center justify-center text-white border-2 border-white/20 shadow-sm z-10 text-xl`}>
-                {item.icon}
-              </div>
-              <div className="px-5 pt-8 pb-4 text-white flex justify-between items-center gap-2">
+              <div className="flex w-full items-center gap-2 p-4 text-white">
                 <div className="flex-1">
-                  <h3 className="font-bold text-[15px] xl:text-lg leading-tight mb-1 whitespace-pre-line">{item.title}</h3>
-                  <p className="text-xs text-white/90">สมาชิก {item.members} คน</p>
+                  <span className="text-xs text-white/90">สำหรับ{roles[role]}</span>
+                  <h3 className="my-1 text-base font-bold">{item.title}</h3>
+                  <p className="text-xs">{item.action}</p>
                 </div>
-                <div className="w-8 h-8 rounded-full bg-white flex items-center justify-center shadow hover:scale-110 transition-transform shrink-0">
-                  <svg className={`w-4 h-4 ${item.textColor}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                  </svg>
-                </div>
+                <span className={`grid size-8 shrink-0 place-items-center rounded-full bg-white text-lg font-bold ${item.text}`}>→</span>
               </div>
             </Link>
           ))}
         </div>
-
         {/* 📰 2. คอลัมน์ด้านล่าง 3 ส่วน */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-2">
           {/* ข่าวประชาสัมพันธ์ */}
           <div id="news" className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
             <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
               <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                <span className="text-red-600 text-xl">📢</span> กระดานประชาสัมพันธ์
+                <span className="text-red-600 text-xl">📢</span> กระดานประชาสัมพันธ์ (ตัวอย่าง)
               </h3>
               <a href="#news" className="text-xs text-blue-600 font-semibold hover:underline">ดูทั้งหมด ➔</a>
             </div>
@@ -228,7 +141,7 @@ export default function HomePage() {
           <div id="calendar" className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
             <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
               <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                <span className="text-red-600 text-xl">📅</span> ปฏิทินกิจกรรม
+                <span className="text-red-600 text-xl">📅</span> ปฏิทินกิจกรรม (ตัวอย่าง)
               </h3>
               <a href="#calendar" className="text-xs text-blue-600 font-semibold hover:underline">ดูทั้งหมด ➔</a>
             </div>
@@ -261,14 +174,9 @@ export default function HomePage() {
               </h3>
             </div>
             <div className="grid grid-cols-2 gap-2 mb-4">
-              <Link prefetch={false} href="/student/uniform" className="flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-semibold px-3 py-2.5 rounded-lg border border-blue-100 hover:bg-blue-100 transition">
-                <span className="text-base">👮</span> กิจกรรมเครื่องแบบ
-              </Link>
-              <Link prefetch={false} href="/student/volunteer" className="flex items-center gap-2 bg-blue-50 text-blue-700 text-xs font-semibold px-3 py-2.5 rounded-lg border border-blue-100 hover:bg-blue-100 transition">
-                <span className="text-base">🤝</span> กิจกรรมจิตอาสา
-              </Link>
+              {cards.slice(1).map(i => <Link key={i.key} prefetch={false} href={i.href} className="rounded-lg bg-blue-50 p-3 text-xs font-semibold text-blue-800">{i.icon} {i.title} · {roles[role]}</Link>)}
             </div>
-            <Link href="/login" className="mt-auto group bg-gradient-to-r from-slate-800 to-slate-700 rounded-xl p-4 flex items-center justify-between text-white hover:from-slate-700 hover:to-slate-600 transition shadow-md">
+            <Link prefetch={false} href={portal} className="mt-auto group bg-gradient-to-r from-slate-800 to-slate-700 rounded-xl p-4 flex items-center justify-between text-white hover:from-slate-700 hover:to-slate-600 transition shadow-md">
               <div>
                 <p className="font-bold text-sm">ร่วมกิจกรรม สร้างประสบการณ์</p>
                 <p className="text-xs text-slate-300 mt-1">พัฒนาตนเอง สู่อนาคตที่ดีกว่า</p>
