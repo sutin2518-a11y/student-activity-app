@@ -44,7 +44,26 @@ export function useSaHome() {
           const email = session.user.email?.trim() || "";
           if (email.toLowerCase().endsWith("@chiangkham.ac.th") && (session.user.identities?.some(i => i.provider === "google") || session.user.app_metadata.provider === "google")) {
             const p = await readProfile(session.access_token, id, controller.signal);
-            if (current === seq) setAccount(p ? { name: p.name || email, role: p.role } : { name: email, note: "ตรวจสอบสิทธิ์กิจกรรม" });
+            if (current !== seq) return;
+            if (p) {
+              setAccount({ name: p.name || email, role: p.role });
+            } else {
+              // Some approved school teachers are in the verified staff directory
+              // while their activity profile is pending. Use the existing read-only,
+              // server-verified teacher preview; never infer a teacher role from email alone.
+              const previewResponse = await fetch("/api/teacher/activity-preview?kind=CLUB", {
+                cache: "no-store",
+                headers: { Authorization: `Bearer ${session.access_token}` },
+                signal: controller.signal,
+              });
+              const preview = previewResponse.ok ? await previewResponse.json() : null;
+              if (current !== seq) return;
+              if (previewResponse.ok && preview?.accessMode === "TEACHER_PENDING") {
+                setAccount({ name: String(preview.teacherName || email), role: "teacher", note: "รอเปิดโปรไฟล์ครู" });
+              } else {
+                setAccount({ name: email, note: "ยังไม่พบสิทธิ์กิจกรรม โปรดติดต่อผู้ดูแล" });
+              }
+            }
           } else {
             const { data, error } = await supabase.auth.getUser();
             if (error || data.user?.id !== id) throw Error();

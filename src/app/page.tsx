@@ -39,7 +39,7 @@ export default function HomePage() {
       <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-red-50 font-black text-red-800">{account?.name?.slice(0,1) || "👤"}</span>
       <div className="min-w-0 flex-1">
         <p className="max-w-60 truncate font-bold" title={account?.name}>{account === undefined ? "กำลังตรวจสอบบัญชี…" : account?.name || "ผู้เยี่ยมชมทั่วไป"}</p>
-        {account && <p className="text-[11px] text-slate-600">{account.role ? roles[account.role] : account.note}</p>}
+        {account && <p className="text-[11px] text-slate-600">{account.role ? roles[account.role] + (account.note ? " · " + account.note : "") : account.note}</p>}
       </div>
       {account !== undefined && <Link prefetch={false} href={portal} className="shrink-0 rounded-lg bg-amber-400 px-3 py-2 font-bold text-slate-950 hover:bg-amber-300">{account ? account.sports ? "กีฬากลุ่ม" : account.role ? "เมนูของฉัน" : "ตรวจสิทธิ์" : "เข้าสู่ระบบ"}</Link>}
       {account && <button disabled={busy} onClick={logout} className="shrink-0 py-2 font-semibold text-red-800 hover:underline">ออกจากระบบ</button>}

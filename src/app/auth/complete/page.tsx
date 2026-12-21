@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 import { myAccount } from "@/lib/sa-accounts";
-import { landing, readProfile } from "@/lib/sa-home";
+import { readProfile } from "@/lib/sa-home";
 const SCHOOL_DOMAIN = "@chiangkham.ac.th";
 
 /**
@@ -73,12 +73,12 @@ export default function AuthCompletePage() {
           if (!mounted) return;
           if (profile) {
             if (profile.role === "student") await myAccount();
-            if (mounted) router.replace(landing(profile.role, target));
+            if (mounted) router.replace("/");
             return;
           }
           if (/^\d{4,12}@chiangkham\.ac\.th$/.test(email)) {
             await myAccount();
-            if (mounted) router.replace(landing("student", target));
+            if (mounted) router.replace("/");
             return;
           }
           const response = await fetch("/api/teacher/activity-preview", {
@@ -87,11 +87,11 @@ export default function AuthCompletePage() {
           const result = await response.json().catch(() => null);
           if (!mounted) return;
           if (response.ok && ["CREATED", "EXISTING_TEACHER"].includes(result?.status)) {
-            router.replace(landing("teacher", target));
+            router.replace("/");
             return;
           }
           if (response.ok && result?.status === "PENDING_ACTIVATION") {
-            router.replace("/teacher/club");
+            router.replace("/");
             return;
           }
           if (response.status >= 500) throw new Error("ตรวจสอบบัญชีครูใหม่ไม่สำเร็จ กรุณาติดต่อแอดมิน");
