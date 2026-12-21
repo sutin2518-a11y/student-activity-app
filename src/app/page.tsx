@@ -6,6 +6,7 @@ import Image from "next/image";
 import { supabase } from "@/lib/supabase";
 import { activityPath, destinations, roles, sections, type Role } from "@/lib/sa-home";
 import { useSaHome } from "@/hooks/useSaHome";
+import { useSaActivityStats } from "@/hooks/useSaActivityStats";
 
 export default function HomePage() {
   const { account, total, refresh } = useSaHome();
@@ -14,17 +15,39 @@ export default function HomePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const role = account?.role || preview;
+  const { stats: activityStats, loading: statsLoading, retry: retryStats } = useSaActivityStats(account?.role === "admin");
   const portal = account?.role ? destinations[account.role] : account?.sports ? "/group-sports" : "/login";
   const cards = sections.map(item => ({
     ...item, action: item[role],
     href: account?.role ? activityPath(role, item.key) : "/login?activity=" + role + "." + item.key,
   }));
-  const extra = role === "student"
+  // Keep the fourth admin card as Guidance, NOT the admin portal.
+  // Guidance has no production management workflow yet; disable its click for admins.
+  const extra = role === "admin"
+    ? { key: "guidance", title: "กิจกรรมแนะแนว", image: "guidance", icon: "🧭", bg: "bg-amber-700", text: "text-amber-700", action: "อยู่ระหว่างพัฒนาระบบ", href: "/student/guidance" }
+    : role === "student"
     ? { key: "guidance", title: "งานแนะแนว", image: "guidance", icon: "🧭", bg: "bg-amber-700", text: "text-amber-700", action: "อยู่ระหว่างเตรียมระบบ", href: "/student/guidance" }
-    : { key: "portal", title: role === "admin" ? "ศูนย์ผู้ดูแลระบบ" : "ห้องเรียนของฉัน", image: "guidance", icon: "🏫", bg: "bg-amber-700", text: "text-amber-700",
-        action: role === "admin" ? "ดูภาพรวมและจัดการข้อมูล" : "ดูรายชื่อนักเรียนในที่ปรึกษา",
-        href: role === "admin" ? "/admin" : account?.role ? "/teacher/my-class" : "/login?activity=teacher.my-class" };
+    : { key: "portal", title: "ห้องเรียนของฉัน", image: "guidance", icon: "🏫", bg: "bg-amber-700", text: "text-amber-700", action: "ดูรายชื่อนักเรียนในที่ปรึกษา", href: account?.role ? "/teacher/my-class" : "/login?activity=teacher.my-class" };
   const items = [...cards, extra];
+  function describeAdminActivity(key: string): [string, string] {
+    if (!activityStats) {
+      return [statsLoading ? "กำลังโหลดสถิติ…" : "สถิติยังไม่พร้อม", "โปรดกดลองใหม่เมื่อข้อมูลพร้อม"];
+    }
+    const n = (value: number) => value.toLocaleString("en-US");
+    if (key === "club") return [
+      `มีชุมนุม ${n(activityStats.clubEnrolled)} คน`,
+      `ยังไม่มีชุมนุม ${n(activityStats.clubMissing)} คน`,
+    ];
+    if (key === "uniform") return [
+      `จัดสังกัดแล้ว ${n(activityStats.uniformEnrolled)}/${n(activityStats.uniformEligible)} คน`,
+      `ยังไม่จัดสังกัด ${n(activityStats.uniformMissing)} คน (ม.1–3)`,
+    ];
+    if (key === "volunteer") return [
+      `มีบันทึก ${n(activityStats.volunteerStudents)} คน`,
+      `รออนุมัติ ${n(activityStats.volunteerPending)} กิจกรรม`,
+    ];
+    return ["อยู่ระหว่างพัฒนาระบบ", ""];
+  }
 
   async function logout() {
     setBusy(true); setError("");
@@ -84,7 +107,11 @@ export default function HomePage() {
               {(["student","teacher"] as const).map(r=><button key={r} aria-pressed={role===r} onClick={()=>setPreview(r)}
                 className={`rounded-md px-3 py-2 ${role===r ? "bg-red-800 text-white shadow" : "text-slate-700"}`}>สำหรับ{roles[r]}</button>)}
             </div>}
-            {role==="admin" && <Link href="/teacher" className="rounded-lg bg-red-50 p-2 text-sm text-red-800">เปิดเมนูครู</Link>}
+            {role==="admin" && <>
+              <Link href="/teacher" className="rounded-lg bg-red-50 p-2 text-sm text-red-800">เปิดเมนูครู</Link>
+              <span className="text-xs text-slate-500">{activityStats?.year ? `สถิติปีการศึกษา ${activityStats.year}` : "สถิติกิจกรรม"}</span>
+              <button type="button" onClick={retryStats} disabled={statsLoading} className="rounded-lg px-2 py-1 text-xs text-red-800 hover:bg-red-50 disabled:opacity-50" aria-label="โหลดสถิติการ์ดกิจกรรมใหม่">↻ สถิติ</button>
+            </>}
             {!account?.role && <p className="text-xs text-slate-600">เข้าสู่ระบบเพื่อใช้งานตามสิทธิ์</p>}
           </div>
           <div className="hidden items-center gap-3 text-sm md:flex" aria-live="polite">
@@ -94,21 +121,30 @@ export default function HomePage() {
           </div>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {items.map(item => (
-            <Link prefetch={false} key={item.key} href={item.href} className={`group flex overflow-hidden rounded-2xl shadow-sm transition hover:shadow-lg sm:flex-col ${item.bg}`}>
+          {items.map(item => {
+            const pendingGuidance = role === "admin" && item.key === "guidance";
+            const adminStats = role === "admin" && item.key !== "guidance" ? describeAdminActivity(item.key) : null;
+            const content = <>
               <div className="relative w-24 shrink-0 overflow-hidden sm:h-40 sm:w-full">
                 <Image src={`/images/${item.image}.jpg`} alt="" fill sizes="(max-width: 639px) 96px, (max-width: 1023px) 50vw, 320px" className="object-cover transition-transform group-hover:scale-105" />
               </div>
               <div className="flex w-full items-center gap-2 p-4 text-white">
-                <div className="flex-1">
+                <div className="min-w-0 flex-1" aria-live={adminStats ? "polite" : undefined}>
                   <span className="text-xs text-white/90">สำหรับ{roles[role]}</span>
                   <h3 className="my-1 text-base font-bold">{item.title}</h3>
-                  <p className="text-xs">{item.action}</p>
+                  {adminStats ? <>
+                    <p className="text-xs font-semibold">{adminStats[0]}</p>
+                    <p className="mt-1 text-[11px] text-white/85">{adminStats[1]}</p>
+                  </> : <p className="text-xs">{item.action}</p>}
                 </div>
-                <span className={`grid size-8 shrink-0 place-items-center rounded-full bg-white text-lg font-bold ${item.text}`}>→</span>
+                <span className={`grid size-8 shrink-0 place-items-center rounded-full bg-white text-lg font-bold ${item.text}`}>{pendingGuidance ? "…" : "→"}</span>
               </div>
-            </Link>
-          ))}
+            </>;
+            const cls = `group flex overflow-hidden rounded-2xl shadow-sm transition sm:flex-col ${item.bg}`;
+            return pendingGuidance
+              ? <div key={item.key} aria-label="กิจกรรมแนะแนว อยู่ระหว่างพัฒนาระบบ" className={cls}>{content}</div>
+              : <Link prefetch={false} key={item.key} href={item.href} className={`${cls} hover:shadow-lg`}>{content}</Link>;
+          })}
         </div>
         {/* 📰 2. คอลัมน์ด้านล่าง 3 ส่วน */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-2">
