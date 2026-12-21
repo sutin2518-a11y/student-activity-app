@@ -2,6 +2,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import BuddhistDateField from "@/components/sa/BuddhistDateField";
+import { formatThaiBuddhistDate, formatThaiBuddhistDateRange, gregorianISOToThaiParts } from "@/lib/sa49/buddhist-date";
 
 type YearItem = {
  academic_year:string;term1_start:string;term1_end:string;term2_start:string;term2_end:string;
@@ -45,9 +47,12 @@ export default function AcademicCalendarAdminPage(){
  const choose=(year:string)=>{setSelected(year);setDraft(view?.years.find(x=>x.academic_year===year)||empty(year));setMessage("");};
  const update=(field:"term1_start"|"term1_end"|"term2_start"|"term2_end",value:string)=>
   setDraft(old=>old?{...old,[field]:value}:old);
+ const datesReady=Boolean(draft &&
+   [draft.term1_start,draft.term1_end,draft.term2_start,draft.term2_end].every(d=>gregorianISOToThaiParts(d)) &&
+   draft.term1_start <= draft.term1_end && draft.term1_end < draft.term2_start && draft.term2_start <= draft.term2_end);
  const save=async()=>{
-  if(!view?.admin||!draft||saving)return;
-  if(!window.confirm(`ยืนยันปฏิทินโรงเรียน ปี ${draft.academic_year}?\nภาคเรียน 1: ${draft.term1_start} ถึง ${draft.term1_end}\nภาคเรียน 2: ${draft.term2_start} ถึง ${draft.term2_end}\nการแก้วันอาจเปลี่ยนภาคเรียนที่ระบบเลือกอัตโนมัติ แต่ไม่ย้ายผลประเมินเก่า`))return;
+  if(!view?.admin||!draft||saving||!datesReady)return;
+  if(!window.confirm(`ยืนยันปฏิทินโรงเรียน ปี ${draft.academic_year}?\nภาคเรียน 1: ${formatThaiBuddhistDateRange(draft.term1_start,draft.term1_end)}\nภาคเรียน 2: ${formatThaiBuddhistDateRange(draft.term2_start,draft.term2_end)}\nการแก้วันอาจเปลี่ยนภาคเรียนที่ระบบเลือกอัตโนมัติ แต่ไม่ย้ายผลประเมินเก่า`))return;
   setSaving(true);setError("");setMessage("");
   try{
    await request("POST",{confirmed:true,academicYear:draft.academic_year,
@@ -61,12 +66,12 @@ export default function AcademicCalendarAdminPage(){
  };
  return <main className="mx-auto max-w-4xl space-y-4 p-4 text-slate-800">
   <header className="rounded-xl bg-red-800 p-4 text-white"><Link href="/" className="text-sm underline">← กลับหน้าหลักระบบกิจกรรม</Link>
-   <h1 className="mt-2 text-xl font-bold">ปฏิทินปีการศึกษาและภาคเรียนกลาง</h1><p className="text-sm text-red-100">SA-49.3A · เวลาไทย · ไม่เปลี่ยนผลประเมินย้อนหลัง</p></header>
+   <h1 className="mt-2 text-xl font-bold">ปฏิทินปีการศึกษาและภาคเรียนกลาง</h1><p className="text-sm text-red-100">SA-49.4C · วันที่ พ.ศ. · เวลาไทย · ไม่เปลี่ยนผลประเมินย้อนหลัง</p></header>
   {error&&<p role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p>}
   {message&&<p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
   {loading?<p className="text-sm">กำลังโหลดปฏิทิน...</p>:view&&<>
    <section className="rounded-xl border bg-white p-4 text-sm space-y-2">
-    <p><strong>ภาคเรียนตามวันที่ปัจจุบัน:</strong> {view.active.semester}/{view.active.academicYear} ({view.active.startsOn} – {view.active.endsOn})</p>
+    <p><strong>ภาคเรียนตามวันที่ปัจจุบัน:</strong> {view.active.semester}/{view.active.academicYear} ({formatThaiBuddhistDateRange(view.active.startsOn,view.active.endsOn)})</p>
     <p><strong>ปีการศึกษาของทะเบียนกิจกรรมเดิม:</strong> {view.registryYear??"ตรวจสอบไม่ได้"}</p>
     {view.active.provisional&&<p className="rounded-lg bg-amber-50 p-2 text-amber-900">ยังใช้วันเริ่ม–สิ้นสุดประมาณการ กรุณายืนยันวันตามปฏิทินจริงของโรงเรียน</p>}
     {!view.registryReady&&<p className="rounded-lg bg-rose-50 p-2 text-rose-900">{view.warning}</p>}
@@ -78,13 +83,16 @@ export default function AcademicCalendarAdminPage(){
      <select className="mt-1 w-full rounded-lg border p-2" value={selected} onChange={e=>choose(e.target.value)}>
       {view.years.map(y=><option key={y.academic_year} value={y.academic_year}>{y.academic_year} {y.confirmed?"(ยืนยันแล้ว)":"(วันที่ประมาณการ)"}</option>)}
      </select></label>
+    <p className="text-xs text-slate-600">กรอกวัน เดือน และปี <strong>พ.ศ.</strong> ทุกช่อง ระบบแปลงเป็น ค.ศ. เฉพาะตอนส่งบันทึก โดยยังจัดเก็บ ISO เดิมในฐานข้อมูล</p>
     {draft&&<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-     {([ ["term1_start","ภาคเรียน 1 เริ่ม"],["term1_end","ภาคเรียน 1 สิ้นสุด"],["term2_start","ภาคเรียน 2 เริ่ม"],["term2_end","ภาคเรียน 2 สิ้นสุด"]] as const).map(([key,label])=><label key={key} className="text-sm font-semibold">{label}
-      <input type="date" value={draft[key]} onChange={e=>update(key,e.target.value)} disabled={!view.admin||saving} className="mt-1 w-full rounded-lg border p-2 font-normal"/>
-     </label>)}
+     {([ ["term1_start","ภาคเรียน 1 เริ่ม"],["term1_end","ภาคเรียน 1 สิ้นสุด"],["term2_start","ภาคเรียน 2 เริ่ม"],["term2_end","ภาคเรียน 2 สิ้นสุด"]] as const).map(([key,label])=><BuddhistDateField
+       key={`${selected}:${draft.revision}:${key}`} label={label} value={draft[key]}
+       onChange={iso=>update(key,iso)} disabled={!view.admin||saving} />)}
     </div>}
+    {draft&&!datesReady&&<p role="alert" className="text-sm text-red-700">กรุณากรอกวันที่ทั้ง 4 ช่องให้ถูกต้องและเรียงตามลำดับก่อนบันทึก</p>}
+    {draft&&<p className="text-xs text-slate-500">ตัวอย่างวันเริ่มภาคเรียน 1: {draft.term1_start ? formatThaiBuddhistDate(draft.term1_start) : "ยังไม่ถูกต้อง"}</p>}
     <p className="text-xs text-slate-500">การยืนยันปฏิทินไม่เปิดทะเบียนปีใหม่เอง ต้องเตรียมข้อมูลและสิทธิ์ครูปีใหม่ในโมดูลกิจกรรมก่อนใช้งานจริง</p>
-    {view.admin&&<button type="button" onClick={()=>void save()} disabled={!draft||saving} className="rounded-lg bg-red-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving?"กำลังบันทึก...":"บันทึกปฏิทินโรงเรียน"}</button>}
+    {view.admin&&<button type="button" onClick={()=>void save()} disabled={!draft||saving||!datesReady} className="rounded-lg bg-red-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{saving?"กำลังบันทึก...":"บันทึกปฏิทินโรงเรียน"}</button>}
    </section>
   </>}
   <button type="button" onClick={()=>void refresh()} disabled={loading||saving} className="rounded-lg border bg-white px-3 py-2 text-sm">โหลดข้อมูลล่าสุด</button>

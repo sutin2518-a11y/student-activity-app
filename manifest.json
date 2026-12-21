@@ -1,0 +1,37 @@
+{
+  "version": "SA-49.4C",
+  "files": [
+    {
+      "file": "src/app/admin/academic-calendar/page.tsx",
+      "baseline_sha256": "7d7ed64f5bbb2c145574255803f78f3cd8fdf63bc99dccb5d23fc95e8c474167",
+      "patched_sha256": "719fecaa80f6155a3e7d752e7121607b4d3d72a2427ee718e558a24b9e0a3b79"
+    },
+    {
+      "file": "src/app/admin/academic-year/page.tsx",
+      "baseline_sha256": "c4c88bf0092a809858d9bf313b79ee000ca3fc3d9594592801875f4158b45b7f",
+      "patched_sha256": "102b629dc0f94968126c1850736c757f6e62710617ea9f313427503f2c27e58a"
+    },
+    {
+      "file": "src/app/api/admin/academic-year/route.ts",
+      "baseline_sha256": "3de3d5a8d7160932f30f662f21efeef3da9cd4b0359c64c9aba95902b60d32ad",
+      "patched_sha256": "96e44f75d6f3707100fbfc604f9152cfce7580d6d1eca641f7ffabefbfbf9de5"
+    },
+    {
+      "file": "src/components/admin/AdminOverview.tsx",
+      "baseline_sha256": "c5bdb1a42efae62428cae4df64df90e5a5c805e3235f7a6226a454eb94040de2",
+      "patched_sha256": "c590c58791dd9bd6240a0a8a11f07b4152c8011eb288f8f5f33134d007bcd744"
+    },
+    {
+      "file": "src/components/sa/BuddhistDateField.tsx",
+      "baseline_sha256": null,
+      "patched_sha256": "52049c97efc212582c5734561851e1eeaab94f980594a06ea2d21fccf76a2b12"
+    },
+    {
+      "file": "src/lib/sa49/buddhist-date.ts",
+      "baseline_sha256": null,
+      "patched_sha256": "4e447128a62b0280c9a065eec562faa21caefae7130107614426d9894ccbcfaf"
+    }
+  ],
+  "changes_database": false,
+  "changes_old_school_year": false
+}

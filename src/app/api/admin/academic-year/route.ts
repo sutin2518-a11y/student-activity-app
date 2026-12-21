@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
       db.from("sa_central_academic_years")
         .select("academic_year,label,opens_on,closes_on").order("academic_year", { ascending: false }).limit(100),
       db.from("system_settings").select("academic_year").limit(50),
-      db.from("sa49_academic_calendar").select("academic_year,revision").limit(60),
+      db.from("sa49_academic_calendar").select("academic_year,term1_start,term1_end,term2_start,term2_end,revision").limit(60),
     ]);
     if (configResult.error || !configResult.data || yearsResult.error || settingsResult.error) {
       throw new Error("central years or legacy settings unavailable");
@@ -91,8 +91,9 @@ export async function GET(req: NextRequest) {
       .map(value => String(value.academic_year ?? "").trim()).filter(Boolean))];
     const legacyYear = legacyYears.length === 1 && /^25\d{2}$/.test(legacyYears[0])
       ? legacyYears[0] : null;
-    const calendarYears = calendarResult.error ? [] : (calendarResult.data ?? [])
-      .filter(row => Number(row.revision) > 0).map(row => String(row.academic_year));
+    const calendarDetails = calendarResult.error ? [] : (calendarResult.data ?? [])
+      .filter(row => Number(row.revision) > 0);
+    const calendarYears = calendarDetails.map(row => String(row.academic_year));
     const warnings: string[] = [];
     if (!legacyYear) warnings.push("ไม่สามารถยืนยันปีการศึกษาของทะเบียนเดิมได้");
     if (legacyYear && legacyYear !== String(config.academic_year)) {
@@ -104,7 +105,7 @@ export async function GET(req: NextRequest) {
     }
     warnings.push("หลายโมดูลยังใช้ปี 2569 โดยตรง: ยังไม่เปิดการสลับปีการศึกษาทั้งระบบ");
     return send({
-      ok: true, config, years, legacyYear, calendarYears,
+      ok: true, config, years, legacyYear, calendarYears, calendarDetails,
       canSwitchAcademicYear: false,
       warnings,
     });

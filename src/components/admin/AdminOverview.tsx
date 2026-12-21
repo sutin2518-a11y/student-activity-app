@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { loadAdminStudentMaster } from "@/lib/sa-admin-student-master-client";
+import { fetchCentralAcademicYear } from "@/lib/sa49/central-academic-year";
 
 interface StudentProfile {
   id: string | number;
@@ -60,6 +61,7 @@ export default function AdminOverview() {
   const [activeModal, setActiveModal] = useState<"UNIFORM" | "CLUB" | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [yearNotice, setYearNotice] = useState("");
   const loadSequence = useRef(0);
 
   // 1. ดึงปีการศึกษาหลักจากตาราง system_settings (คอลัมน์ academic_year) ตอนโหลดครั้งแรก
@@ -77,15 +79,23 @@ export default function AdminOverview() {
 
   const initAcademicYear = async () => {
     // อ่านค่าจากคอลัมน์ academic_year ใน system_settings
-    const { data: settingData } = await supabase
-      .from("system_settings")
-      .select("academic_year")
-      .limit(1)
-      .maybeSingle();
-
-    const activeYear = settingData?.academic_year
-      ? String(settingData.academic_year).trim()
-      : DEFAULT_YEAR;
+    // SA-49.4C: Compare the central config with the actual legacy roster year.
+    // A prepared future year must NEVER silently override the live roster.
+    const [settingsResult, centralResult] = await Promise.allSettled([
+      supabase.from("system_settings").select("academic_year").limit(1).maybeSingle(),
+      fetchCentralAcademicYear(),
+    ]);
+    const settingData = settingsResult.status === "fulfilled" ? settingsResult.value.data : null;
+    const rosterYear = settingData?.academic_year ? String(settingData.academic_year).trim() : "";
+    const centralYear = centralResult.status === "fulfilled" ? String(centralResult.value.academic_year) : "";
+    if (centralYear && rosterYear && centralYear !== rosterYear) {
+      setYearNotice(`ปีการศึกษากลาง ${centralYear} ไม่ตรงกับทะเบียนกิจกรรม ${rosterYear} — แสดงข้อมูลตามทะเบียนเดิมเพื่อป้องกันการสลับปี`);
+    } else if (!rosterYear || !centralYear) {
+      setYearNotice("ไม่สามารถยืนยันค่าปีการศึกษากลางและทะเบียนเดิมพร้อมกันได้ กรุณาตรวจสอบที่เมนูจัดการปีการศึกษา");
+    } else {
+      setYearNotice("");
+    }
+    const activeYear = rosterYear || centralYear || DEFAULT_YEAR;
     const activeNum = Number(activeYear) || 2569;
 
     // สร้างรายการปีการศึกษาสำหรับ Dropdown (ปีล่วงหน้า 1 ปี, ปีปัจจุบัน, ย้อนหลัง 2 ปี)
@@ -191,6 +201,7 @@ export default function AdminOverview() {
 
   return (
     <div className="space-y-6 font-sans">
+      {yearNotice && <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{yearNotice}</div>}
       {/* Header สรุปภาพรวม + Dropdown เลือกปีการศึกษา */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-5 rounded-3xl border border-slate-200 shadow-sm">
         <div>

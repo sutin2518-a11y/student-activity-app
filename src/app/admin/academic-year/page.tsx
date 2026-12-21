@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Swal from "sweetalert2";
 import { supabase } from "@/lib/supabase";
+import { formatThaiBuddhistDateRange } from "@/lib/sa49/buddhist-date";
 
 type YearRow = { academic_year: number; label: string | null; opens_on: string | null; closes_on: string | null };
 type Data = {
@@ -12,6 +13,7 @@ type Data = {
   years: YearRow[];
   legacyYear: string | null;
   calendarYears: string[];
+  calendarDetails: { academic_year: string; term1_start: string; term1_end: string; term2_start: string; term2_end: string; revision: number }[];
   canSwitchAcademicYear: boolean;
   warnings: string[];
 };
@@ -80,7 +82,7 @@ export default function AcademicYearAdminPage() {
     <header className="rounded-2xl bg-red-800 px-5 py-5 text-white">
       <Link href="/admin" className="text-sm text-white underline">← กลับหน้าผู้ดูแลระบบ</Link>
       <h1 className="mt-2 text-xl font-bold">จัดการปีการศึกษากลาง</h1>
-      <p className="mt-1 text-sm text-red-100">SA-49.4B · เตรียมปีการศึกษาใหม่โดยไม่กระทบข้อมูลเดิม</p>
+      <p className="mt-1 text-sm text-red-100">SA-49.4C · ปีการศึกษากลางและวันเดือนปี พ.ศ. · ไม่กระทบข้อมูลเดิม</p>
     </header>
     {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
     {loading ? <p role="status" className="rounded-xl border bg-white p-4 text-sm">กำลังตรวจสอบข้อมูลปีการศึกษาและสิทธิ์แอดมิน...</p> : data && <>
@@ -117,7 +119,14 @@ export default function AcademicYearAdminPage() {
             <thead className="bg-slate-50"><tr><th className="p-2">ปีการศึกษา</th><th className="p-2">ปฏิทินโรงเรียน</th><th className="p-2">สถานะ</th></tr></thead>
             <tbody>{data.years.map(row => <tr key={row.academic_year} className="border-t">
               <td className="p-2 font-semibold">{row.label || `ปีการศึกษา ${row.academic_year}`}</td>
-              <td className="p-2">{data.calendarYears.includes(String(row.academic_year)) ? "ยืนยันแล้ว" : "ยังไม่ยืนยัน"}</td>
+              <td className="p-2">{(() => {
+                const calendar = data.calendarDetails?.find(c => c.academic_year === String(row.academic_year));
+                if (!calendar) return "ยังไม่ยืนยัน";
+                return <div className="space-y-1"><p className="font-semibold text-emerald-800">ยืนยันแล้ว</p>
+                  <p>ภาคเรียน 1: {formatThaiBuddhistDateRange(calendar.term1_start, calendar.term1_end)}</p>
+                  <p>ภาคเรียน 2: {formatThaiBuddhistDateRange(calendar.term2_start, calendar.term2_end)}</p>
+                </div>;
+              })()}</td>
               <td className="p-2">{row.academic_year === data.config.academic_year ? "ปีค่ากลางปัจจุบัน" : "เตรียมไว้ (ยังไม่เปิดใช้งาน)"}</td>
             </tr>)}</tbody>
           </table>
