@@ -57,7 +57,7 @@ export default function MyClassPage() {
   const students = (room?.students ?? []).filter(s => !q || String(s.student_card).includes(q) || String(s.name).toLowerCase().includes(q));
   return <main className="mx-auto max-w-6xl space-y-4 p-4 text-slate-900 md:p-6">
     <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-4 shadow-sm">
-      <div><Link href="/teacher" className="text-sm text-slate-600 hover:underline">← หน้าหลักครู</Link><h1 className="mt-1 text-xl font-bold">ห้องเรียนของฉัน</h1></div>
+      <div><Link href="/" className="text-sm text-slate-600 hover:underline">← หน้าหลักระบบกิจกรรม</Link><h1 className="mt-1 text-xl font-bold">ห้องเรียนของฉัน</h1></div>
       <div className="flex items-center gap-3">{result && <span className="text-sm">ปีการศึกษา {result.academicYear}</span>}<button onClick={() => void load()} disabled={loading} className="rounded-xl border px-4 py-2 text-sm font-semibold disabled:opacity-50">รีเฟรช</button></div>
     </header>
     {loading ? <div className="rounded-2xl border bg-white p-6 text-center text-sm" role="status">กำลังโหลดข้อมูล…</div> : error ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error} <Link href="/login" className="ml-2 underline">เข้าสู่ระบบ</Link></div> : result?.rooms.length === 0 ? <div className="rounded-2xl border bg-white p-6 text-center text-slate-600">ยังไม่มีห้องเรียนที่ได้รับมอบหมาย</div> : result && <>

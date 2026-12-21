@@ -1,6 +1,7 @@
 "use client";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import Swal from "sweetalert2";
+import Link from "next/link";
 import {supabase} from "@/lib/supabase";
 import {volunteerApi,type SocialRecord,timeText,todayThailand,statusLabel} from "@/lib/sa43-volunteer-client";
 import {uploadSocialEvidence} from "@/lib/sa43-evidence";
@@ -30,6 +31,7 @@ export default function StudentVolunteerPage(){
  }
  const current=data?.records.filter(r=>!r.legacy)||[];const old=data?.records.filter(r=>r.legacy)||[];
  return <main className="min-h-screen bg-slate-50 px-4 py-7 text-slate-800"><div className="mx-auto max-w-5xl space-y-5">
+    <Link href="/" prefetch={false} className="inline-block text-sm font-semibold text-rose-700 hover:underline">← กลับหน้าหลักระบบกิจกรรม</Link>
    <header className="rounded-2xl bg-white p-6 shadow-sm border border-rose-100"><h1 className="text-2xl font-bold text-rose-800">กิจกรรมเพื่อสังคมและสาธารณประโยชน์</h1>
    <p className="text-sm text-slate-500 mt-1">บันทึกกิจกรรมและชั่วโมงสะสม · ยังไม่ประเมินผ่าน/ไม่ผ่าน</p>
    {data&&<div className="mt-4 flex flex-wrap items-center gap-3"><span className="font-semibold">{data.student.name} · ม.{data.student.grade}/{data.student.room}</span><span className="rounded-lg bg-rose-50 px-3 py-2 text-rose-800">ปี {data.year} · ชั่วโมงอนุมัติ {timeText(data.totalMinutes)}</span></div>}

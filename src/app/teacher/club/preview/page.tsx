@@ -68,7 +68,7 @@ export default function TeacherClubPage(){
   const shown=rows.filter(r=>(gradeFilter==="ALL"||gradeOf(r.grade_level)===gradeFilter)&&(roomFilter==="ALL"||String(r.classroom)===roomFilter));
   return <div className="min-h-screen bg-slate-50 p-3 md:p-6 text-slate-800"><main className="mx-auto max-w-6xl space-y-4">
     <header className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-      <Link href={admin?"/admin/clubs":identity?.onboardingPending?"/login":"/teacher"} className="text-xs font-bold text-purple-700 hover:underline">← กลับเมนูหลัก</Link>
+      <Link href="/" className="text-xs font-bold text-purple-700 hover:underline">← กลับหน้าหลักระบบกิจกรรม</Link>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-bold">🧩 {admin?"ตรวจสอบรายชื่อนักเรียนชุมนุม":"ชุมนุมของฉัน"}</h1><p className="mt-1 text-sm text-slate-500">{identity?.teacherName??""}{identity?` · ปีการศึกษา ${identity.year}`:""}{admin?" · ผู้ดูแลระบบ":""}</p></div><button disabled={loading} onClick={()=>void refresh()} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold disabled:opacity-50">รีเฟรช</button></div>
       <p className="mt-3 text-xs text-slate-500">SA-35.2 · ดูรายชื่อเท่านั้น ยังไม่เปิดเช็กชื่อหรือประเมินผล</p>
     </header>

@@ -15,8 +15,8 @@ export default function StudentGuidancePage() {
             <h1 className="text-2xl font-black text-slate-800 mt-2">ข้อมูลการศึกษาต่อและอาชีพ</h1>
             <p className="text-xs text-slate-500">โรงเรียนเชียงคำวิทยาคม</p>
           </div>
-          <Link href="/student" className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition">
-            ← กลับแดชบอร์ด
+          <Link href="/" className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition">
+            ← กลับหน้าหลักระบบกิจกรรม
           </Link>
         </div>
 

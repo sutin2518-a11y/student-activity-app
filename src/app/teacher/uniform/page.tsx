@@ -266,7 +266,7 @@ export default function TeacherUniformPage() {
         {/* SA-45 compact two-row control bar, no redundant teacher and guidance panels. */}
         <section className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm" aria-label="เลือกกิจกรรมและวันที่เช็คชื่อ">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Link href="/teacher" className="shrink-0 text-xs font-semibold text-red-700 hover:underline">← กลับ</Link>
+            <Link href="/" className="shrink-0 text-xs font-semibold text-red-700 hover:underline">← กลับหน้าหลักระบบกิจกรรม</Link>
             <h1 className="shrink-0 text-sm font-extrabold text-slate-900 sm:text-base">⚜️ เช็คชื่อกิจกรรมเครื่องแบบ</h1>
             <span className="min-w-0 truncate text-[11px] text-slate-500" title={searchTeacher}>
               {searchTeacher || (loading?"กำลังตรวจสอบครู...":"บัญชีครู")}{academicYear?` · ${academicYear}`:""}
