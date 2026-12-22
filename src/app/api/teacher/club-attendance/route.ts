@@ -1,3 +1,4 @@
+import { cachedRead } from "@/lib/ckw-perf/short-ttl-cache";
 import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -92,7 +93,7 @@ function selection(ctx:Context,id:unknown){
   const selected=ctx.items.find(x=>x.id===id);if(!selected||selected.orderNo===null||selected.sourceTitle===null)throw new Denied("ไม่มีสิทธิ์ชุมนุมนี้หรือยังไม่ยืนยันกลุ่มสมัคร");
   return {selected,order:Number(selected.orderNo),source:selected.sourceTitle};
 }
-async function readRoster(ctx:Context,source:string){
+async function uncachedRoster(ctx:Context,source:string){
   // Complete year is retained server-side for cross-group conflict checks.
   const roster=await readAll(ctx.client,"club_activities","id,academic_year,student_id,grade_level,classroom,club_name","id",q=>q.eq("academic_year",ctx.year));
   const keys=[...new Set(roster.filter(r=>clean(r.club_name)===source).map(r=>clean(r.student_id)).filter(Boolean))];
@@ -105,11 +106,17 @@ async function readRoster(ctx:Context,source:string){
   }
   return clubRoster(ctx.year,source,roster,master);
 }
-async function detail(ctx:Context,id:unknown,date:unknown){
+// CKW-PERF-v1: only verified GET reads may reuse a short-lived student roster.
+// A POST always reloads the roster; identity/scopes and saved marks are never cached.
+async function readRoster(ctx:Context,source:string,allowCached=false){
+  if(!allowCached)return uncachedRoster(ctx,source);
+  return cachedRead(JSON.stringify(["club-roster",ctx.year,source]),120_000,()=>uncachedRoster(ctx,source));
+}
+async function detail(ctx:Context,id:unknown,date:unknown,allowCached=false){
   const {selected,order,source}=selection(ctx,id),day=checkedDate(date,ctx.year);
   const [data,attendance]=await Promise.all([
 
-    readRoster(ctx,source),
+    readRoster(ctx,source,allowCached),
     ctx.client.from(TABLE).select("revision,marks,updated_at").eq("academic_year",ctx.year).eq("order_no",order).eq("source_title",source).eq("attendance_date",day).maybeSingle()
   ]);
   const {data:existing,error}=attendance;
@@ -331,7 +338,7 @@ export async function GET(req:NextRequest){try{
   if(req.nextUrl.searchParams.get("mode")==="evaluation-monitor")return reply(await evaluationMonitor(ctx,req.nextUrl.searchParams.get("semester")));
   if(req.nextUrl.searchParams.get("mode")==="evaluation")return reply(await evaluationReport(ctx,id,req.nextUrl.searchParams.get("semester"),req.nextUrl.searchParams.get("from"),req.nextUrl.searchParams.get("to")));
   if(req.nextUrl.searchParams.get("mode")==="student-summary")return reply(await studentSummary(ctx,id,req.nextUrl.searchParams.get("from"),req.nextUrl.searchParams.get("to")));
-    if(id)return reply(detailPayload(await detail(ctx,id,req.nextUrl.searchParams.get("date"))));
+    if(id)return reply(detailPayload(await detail(ctx,id,req.nextUrl.searchParams.get("date"),req.nextUrl.searchParams.get("fresh")!=="1")));
   const day=today(),[period,calendarRows]=await Promise.all([activeSchoolPeriod(ctx.client),loadSchoolCalendars(ctx.client)]);
   const cal=calendarRows.find(r=>r.academic_year===ctx.year)??initialCalendar(ctx.year);
   const defaultSemester=ctx.year===period.academicYear?period.semester:2;
@@ -342,7 +349,7 @@ export async function GET(req:NextRequest){try{
     registryReady:ctx.year===period.academicYear};
   if(req.nextUrl.searchParams.get("initial")==="1"&&ctx.items.length===1){
 
-    const selected=ctx.items[0];return reply({...identity,initial:detailPayload(await detail(ctx,selected.id,day))});
+    const selected=ctx.items[0];return reply({...identity,initial:detailPayload(await detail(ctx,selected.id,day,req.nextUrl.searchParams.get("fresh")!=="1"))});
   }
   return reply(identity);
 }catch(e){return fail(e);}}

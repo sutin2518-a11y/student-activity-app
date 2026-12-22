@@ -70,7 +70,7 @@ export default function TeacherUniformPage() {
 
   // SA-45: one authenticated round-trip for assignments + the first roster.
   // The SA-42 API already supports GET ?initial=1; no second, serial identity request.
-  const loadIdentity = async (dateStr: string) => {
+  const loadIdentity = async (dateStr: string, fresh = false) => {
     const seq=++identityRequest.current; ++loadRequestId.current;
     setLoading(true);setIdentityError("");setNeedsLogin(false);setReviewCount(0);setHasSearched(false);setSearchTeacher("");setAcademicYear("");
     setHistoryLoaded(false);setAssignedActivities([]);setSelectedActivity(null);setStudents([]);setLoadError("");setIsAdminViewer(false);
@@ -79,7 +79,7 @@ export default function TeacherUniformPage() {
     try {
       const { data: { session }, error } = await supabase.auth.getSession();
       if(error || !session?.access_token) {setNeedsLogin(true); throw Error("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");}
-      const response=await fetch(`/api/teacher/uniform-attendance?initial=1&date=${encodeURIComponent(dateStr)}`,{
+      const response=await fetch(`/api/teacher/uniform-attendance?initial=1&date=${encodeURIComponent(dateStr)}${fresh ? "&fresh=1" : ""}`,{
         headers:{Authorization:`Bearer ${session.access_token}`},cache:"no-store" });
       const data=await response.json().catch(()=>null);
       if(seq!==identityRequest.current)return;
@@ -279,7 +279,7 @@ export default function TeacherUniformPage() {
                 onChange={e=>void handleDateChange(e.target.value)}
                 className="min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-red-400"/>
               <button type="button" aria-label="รีเฟรชข้อมูล" title="รีเฟรชข้อมูล" disabled={loading||saving}
-                onClick={()=>void loadIdentity(attendanceDate)}
+                onClick={()=>void loadIdentity(attendanceDate,true)}
                 className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50">↻</button>
             </div>
           </div>

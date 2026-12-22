@@ -6,12 +6,12 @@ import { readProfile, type Role } from "@/lib/sa-home";
 type Account = { name: string; role?: Role; note?: string; sports?: boolean };
 type CacheEntry = { id: string; at: number; value: Account };
 const PROFILE_KEY = "ckw-sa47-display-profile-v1";
-const CACHE_MS = 3 * 60 * 1000;
+const CACHE_MS = 15 * 60 * 1000;
 const totalCache: { at: number; value: number | null | undefined } = { at: 0, value: undefined };
 
 function readDisplayCache(id: string): CacheEntry | null {
   try {
-    const raw = window.sessionStorage.getItem(PROFILE_KEY);
+    const raw = window.localStorage.getItem(PROFILE_KEY);
     if (!raw) return null;
     const entry: unknown = JSON.parse(raw);
     if (!entry || typeof entry !== "object") return null;
@@ -24,11 +24,11 @@ function readDisplayCache(id: string): CacheEntry | null {
   } catch { return null; }
 }
 function rememberDisplay(id: string, value: Account) {
-  try { window.sessionStorage.setItem(PROFILE_KEY, JSON.stringify({ id, at: Date.now(), value })); }
+  try { window.localStorage.setItem(PROFILE_KEY, JSON.stringify({ id, at: Date.now(), value })); }
   catch { /* Private browsing or disabled storage: normal auth still works. */ }
 }
 function forgetDisplay() {
-  try { window.sessionStorage.removeItem(PROFILE_KEY); } catch { /* ignore */ }
+  try { window.localStorage.removeItem(PROFILE_KEY); } catch { /* ignore */ }
 }
 
 export function useSaHome() {
@@ -38,7 +38,7 @@ export function useSaHome() {
   const refresh = () => setTick(t => t + 1);
 
   useEffect(() => {
-    if (tick === 0 && Date.now() - totalCache.at < 60_000 && totalCache.value !== undefined) {
+    if (tick === 0 && Date.now() - totalCache.at < 5 * 60_000 && totalCache.value !== undefined) {
       setTotal(totalCache.value); return;
     }
     const controller = new AbortController();

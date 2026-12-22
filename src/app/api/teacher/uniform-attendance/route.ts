@@ -1,3 +1,4 @@
+import { cachedRead } from "@/lib/ckw-perf/short-ttl-cache";
 import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -139,7 +140,7 @@ function selectItem(ctx: Ctx, id: unknown): Entry {
   if (!item) throw new Denied("กิจกรรม/ระดับชั้นนี้ไม่ได้อยู่ในสิทธิ์ของบัญชี", 403);
   return item;
 }
-async function roster(ctx: Ctx, item: Entry) {
+async function uncachedRoster(ctx: Ctx, item: Entry) {
   const activity = await all(ctx.db, "uniform_activities", "id,student_id_card,full_name,grade_level,classroom,no,activity_name,level_1,level_2,level_3", "id",
     q => q.eq("academic_year", ctx.year).eq("activity_name", item.activity_name));
   const group = activity.filter(r => gradeKey(r.grade_level) === item.grade);
@@ -183,6 +184,12 @@ async function roster(ctx: Ctx, item: Entry) {
   students.sort((a, b) => Number(a.room) - Number(b.room) || Number(a.no) - Number(b.no) || clean(a.name).localeCompare(clean(b.name), "th"));
   return { students, unmatched, duplicateCollapsed };
 }
+// CKW-PERF-v1: cache only stable read-only roster data, after authorization.
+// Do not cache attendance marks or bypass fresh roster validation on POST.
+async function roster(ctx: Ctx, item: Entry, allowCached = false) {
+  if (!allowCached) return uncachedRoster(ctx, item);
+  return cachedRead(JSON.stringify(["uniform-roster",ctx.year,item.activity_name,item.grade]),120_000,()=>uncachedRoster(ctx,item));
+}
 function statusMarks(value: unknown): Record<string, string> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid attendance marks");
   const result: Record<string, string> = {};
@@ -198,9 +205,9 @@ async function currentSession(ctx: Ctx, item: Entry, day: string) {
   if (error) throw new Error("uniform attendance session read failed");
   return data;
 }
-async function detail(ctx: Ctx, item: Entry, day: string) {
+async function detail(ctx: Ctx, item: Entry, day: string, allowCached = false) {
   const [{ students, unmatched, duplicateCollapsed }, sessions] = await Promise.all([
-    roster(ctx, item),
+    roster(ctx, item, allowCached),
     all(ctx.db, TABLE, "attendance_date,marks,revision,updated_at", "attendance_date",
       q => q.eq("academic_year", ctx.year).eq("activity_name", item.activity_name).eq("grade", item.grade).lte("attendance_date", day)),
   ]);
@@ -233,13 +240,13 @@ export async function GET(req: NextRequest) {
     if (!id) {
       if (req.nextUrl.searchParams.get("initial") === "1" && ctx.items.length) {
         const day = checkedDate(req.nextUrl.searchParams.get("date") || undefined, ctx.year);
-        return reply({ ...base, initial: await detail(ctx, ctx.items[0], day) });
+        return reply({ ...base, initial: await detail(ctx, ctx.items[0], day, req.nextUrl.searchParams.get("fresh") !== "1") });
       }
       return reply(base);
     }
     const selected = selectItem(ctx, id);
     const day = checkedDate(req.nextUrl.searchParams.get("date") || undefined, ctx.year);
-    return reply(await detail(ctx, selected, day));
+    return reply(await detail(ctx, selected, day, req.nextUrl.searchParams.get("fresh") !== "1"));
   } catch (e) { return fail(e); }
 }
 

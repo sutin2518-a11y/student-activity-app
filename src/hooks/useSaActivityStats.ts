@@ -14,7 +14,7 @@ export type ActivityStats = {
   volunteerStudents: number;
   volunteerPending: number;
 };
-const EXPIRY_MS = 60_000;
+const EXPIRY_MS = 5 * 60_000;
 const prefix = "ckw-sa48-activity-stats:";
 const fields = ["totalStudents", "clubEnrolled", "clubMissing", "uniformEligible", "uniformEnrolled", "uniformMissing", "volunteerStudents", "volunteerPending"] as const;
 function parseStats(raw: unknown): ActivityStats | null {
