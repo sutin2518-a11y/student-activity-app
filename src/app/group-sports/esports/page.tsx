@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import Registration from "@/components/group-sports/Registration";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
 
@@ -760,7 +762,7 @@ export default function EsportsPage() {
     }
   }
 
-  function saveMatch(id: string, form: MatchForm) {
+  async function saveMatch(id: string, form: MatchForm) {
     const score1Check = form.score1.trim() === "" ? null : Number(form.score1);
     const score2Check = form.score2.trim() === "" ? null : Number(form.score2);
     if (form.match_status === "scheduled" && (!form.scheduled_date || !form.start_time)) {
@@ -817,7 +819,7 @@ export default function EsportsPage() {
         return;
       }
       if (!hasOldResult && form.match_status === "completed") {
-        if (!window.confirm("ยืนยันบันทึกผลการแข่งขันครั้งแรก " + score1 + "–" + score2 + " และส่งผู้ชนะตามสายการแข่งขัน?")) return;
+        if (!await saConfirm("ยืนยันบันทึกผลการแข่งขันครั้งแรก " + score1 + "–" + score2 + " และส่งผู้ชนะตามสายการแข่งขัน?")) return;
         void persistMatch(id, form, "บันทึกผลการแข่งขันครั้งแรกตามผลที่กรรมการรับรอง");
         return;
       }

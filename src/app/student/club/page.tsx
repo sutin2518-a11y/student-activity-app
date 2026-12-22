@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import type { Identity } from "@/lib/sa-accounts";
 import {
   useCallback,
@@ -88,7 +90,7 @@ function AdminAssign({
       )?.condition_text;
       if (!rule) throw new Error("ยังไม่ยืนยันเงื่อนไข");
       if (
-        !window.confirm(
+        !await saConfirm(
           `ตรวจคุณสมบัติแล้วตามเงื่อนไข ${rule}\nยืนยันเพิ่ม ${selected.full_name} (${selected.student_id_card}) เข้า ${choice.club_name} ทันที? กรุณาตรวจจำนวนรับและคุณสมบัติก่อนยืนยัน`,
         )
       )
@@ -407,7 +409,7 @@ export default function StudentClubRequest() {
       request?.status === "APPROVED"
     )
       return;
-    if (!window.confirm("ยืนยันส่งคำขอเข้าชุมนุม " + choice.club_name + " ใช่หรือไม่?"))
+    if (!await saConfirm("ยืนยันส่งคำขอเข้าชุมนุม " + choice.club_name + " ใช่หรือไม่?"))
       return;
     const n = seq.current;
     lock.current = true;

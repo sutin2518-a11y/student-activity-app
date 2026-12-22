@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Swal from "sweetalert2";
@@ -70,7 +72,7 @@ export default function VolunteerSemesterEvaluationPage(){
  },[loadRooms]);
  async function load(key:string,term:string){
    if(!key||busy)return;
-   if(changed&&!window.confirm("มีผลประเมินที่ยังไม่บันทึก ต้องการโหลดข้อมูลใหม่หรือไม่"))return;
+   if(changed&&!await saConfirm("มีผลประเมินที่ยังไม่บันทึก ต้องการโหลดข้อมูลใหม่หรือไม่"))return;
    const n=++generation.current;
    setSemester(term);setRoom(key);setBusy(true);setMessage("");setData(null);setResults({});
    try{

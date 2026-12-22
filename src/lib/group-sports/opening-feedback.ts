@@ -1,3 +1,5 @@
+
+import {saAlert} from "@/lib/sa-dialog";
 // Client-only feedback for opening ceremony actions. Never used for background polling.
 export async function openingAlert(kind: 'success' | 'error', text: string) {
   try {
@@ -9,7 +11,7 @@ export async function openingAlert(kind: 'success' | 'error', text: string) {
       ...(kind === 'success' ? {timer: 2000, timerProgressBar: true} : {}),
     });
   } catch {
-    if (typeof window !== 'undefined') window.alert(text);
+    if (typeof window !== 'undefined') await saAlert(text);
   }
 }
 

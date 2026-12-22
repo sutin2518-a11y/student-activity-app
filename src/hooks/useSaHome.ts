@@ -1,4 +1,5 @@
 "use client";
+import type { Session } from "@supabase/supabase-js";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { readProfile, type Role } from "@/lib/sa-home";
@@ -7,6 +8,7 @@ type Account = { name: string; role?: Role; note?: string; sports?: boolean };
 type CacheEntry = { id: string; at: number; value: Account };
 const PROFILE_KEY = "ckw-sa47-display-profile-v1";
 const CACHE_MS = 15 * 60 * 1000;
+const MENU_PREVIEW_MS = 8 * 60 * 60 * 1000;
 let totalCache: {at:number;value:number}|undefined;
 
 function readDisplayCache(id: string): CacheEntry | null {
@@ -17,7 +19,7 @@ function readDisplayCache(id: string): CacheEntry | null {
     if (!entry || typeof entry !== "object") return null;
     const record = entry as Partial<CacheEntry>;
     if (record.id !== id || typeof record.at !== "number" || !Number.isFinite(record.at) ||
-        record.at > Date.now() || Date.now() - record.at > CACHE_MS ||
+        record.at > Date.now() || Date.now() - record.at > MENU_PREVIEW_MS ||
         !record.value || typeof record.value.name !== "string" || record.value.name.length > 240) return null;
     if (record.value.role && !["student", "teacher", "admin"].includes(record.value.role)) return null;
     return record as CacheEntry;
@@ -66,38 +68,34 @@ export function useSaHome(includeTotal=true) {
     let seq = 0, activeId = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pending: AbortController | undefined;
-    function update(id: string,force=false) {
+    function update(session: Session|null,force=false) {
+      const id=session?.user.id || "";
       if (id === activeId && id && !force) return;
       setUserId(id);
       const current = ++seq;
       if (timer) clearTimeout(timer);
       pending?.abort();
-      if (!id) {
+      if (!id || !session) {
         activeId = "";
         forgetDisplay();
         setAccount(null);
         return;
       }
-      if (id !== activeId) setAccount(undefined);
+      // Only a display hint. Data endpoints still authorize every request.
+      const valid = session.expires_at && session.expires_at*1000>Date.now();
+      const cached = valid && !force ? readDisplayCache(id) : null;
+      const menu = cached?.value.role && !cached.value.note ? cached : null;
       activeId = id;
+      if(force) forgetDisplay();
+      setAccount(menu?.value);
+      if(menu && tick===0 && Date.now()-menu.at<CACHE_MS)return;
       const controller = new AbortController();
       pending = controller;
-      // Supabase auth callbacks run under an auth lock: use an independent task.
+      // Leave the auth lock before doing network work.
       timer = setTimeout(async () => {
         try {
-          // getSession reuses the browser session. This is NOT server authorization.
-          const { data: { session }, error } = await supabase.auth.getSession();
-          if (current !== seq) return;
-          if (error) throw error;
-          if (!session || session.user.id !== id) { forgetDisplay(); setAccount(null); return; }
+          if(current!==seq)return;
           const email = session.user.email?.trim() || "";
-          const cached = readDisplayCache(id);
-          if (cached) {
-            setAccount(cached.value);
-            // Avoid repeated profile/teacher-preview network calls during navigation.
-            // Explicit refresh ignores this shortcut. APIs still validate token + role.
-            if (tick === 0 && !force) return;
-          }
           let result: Account;
           if (email.toLowerCase().endsWith("@chiangkham.ac.th") &&
               (session.user.identities?.some(i => i.provider === "google") || session.user.app_metadata.provider === "google")) {
@@ -125,14 +123,14 @@ export function useSaHome(includeTotal=true) {
           }
           if (current === seq) { setAccount(result); rememberDisplay(id, result); }
         } catch {
-          if (current === seq) setAccount({ name: "ตรวจสอบบัญชีไม่ได้", note: "ลองใหม่อีกครั้ง" });
+          if (current === seq) {forgetDisplay();setAccount({ name: "ตรวจสอบบัญชีไม่ได้", note: "ลองใหม่อีกครั้ง" });}
         }
       }, 0);
     }
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT") update("");
+      if (event === "SIGNED_OUT") update(null);
       else if (["INITIAL_SESSION", "SIGNED_IN", "TOKEN_REFRESHED", "USER_UPDATED"].includes(event))
-        update(session?.user.id || "",event==="USER_UPDATED");
+        update(session,event==="USER_UPDATED");
     });
     const restore = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
     window.addEventListener("pageshow", restore);

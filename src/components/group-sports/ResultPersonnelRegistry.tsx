@@ -1,4 +1,6 @@
 'use client';
+import {saConfirm} from "@/lib/sa-dialog";
+
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
@@ -29,7 +31,7 @@ export default function ResultPersonnelRegistry(){
  async function action(fn:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await fn();}catch(e){setError(message(e));}finally{setBusy(false);lock.current=false;}}
  async function refresh(){await action(async()=>{try{await load();}finally{setLoading(false);}});}
  async function save(rows:Draft[],isImport=false){if(!rows.length||rows.length>50||rows.some(d=>!valid(d,sports))){setError('ตรวจชื่อ หน้าที่ และประเภทกีฬาให้ครบ (สูงสุด 50 รายการต่อครั้ง)');return;}
- if(!window.confirm(`ยืนยันว่าทั้ง ${rows.length} รายการเป็นกรรมการในกีฬาที่รับผิดชอบและปฏิบัติหน้าที่จริง และระบบอาจออกเลขเกียรติบัตรทันที?`))return;
+ if(!await saConfirm(`ยืนยันว่าทั้ง ${rows.length} รายการเป็นกรรมการในกีฬาที่รับผิดชอบและปฏิบัติหน้าที่จริง และระบบอาจออกเลขเกียรติบัตรทันที?`))return;
  await action(async()=>{const r=await supabase.rpc('sports_result_personnel_save_594l99',{p_rows:rows});if(r.error)throw r.error;setDraft({...blank(),sport:rows[0].sport,category:rows[0].category});if(isImport){setImports([]);if(fileRef.current)fileRef.current.value='';}setNotice(`บันทึกสำเร็จ · เพิ่ม ${r.data.added} · แก้ไข ${r.data.edited} · ซ้ำ/ข้าม ${r.data.skipped} (หากต้องแก้รายชื่อที่ออกเลขแล้ว ติดต่อแม่แอดมิน)`);await load();});}
  async function template(){await action(async()=>{const XLSX=await import('xlsx');const wb=XLSX.utils.book_new();const ws=XLSX.utils.aoa_to_sheet([headers]);ws['!cols']=[{wch:28},{wch:35},{wch:35},{wch:24},{wch:40}];XLSX.utils.book_append_sheet(wb,ws,'รายชื่อ');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['ประเภทกรรมการ'],...categories.map(c=>[labels[c]]),['ประเภทกีฬาที่ได้รับมอบหมาย'],...sports.map(s=>[s])]),'ประเภทกีฬา');XLSX.writeFile(wb,'result-personnel-2569.xlsx');});}
  async function readExcel(f:File){setImports([]);await action(async()=>{if(f.size>2*1024*1024)throw new Error('ไฟล์ต้องไม่เกิน 2 MB');const XLSX=await import('xlsx');const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});const sheet=wb.Sheets[wb.SheetNames[0]];if(!sheet)throw new Error('ไม่พบชีตรายชื่อ');const rows=XLSX.utils.sheet_to_json<unknown[]>(sheet,{header:1,defval:'',raw:false,blankrows:false});if(!rows.length||headers.some((h,i)=>String(rows[0][i]??'').trim()!==h))throw new Error('กรุณาใช้ Excel Template ของระบบ');const items:Draft[]=rows.slice(1).map((r,i)=>{const category=categories.find(c=>labels[c]===String(r[0]??'').trim());if(!category)throw new Error(`ประเภทกรรมการไม่ถูกต้อง แถว ${i+2}`);return {category,full_name:String(r[1]??'').trim(),organization:String(r[2]??'').trim(),sport:String(r[3]??'').trim(),duty:String(r[4]??'').trim()};});if(!items.length||items.length>50)throw new Error('นำเข้าได้ 1–50 รายชื่อ/ครั้ง');const bad=items.findIndex(d=>!valid(d,sports));if(bad>=0)throw new Error(`ตรวจข้อมูล Excel แถว ${bad+2}`);setImports(items);});}

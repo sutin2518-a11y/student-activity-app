@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import {useState,useEffect,useRef,useCallback} from 'react';
 import {accountRequest,type Identity} from '@/lib/sa-accounts';
 import {supabase} from '@/lib/supabase';
@@ -39,7 +41,7 @@ useEffect(()=>{
 },[load]);
 async function manage(r:Row){
  const sync=r.state==='STALE';
- if(loading||saving.current||!window.confirm((sync?'ยืนยันอัปเดตโปรไฟล์จากทะเบียน':'ยืนยันเชื่อมบัญชี Google')+'\n'+r.name+' · '+r.grade+'/'+r.room+' เลขที่ '+(r.number??'–')+'\n'+r.code+'@chiangkham.ac.th'))return;
+ if(loading||saving.current||!await saConfirm((sync?'ยืนยันอัปเดตโปรไฟล์จากทะเบียน':'ยืนยันเชื่อมบัญชี Google')+'\n'+r.name+' · '+r.grade+'/'+r.room+' เลขที่ '+(r.number??'–')+'\n'+r.code+'@chiangkham.ac.th'))return;
  const id=epoch.current;saving.current=true;setLoading(true);setMessage('');setError('');
  try{await accountRequest({action:'MANAGE',code:r.code,state:r.state,confirmed:true});if(id===epoch.current){setMessage((sync?'อัปเดตโปรไฟล์แล้ว':'เชื่อมบัญชีแล้ว')+' · '+r.name);await load()}}
  catch(e){if(id===epoch.current){setError(e instanceof Error?e.message:'บันทึกไม่สำเร็จ');setLoading(false)}}

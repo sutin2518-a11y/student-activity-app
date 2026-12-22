@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import Registration from "@/components/group-sports/Registration";
 import { Fragment as InlineMatchFragment } from "react";
 import { sportsConfirm } from "@/lib/group-sports/sports-dialog";
@@ -109,7 +111,7 @@ export default function TakrawDashboard(){
   if(!canScore||busy||loading||edit||m.status!=='published')return;
   const a=knockoutCandidates(m,0),b=knockoutCandidates(m,1);
   if(a.length!==1||b.length!==1||a[0]===b[0]||(a[0]===m.team1_name&&b[0]===m.team2_name))return;
-  if(!window.confirm('ยืนยันคู่ที่ '+m.match_no+' : '+a[0]+' พบ '+b[0]+' ? (ไม่บันทึกคะแนน)'))return;
+  if(!await saConfirm('ยืนยันคู่ที่ '+m.match_no+' : '+a[0]+' พบ '+b[0]+' ? (ไม่บันทึกคะแนน)'))return;
   setBusy(true);setError('');setNotice('');
   try{
    const result=await supabase.rpc('sports_takraw_save_match',{p_match:m.id,p_expected:m.updated_at,p_data:{team1_name:a[0],team2_name:b[0],status:m.status,scheduled_date:m.scheduled_date,start_time:m.start_time,venue_name:m.venue_name,reviewed:m.takraw_reviewed,sets:null,forfeit:null,score_confirmed:false,notes:m.notes||''}});

@@ -1,10 +1,12 @@
 
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 
 import dynamic from "next/dynamic";
 import { Suspense, type ComponentType } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useRouter, useParams } from "next/navigation";
 import { useActivitySession } from "../../Session";
 
 // ใช้หน้ากิจกรรมและ API เดิม ไม่สร้างระบบบันทึกซ้ำ
@@ -48,6 +50,7 @@ const tasks: Record<string, {
 };
 
 function CkwActivityTaskContent() {
+  const router=useRouter();
   const { task } = useParams<{ task: string }>();
   const { account } = useActivitySession();
 
@@ -63,10 +66,12 @@ function CkwActivityTaskContent() {
       <div className="mx-auto min-h-[100dvh] max-w-2xl bg-slate-50 pb-24">
         <header id="ckw-task-header" style={{background:"#920d23", color:"#fff"}} className="sticky top-0 z-30 bg-[#9f0713] px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white shadow">
           <Link
-            onClick={event=>{
+            onClick={async event=>{
               const work=event.currentTarget.closest("main")?.querySelector(".ckw-mobile-work");
-              if(work?.querySelector("[data-ckw-saving=true]") ||
-                 (work?.querySelector("[data-ckw-dirty=true]") && !window.confirm("ยังไม่ได้บันทึกการเช็กชื่อ กลับหน้าแอปหรือไม่?")))event.preventDefault();
+              if(work?.querySelector("[data-ckw-saving=true]")){event.preventDefault();return;}
+              if(!work?.querySelector("[data-ckw-dirty=true]"))return;
+              event.preventDefault();
+              if(await saConfirm("ยังไม่ได้บันทึกการเช็กชื่อ กลับหน้าแอปหรือไม่?"))router.push("/ckw-activity");
             }}
             href="/ckw-activity"
             className="inline-flex rounded-lg px-1 py-1 text-sm underline underline-offset-2"

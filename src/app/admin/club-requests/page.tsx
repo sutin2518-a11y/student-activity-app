@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -126,7 +128,7 @@ export default function AdminClubRequests() {
       return;
     const n = seq.current;
     if (
-      !window.confirm(
+      !await saConfirm(
         action === "APPROVE"
           ? "ตรวจคุณสมบัติตามเงื่อนไขครบแล้ว และยืนยันเพิ่มนักเรียนเข้าชุมนุมจริง?"
           : "ยืนยันไม่อนุมัติคำขอนี้?",

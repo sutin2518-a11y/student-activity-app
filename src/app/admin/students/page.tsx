@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
@@ -169,7 +171,7 @@ export default function StudentMasterAdminPage() {
   const confirmImport = async () => {
     const ready = importRows.filter(r => r.state === "ready");
     if (!canManage || !ready.length || importRows.some(r => r.state === "invalid")) return;
-    if (!window.confirm(`เพิ่มนักเรียนใหม่ ${ready.length} คน โดยไม่แก้ไขข้อมูลเดิม ใช่หรือไม่?`)) return;
+    if (!await saConfirm(`เพิ่มนักเรียนใหม่ ${ready.length} คน โดยไม่แก้ไขข้อมูลเดิม ใช่หรือไม่?`)) return;
     setImportBusy(true); setProgress(0); setImportError("");
     let saved = 0, failed = 0;
     try {
@@ -233,7 +235,7 @@ export default function StudentMasterAdminPage() {
     if (!canManage) return;
     const isRestoring = !student.is_active;
     const label = isRestoring ? "คืนสถานะ" : "ปิดใช้งาน";
-    if (!window.confirm(`${label}นักเรียน ${student.full_name || student.student_id_card} (รหัส ${student.student_id_card}) ใช่หรือไม่?\nข้อมูลประวัติจะไม่ถูกลบ`)) return;
+    if (!await saConfirm(`${label}นักเรียน ${student.full_name || student.student_id_card} (รหัส ${student.student_id_card}) ใช่หรือไม่?\nข้อมูลประวัติจะไม่ถูกลบ`)) return;
     setSaving(true); setError("");
     try {
       if (isRestoring) await apiRequest("PATCH", "", { id: student.id, restore: true });

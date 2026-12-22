@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import {singleRead} from "@/lib/ckw-perf/pending";
 import {SearchableSelect} from "@/components/sa/ClubChoicePicker";
 import {useEffect,useRef,useState} from "react";
@@ -17,7 +19,9 @@ type Report={year:string;club:ClubAccessItem;start:string;end:string;sessionCoun
 const statuses=["PRESENT","ABSENT","LEAVE","LATE"] as const;
 const label=(item:ClubAccessItem,items:ClubAccessItem[])=>items.filter(x=>x.club_name===item.club_name).length>1?`${item.club_name} · ${item.sourceTitle}`:item.club_name;
 const endpoint="/api/teacher/club-attendance";
+import {useRouter} from "next/navigation";
 export default function ClubEvaluation(){
+  const router=useRouter();
   const [identity,setIdentity]=useState<Identity|null>(null),[id,setId]=useState(""),[from,setFrom]=useState(""),[to,setTo]=useState(""),[report,setReport]=useState<Report|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[query,setQuery]=useState("");
   const [semester,setSemester]=useState(""),[results,setResults]=useState<Record<string,Evaluation>>({}),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
   const seq=useRef(0),account=useRef<string|null>(null);
@@ -38,39 +42,39 @@ export default function ClubEvaluation(){
   useEffect(()=>{void init();const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{const next=session?.user.id??null;if(event==="SIGNED_OUT"||(event==="SIGNED_IN"&&account.current!==null&&account.current!==next)||event==="USER_UPDATED"){++seq.current;setIdentity(null);setReport(null);setResults({});setSaving(false);setNotice("");setId("");setLoading(false);setError("บัญชีเปลี่ยนแปลง กรุณาโหลดสิทธิ์ใหม่");}account.current=next;});return()=>{++seq.current;subscription.unsubscribe();};},[]);
   async function load(){const n=++seq.current;setReport(null);setError("");setLoading(true);setQuery("");try{const body=await request(new URLSearchParams({mode:"evaluation",id,semester,from,to}),n) as Report|null;if(n===seq.current&&body){setReport(body);setResults(body.results);setNotice("");}}catch(e){if(n===seq.current)setError(e instanceof Error?e.message:"โหลดไม่สำเร็จ");}finally{if(n===seq.current)setLoading(false);}}
   const dirty=!!report&&report.rows.some(r=>results[r.student_id]!==report.results[r.student_id]);
-  function canLeave(){return !saving&&(!dirty||window.confirm("มีผลที่ยังไม่บันทึก ต้องการออกหรือไม่?"));}
+  async function canLeave(){return !saving&&(!dirty||await saConfirm("มีผลที่ยังไม่บันทึก ต้องการออกหรือไม่?"));}
   function reset(){setReport(null);setResults({});setError("");setNotice("");setQuery("");}
   useEffect(()=>{if(!dirty&&!saving)return;const handler=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue="";};window.addEventListener("beforeunload",handler);return()=>window.removeEventListener("beforeunload",handler);},[dirty,saving]);
   async function save(){if(!report||!report.canEdit||saving||!dirty)return;
-    if(!window.confirm("ยืนยันบันทึกผลประเมินภาคเรียน "+semester+" ตามการพิจารณาของ"+(identity?.admin?"แอดมินแทนครู":"ครู")+"? ผลนี้ยังไม่ใช่ผลส่งงานวิชาการ"))return;
+    if(!await saConfirm("ยืนยันบันทึกผลประเมินภาคเรียน "+semester+" ตามการพิจารณาของ"+(identity?.admin?"แอดมินแทนครู":"ครู")+"? ผลนี้ยังไม่ใช่ผลส่งงานวิชาการ"))return;
     const n=++seq.current;setSaving(true);setError("");setNotice("");
     try{const body=await request(new URLSearchParams(),n,{mode:"evaluation",id,semester,from:report.start,to:report.end,revision:report.revision,confirmed:true,results:report.rows.map(r=>({student_id:r.student_id,result:results[r.student_id]??"PENDING"}))});if(n===seq.current&&body){setReport({...report,results:{...results},revision:body.revision,updatedAt:body.updatedAt,evidenceFrom:report.start,evidenceTo:report.end});setNotice("บันทึกผลประเมินเรียบร้อย");}}
     catch(e){if(n===seq.current)setError(e instanceof Error?e.message:"บันทึกไม่สำเร็จ");}finally{if(n===seq.current)setSaving(false);}
   }
   const passAllAvailable=!!report?.canEdit&&!saving&&report.rows.some(r=>results[r.student_id]!=="PASS");
-  function passAll(){
+  async function passAll(){
     if(!report)return;
     const draft=buildPassAllDraft(report.rows,results,report.canEdit,saving);
     if(!draft)return;
     const warning=draft.failed?`\nมีผล มผ ${draft.failed} คนที่จะถูกเปลี่ยนเป็น ผ` : "";
-    if(!window.confirm(`กำหนดผล ผ ให้ทั้งชุมนุม ${report.club.club_name} ภาคเรียน ${report.semester} จำนวน ${draft.total} คน (รวมคนที่ไม่แสดงจากการค้นหา)\nเปลี่ยนผล ${draft.changed} คน${warning}\nยังไม่บันทึกลงฐานข้อมูล สามารถแก้รายบุคคลก่อนบันทึกได้ ยืนยันหรือไม่?`))return;
+    if(!await saConfirm(`กำหนดผล ผ ให้ทั้งชุมนุม ${report.club.club_name} ภาคเรียน ${report.semester} จำนวน ${draft.total} คน (รวมคนที่ไม่แสดงจากการค้นหา)\nเปลี่ยนผล ${draft.changed} คน${warning}\nยังไม่บันทึกลงฐานข้อมูล สามารถแก้รายบุคคลก่อนบันทึกได้ ยืนยันหรือไม่?`))return;
     setResults(draft.results);setNotice(`กำหนดผล ผ ทั้งชุมนุม ${draft.total} คนแล้วในแบบร่าง กรุณาตรวจสอบและกดบันทึกผลประเมิน`);
   }
-  function passPending(){
+  async function passPending(){
     if(!report?.canEdit||saving)return;
     const ids=report.rows.filter(r=>(results[r.student_id]??"PENDING")==="PENDING").map(r=>r.student_id);
-    if(!ids.length||!window.confirm(`กำหนด ผ เฉพาะ ${ids.length} คนที่ยังไม่ประเมินใน ${report.club.club_name} ภาคเรียน ${report.semester}? ผล ผ/มผ เดิมจะไม่เปลี่ยน ยังต้องกดบันทึก`))return;
+    if(!ids.length||!await saConfirm(`กำหนด ผ เฉพาะ ${ids.length} คนที่ยังไม่ประเมินใน ${report.club.club_name} ภาคเรียน ${report.semester}? ผล ผ/มผ เดิมจะไม่เปลี่ยน ยังต้องกดบันทึก`))return;
     setResults(old=>({...old,...Object.fromEntries(ids.map(id=>[id,"PASS" as const]))}));setNotice(`กำหนด ผ ให้ ${ids.length} คนในแบบร่างแล้ว กรุณาตรวจสอบและบันทึก`);
   }
   const visible=report?.rows.filter(r=>`${r.full_name} ${r.student_id} ${r.grade_level}/${r.classroom}`.toLowerCase().includes(query.trim().toLowerCase()))??[];
   return <main className="min-h-screen bg-slate-50 p-2 sm:p-4 text-slate-800"><div className="mx-auto max-w-5xl space-y-3">
-    <header className="rounded-xl bg-red-800 px-4 py-3 text-white"><Link href="/teacher/club" onClick={e=>{if(!canLeave())e.preventDefault();}} prefetch={false} className="text-xs underline">← กลับหน้าเช็กชื่อ</Link>{identity?.admin&&<Link href="/admin/club-attendance" onClick={e=>{if(!canLeave())e.preventDefault();}} prefetch={false} className="ml-4 text-xs underline">ติดตามรายวัน</Link>}{identity?.admin&&<Link href="/admin/club-evaluation" onClick={e=>{if(!canLeave())e.preventDefault();}} prefetch={false} className="ml-4 text-xs underline">ติดตามผลประเมินทุกชุมนุม</Link>}<h1 className="text-lg font-bold">ประเมินผลกิจกรรมชุมนุม ผ/มผ</h1><p className="text-xs opacity-90">SA-39D.2 · {identity?`${identity.teacherName} · ปี ${identity.year}`:"โรงเรียนเชียงคำวิทยาคม"}</p></header>
+    <header className="rounded-xl bg-red-800 px-4 py-3 text-white"><Link href="/teacher/club" onClick={async e=>{if(!dirty&&!saving)return;e.preventDefault();const url=e.currentTarget.href;if(await canLeave())router.push(url);}} prefetch={false} className="text-xs underline">← กลับหน้าเช็กชื่อ</Link>{identity?.admin&&<Link href="/admin/club-attendance" onClick={async e=>{if(!dirty&&!saving)return;e.preventDefault();const url=e.currentTarget.href;if(await canLeave())router.push(url);}} prefetch={false} className="ml-4 text-xs underline">ติดตามรายวัน</Link>}{identity?.admin&&<Link href="/admin/club-evaluation" onClick={async e=>{if(!dirty&&!saving)return;e.preventDefault();const url=e.currentTarget.href;if(await canLeave())router.push(url);}} prefetch={false} className="ml-4 text-xs underline">ติดตามผลประเมินทุกชุมนุม</Link>}<h1 className="text-lg font-bold">ประเมินผลกิจกรรมชุมนุม ผ/มผ</h1><p className="text-xs opacity-90">SA-39D.2 · {identity?`${identity.teacherName} · ปี ${identity.year}`:"โรงเรียนเชียงคำวิทยาคม"}</p></header>
     {notice&&<p role="status" className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-800">{notice}</p>}{error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     {!identity&&!loading&&<button onClick={()=>void init()} className="rounded-lg border bg-white px-4 py-2">โหลดสิทธิ์ใหม่</button>}
     {identity&&<section className="rounded-xl border border-slate-200 bg-white p-3 space-y-3">
-            {identity.items.length===1?<h2 className="font-bold">{label(identity.items[0],identity.items)}</h2>:<label className="block text-sm font-medium">ชุมนุม<SearchableSelect label="ชุมนุม" items={[{value:"",label:"— เลือกชุมนุม —"},...identity.items.map(i=>({value:i.id,label:label(i,identity.items),search:String(i.orderNo??"")}))]} value={id} onChange={next=>{if(canLeave()){setId(next);reset();}}} disabled={loading||saving}/></label>}
+            {identity.items.length===1?<h2 className="font-bold">{label(identity.items[0],identity.items)}</h2>:<label className="block text-sm font-medium">ชุมนุม<SearchableSelect label="ชุมนุม" items={[{value:"",label:"— เลือกชุมนุม —"},...identity.items.map(i=>({value:i.id,label:label(i,identity.items),search:String(i.orderNo??"")}))]} value={id} onChange={async next=>{if(await canLeave()){setId(next);reset();}}} disabled={loading||saving}/></label>}
       {identity.registryReady===false&&<p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-800">ปีทะเบียนชุมนุมไม่ตรงปฏิทินปัจจุบัน ไม่สามารถบันทึกผลลงปีเก่าได้</p>}
-      <div className="flex flex-wrap items-end gap-2"><label className="text-sm">ภาคเรียน<select value={semester} disabled={loading||saving} onChange={e=>{if(canLeave()){const v=e.target.value;setSemester(v);const bounds=identity.termWindows?.[v];if(bounds){setFrom(bounds.startsOn);setTo(bounds.endsOn<identity.today?bounds.endsOn:identity.today);}reset();}}} className="block rounded-lg border border-slate-300 p-2"><option value="">— เลือก —</option><option value="1">1</option><option value="2">2</option></select></label><label className="text-sm">ตั้งแต่วันที่<input type="date" value={from} min={`${Number(identity.year)-543}-03-01`} max={identity.today} disabled={loading||saving} onChange={e=>{if(canLeave()){setFrom(e.target.value);reset();}}} className="block rounded-lg border border-slate-300 p-2"/></label><label className="text-sm">ถึงวันที่<input type="date" value={to} min={from||`${Number(identity.year)-543}-03-01`} max={identity.today} disabled={loading||saving} onChange={e=>{if(canLeave()){setTo(e.target.value);reset();}}} className="block rounded-lg border border-slate-300 p-2"/></label><button disabled={loading||saving||!semester||!id||!from||!to||from>to} onClick={()=>{if(canLeave())void load();}} className="rounded-lg bg-red-700 px-4 py-2 text-white font-semibold disabled:opacity-40">{loading?"กำลังโหลด...":"แสดงผล"}</button></div>
+      <div className="flex flex-wrap items-end gap-2"><label className="text-sm">ภาคเรียน<select value={semester} disabled={loading||saving} onChange={async e=>{const v=e.target.value;if(await canLeave()){setSemester(v);const bounds=identity.termWindows?.[v];if(bounds){setFrom(bounds.startsOn);setTo(bounds.endsOn<identity.today?bounds.endsOn:identity.today);}reset();}}} className="block rounded-lg border border-slate-300 p-2"><option value="">— เลือก —</option><option value="1">1</option><option value="2">2</option></select></label><label className="text-sm">ตั้งแต่วันที่<input type="date" value={from} min={`${Number(identity.year)-543}-03-01`} max={identity.today} disabled={loading||saving} onChange={async e=>{const v=e.target.value;if(await canLeave()){setFrom(v);reset();}}} className="block rounded-lg border border-slate-300 p-2"/></label><label className="text-sm">ถึงวันที่<input type="date" value={to} min={from||`${Number(identity.year)-543}-03-01`} max={identity.today} disabled={loading||saving} onChange={async e=>{const v=e.target.value;if(await canLeave()){setTo(v);reset();}}} className="block rounded-lg border border-slate-300 p-2"/></label><button disabled={loading||saving||!semester||!id||!from||!to||from>to} onClick={async ()=>{if(await canLeave())void load();}} className="rounded-lg bg-red-700 px-4 py-2 text-white font-semibold disabled:opacity-40">{loading?"กำลังโหลด...":"แสดงผล"}</button></div>
       {!report&&!loading&&<p className="text-xs text-slate-500">เลือกภาคเรียนและช่วงวันที่หลักฐานด้วยตนเอง (ยังไม่มีปฏิทินภาคเรียนกลาง) แล้วกดแสดงผล</p>}
 
     </section>}

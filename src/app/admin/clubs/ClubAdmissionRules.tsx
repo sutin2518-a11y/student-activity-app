@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { SearchableSelect } from "@/components/sa/ClubChoicePicker";
@@ -138,7 +140,7 @@ export default function ClubAdmissionRules({
     if (!club || busy || !ready) return;
     if (
       confirm &&
-      !window.confirm(
+      !await saConfirm(
         "ยืนยันว่าได้ตรวจเงื่อนไขกับแหล่งข้อมูลและทุกกลุ่มสมัครของชุมนุมนี้แล้ว? ใช้ตรวจคำขอใหม่และตอนอนุมัติ",
       )
     )
@@ -173,7 +175,7 @@ export default function ClubAdmissionRules({
     if (
       busy ||
       !ready ||
-      !window.confirm(
+      !await saConfirm(
         "นำเข้าและยืนยันเงื่อนไขจาก Excel ทั้งหมดที่จับคู่ได้? จะไม่ทับข้อมูลที่บันทึกแล้ว เงื่อนไขที่ยืนยันมีผลกับคำขอและการอนุมัติ",
       )
     )
@@ -210,8 +212,8 @@ export default function ClubAdmissionRules({
         type="button"
         disabled={busy}
         className="rounded-xl border px-3 py-2"
-        onClick={() => {
-          if (selected && !window.confirm("รีเฟรชและยกเลิกการแก้ไขที่ยังไม่บันทึก?"))
+        onClick={async () => {
+          if (selected && !await saConfirm("รีเฟรชและยกเลิกการแก้ไขที่ยังไม่บันทึก?"))
             return;
           setSelected("");
           void load();
@@ -276,10 +278,10 @@ export default function ClubAdmissionRules({
               search: confirmed(c) ? "ยืนยันแล้ว" : "รอตรวจสอบ",
             }))}
             value={selected}
-            onChange={(id) => {
+            onChange={async (id) => {
               if (
                 !selected ||
-                window.confirm("เปลี่ยนชุมนุม? ข้อมูลที่ยังไม่บันทึกจะไม่ถูกเก็บ")
+                await saConfirm("เปลี่ยนชุมนุม? ข้อมูลที่ยังไม่บันทึกจะไม่ถูกเก็บ")
               )
                 choose(id);
             }}

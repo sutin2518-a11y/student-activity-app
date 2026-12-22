@@ -1,3 +1,5 @@
+
+import {saAlert,saConfirm} from "@/lib/sa-dialog";
 // GS 9.14.1. Both confirmations and registration results use the event logo.
 const competitionLogo = {
   imageUrl: '/images/group-sports/phulangka-dialog-symbol.webp',
@@ -60,7 +62,7 @@ export async function sportsConfirm(message: string): Promise<boolean> {
     // Preserve the confirmation gate if the optional UI chunk cannot load.
     console.error('Group sports confirmation UI failed:', error);
     if (window.location.href !== initialUrl) return false;
-    return window.confirm(text);
+    return await saConfirm(text);
   } finally { active = false; }
 }
 
@@ -105,7 +107,7 @@ function displayRegistrationNotice(notice: RegistrationNotice): Promise<void> {
       } finally { active = false; }
     } catch {
       // A UI chunk failure cannot change a successful submission into a failure.
-      if (window.location.href === original) window.alert(notice.title + '\n\n' + notice.text);
+      if (window.location.href === original) await saAlert(notice.title + '\n\n' + notice.text);
     }
   };
   resultQueue = resultQueue.then(run, run).catch(() => { /* Inline result is preserved. */ });

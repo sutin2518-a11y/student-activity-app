@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 
 
 
@@ -313,7 +315,7 @@ export default function SportsResetManager() {
     if (!authorized || !preview || !preview.can_reset || confirmation !== CONFIRMATION || busy) return;
 
 
-    if (!window.confirm(`ยืนยันรีเซตข้อมูลจริงหรือไม่?\n\nขอบเขต: ${scope}\nใบสมัคร: ${preview.counts.entries} รายการ\nนักกีฬา: ${preview.counts.athletes} คน\nเกียรติบัตรที่ยกเลิกแล้ว: ${preview.counts.revoked_certificates} ฉบับ (เก็บประวัติ/QR)\nผลกีฬาและทะเบียนจะถูกลบจากระบบ\n\nระบบเก็บข้อมูลสำรองไว้สำหรับให้ผู้ดูแลฐานข้อมูลกู้คืนด้วยตนเอง`)) return;
+    if (!await saConfirm(`ยืนยันรีเซตข้อมูลจริงหรือไม่?\n\nขอบเขต: ${scope}\nใบสมัคร: ${preview.counts.entries} รายการ\nนักกีฬา: ${preview.counts.athletes} คน\nเกียรติบัตรที่ยกเลิกแล้ว: ${preview.counts.revoked_certificates} ฉบับ (เก็บประวัติ/QR)\nผลกีฬาและทะเบียนจะถูกลบจากระบบ\n\nระบบเก็บข้อมูลสำรองไว้สำหรับให้ผู้ดูแลฐานข้อมูลกู้คืนด้วยตนเอง`)) return;
 
 
     setBusy(true); setError(""); setNotice("");
@@ -376,7 +378,7 @@ export default function SportsResetManager() {
 
     if (!cleanupArchiveId || busy || !pendingPhotos.length) return;
 
-    if (!window.confirm(`รูปภาพ ${pendingPhotos.length} ไฟล์จะถูกลบออกจาก Supabase Storage อย่างถาวร\n\nข้อมูล Archive สำรองเฉพาะตาราง ไม่ได้เก็บตัวไฟล์รูป!\n\nคุณได้สำรองไฟล์รูปถ่ายจริงไว้แล้ว และยืนยันให้ลบใช่หรือไม่?`)) return;
+    if (!await saConfirm(`รูปภาพ ${pendingPhotos.length} ไฟล์จะถูกลบออกจาก Supabase Storage อย่างถาวร\n\nข้อมูล Archive สำรองเฉพาะตาราง ไม่ได้เก็บตัวไฟล์รูป!\n\nคุณได้สำรองไฟล์รูปถ่ายจริงไว้แล้ว และยืนยันให้ลบใช่หรือไม่?`)) return;
 
     setBusy(true); setError("");
 

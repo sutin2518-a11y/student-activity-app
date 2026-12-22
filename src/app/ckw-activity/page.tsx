@@ -180,7 +180,10 @@ export default function CkwActivityPage() {
       </header>
       <div className="flex-1 space-y-4 px-4 pb-28 pt-4">
         {!online && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">ยังไม่ได้เชื่อมต่ออินเทอร์เน็ต การเช็กชื่อและบันทึกต้องออนไลน์เพื่อป้องกันข้อมูลคลาดเคลื่อน</div>}
-        {account === undefined ? <section className="rounded-2xl border bg-white p-5 text-center text-sm text-slate-600" role="status">กำลังตรวจสอบบัญชีและสิทธิ์ผู้ใช้งาน…</section> :
+        {account === undefined ? <section role="status" aria-label="กำลังเปิดเมนู" className="space-y-3 rounded-2xl bg-white p-5">
+          <div className="h-4 w-1/3 rounded bg-slate-200" />
+          <div className="h-6 w-2/3 rounded bg-slate-100" />
+        </section> :
           !role ? <section className="space-y-3 rounded-2xl border bg-white p-5 text-center">
             <h2 className="text-lg font-bold text-red-900">เข้าสู่ระบบกิจกรรม</h2>
             <p className="text-sm text-slate-600">ใช้บัญชี Google Workspace ของโรงเรียน เพื่อเช็กชื่อ บันทึกและติดตามกิจกรรมตามสิทธิ์</p>
@@ -189,7 +192,7 @@ export default function CkwActivityPage() {
             <button className="text-sm font-medium text-red-800 underline" onClick={refresh}>ตรวจสอบสิทธิ์อีกครั้ง</button>
           </section> : <>
             <section className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
-              <div className="min-w-0"><p className="text-xs text-slate-500">{roleTitle} · บัญชีที่ตรวจสอบแล้ว</p><h2 className="mt-1 truncate text-lg font-bold text-slate-900">{account.name}</h2><p className="mt-1 text-xs text-slate-500">เมนูที่แสดงขึ้นอยู่กับสิทธิ์ในระบบหลัก</p></div>
+              <div className="min-w-0"><p className="text-xs text-slate-500">{roleTitle}</p><h2 className="mt-1 truncate text-lg font-bold text-slate-900">{account.name}</h2><p className="mt-1 text-xs text-slate-500">เมนูที่แสดงขึ้นอยู่กับสิทธิ์ในระบบหลัก</p></div>
               <button onClick={refresh} aria-label="ตรวจสอบบัญชีใหม่" className="shrink-0 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">↻</button>
             </section>
             {tab === "account" ? <section className="space-y-3 rounded-2xl border bg-white p-4">

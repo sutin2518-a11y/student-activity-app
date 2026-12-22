@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -28,7 +30,7 @@ export default function ParadeRegistration(){
  const changeRegistrationOpen=async(slot:Slot)=>{
   if(actor?.role!=="admin"||busy||!controlsReady)return;
   const next=!slot.registration_open;
-  if(!window.confirm(`${next?"เปิด":"ปิด"}รับสมัคร ${slotTitle(slot)}? รายชื่อที่สมัครแล้วจะไม่ถูกลบ`))return;
+  if(!await saConfirm(`${next?"เปิด":"ปิด"}รับสมัคร ${slotTitle(slot)}? รายชื่อที่สมัครแล้วจะไม่ถูกลบ`))return;
   setBusy(true);setError("");setNotice("");
   try{
    const {error}=await supabase.rpc("ckw_parade_set_registration_open_2569",{p_slot:slot.id,p_open:next,p_expected_open:slot.registration_open});

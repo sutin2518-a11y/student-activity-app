@@ -1,4 +1,6 @@
 "use client";
+import {saAlert,saConfirm} from "@/lib/sa-dialog";
+
 
 import React, { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -57,7 +59,7 @@ export default function DashboardPage() {
   };
 
   const handleEnroll = async (actId: number, current: number, max: number, targetCategory: string) => {
-    if (current >= max) return alert("กิจกรรมนี้เต็มแล้วครับ");
+    if (current >= max) return await saAlert("กิจกรรมนี้เต็มแล้วครับ");
 
     const hasEnrolledInCategory = myEnrolls.some(enrolledId => {
       const act = activities.find(a => Number(a.id) === enrolledId);
@@ -65,24 +67,24 @@ export default function DashboardPage() {
     });
 
     if (hasEnrolledInCategory) {
-      return alert(`คุณได้ลงทะเบียนกิจกรรมประเภท "${targetCategory === 'CLUB' ? 'ชุมนุม' : 'กิจกรรมในเครื่องแบบ'}" ไปแล้ว ไม่สามารถเลือกซ้ำได้ครับ`);
+      return await saAlert(`คุณได้ลงทะเบียนกิจกรรมประเภท "${targetCategory === 'CLUB' ? 'ชุมนุม' : 'กิจกรรมในเครื่องแบบ'}" ไปแล้ว ไม่สามารถเลือกซ้ำได้ครับ`);
     }
 
     const { error } = await supabase.from("enrollments").insert([{ student_id: userId, activity_id: actId }]);
-    if (error) return alert("สมัครไม่สำเร็จ: " + error.message);
+    if (error) return await saAlert("สมัครไม่สำเร็จ: " + error.message);
     
     await supabase.from("activities").update({ current_enrolled: current + 1 }).eq("id", actId);
-    alert("ลงทะเบียนเรียนเรียบร้อย!");
+    await saAlert("ลงทะเบียนเรียนเรียบร้อย!");
     fetchData();
   };
 
   const handleCancel = async (actId: number, current: number) => {
-    if (!window.confirm("คุณต้องการยกเลิกกิจกรรมนี้ใช่หรือไม่?")) return;
+    if (!await saConfirm("คุณต้องการยกเลิกกิจกรรมนี้ใช่หรือไม่?")) return;
     const { error } = await supabase.from("enrollments").delete().eq("student_id", userId).eq("activity_id", actId);
-    if (error) return alert("ยกเลิกไม่สำเร็จ");
+    if (error) return await saAlert("ยกเลิกไม่สำเร็จ");
     
     await supabase.from("activities").update({ current_enrolled: Math.max(0, current - 1) }).eq("id", actId);
-    alert("ยกเลิกเรียบร้อยแล้ว");
+    await saAlert("ยกเลิกเรียบร้อยแล้ว");
     fetchData();
   };
 
@@ -91,8 +93,8 @@ export default function DashboardPage() {
     const { error } = await supabase.from("activities").insert([{
       title, teacher_name: teacher, department: dept, max_seats: seats, target_level: level, location: loc, current_enrolled: 0, category: category, is_elective: true
     }]);
-    if (error) return alert(error.message);
-    alert("เพิ่มกิจกรรมสำเร็จ!");
+    if (error) return await saAlert(error.message);
+    await saAlert("เพิ่มกิจกรรมสำเร็จ!");
     setShowForm(false);
     setTitle(""); setTeacher(""); setLoc(""); setDept("");
     fetchData();

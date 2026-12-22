@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
@@ -52,7 +54,7 @@ export default function AcademicCalendarAdminPage(){
    draft.term1_start <= draft.term1_end && draft.term1_end < draft.term2_start && draft.term2_start <= draft.term2_end);
  const save=async()=>{
   if(!view?.admin||!draft||saving||!datesReady)return;
-  if(!window.confirm(`ยืนยันปฏิทินโรงเรียน ปี ${draft.academic_year}?\nภาคเรียน 1: ${formatThaiBuddhistDateRange(draft.term1_start,draft.term1_end)}\nภาคเรียน 2: ${formatThaiBuddhistDateRange(draft.term2_start,draft.term2_end)}\nการแก้วันอาจเปลี่ยนภาคเรียนที่ระบบเลือกอัตโนมัติ แต่ไม่ย้ายผลประเมินเก่า`))return;
+  if(!await saConfirm(`ยืนยันปฏิทินโรงเรียน ปี ${draft.academic_year}?\nภาคเรียน 1: ${formatThaiBuddhistDateRange(draft.term1_start,draft.term1_end)}\nภาคเรียน 2: ${formatThaiBuddhistDateRange(draft.term2_start,draft.term2_end)}\nการแก้วันอาจเปลี่ยนภาคเรียนที่ระบบเลือกอัตโนมัติ แต่ไม่ย้ายผลประเมินเก่า`))return;
   setSaving(true);setError("");setMessage("");
   try{
    await request("POST",{confirmed:true,academicYear:draft.academic_year,

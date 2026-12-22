@@ -61,7 +61,7 @@ export default function HomePage() {
     <div aria-live="polite" className="flex max-w-full items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-md">
       <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-red-50 font-black text-red-800">{account?.name?.slice(0,1) || "👤"}</span>
       <div className="min-w-0 flex-1">
-        <p className="max-w-60 truncate font-bold" title={account?.name}>{account === undefined ? "กำลังตรวจสอบบัญชี…" : account?.name || "ผู้เยี่ยมชมทั่วไป"}</p>
+        <p className="max-w-60 truncate font-bold" title={account?.name}>{account === undefined ? <span role="status" aria-label="กำลังเปิดบัญชี" className="inline-block h-3 w-24 rounded bg-slate-200" /> : account?.name || "ผู้เยี่ยมชมทั่วไป"}</p>
         {account && <p className="text-[11px] text-slate-600">{account.role ? roles[account.role] + (account.note ? " · " + account.note : "") : account.note}</p>}
       </div>
       {account !== undefined && !account?.role && <Link prefetch={false} href={portal} className="shrink-0 rounded-lg bg-amber-400 px-3 py-2 font-bold text-slate-950 hover:bg-amber-300">{account ? account.sports ? "กีฬากลุ่ม" : "ตรวจสิทธิ์" : "เข้าสู่ระบบ"}</Link>}

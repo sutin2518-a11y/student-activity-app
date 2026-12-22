@@ -1,4 +1,6 @@
 'use client';
+import {saConfirm} from "@/lib/sa-dialog";
+
 import {useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {supabase} from '@/lib/supabase';
@@ -134,7 +136,7 @@ export default function GalleryPage(){
    await loadManage();
   }finally{uploadLock.current=false;setBusy(false);}
  }
- async function action(action:string,id?:string,who?:string,setting?:string,value?:boolean){if(busy)return;if(action==='delete'&&!window.confirm('ย้ายภาพที่ซ่อนไปถังขยะ Google Drive หรือไม่?'))return;setBusy(true);try{await request(GALLERY_API,{method:'PATCH',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify({action,id,email:who,setting,value})});setNotice('บันทึกสำเร็จ');setEmail('');await loadManage();}catch(e){setNotice(e instanceof Error?e.message:'บันทึกไม่สำเร็จ');}finally{setBusy(false);}}
+ async function action(action:string,id?:string,who?:string,setting?:string,value?:boolean){if(busy)return;if(action==='delete'&&!await saConfirm('ย้ายภาพที่ซ่อนไปถังขยะ Google Drive หรือไม่?'))return;setBusy(true);try{await request(GALLERY_API,{method:'PATCH',headers:{...headers(),'Content-Type':'application/json'},body:JSON.stringify({action,id,email:who,setting,value})});setNotice('บันทึกสำเร็จ');setEmail('');await loadManage();}catch(e){setNotice(e instanceof Error?e.message:'บันทึกไม่สำเร็จ');}finally{setBusy(false);}}
  async function privatePreview(p:GalleryPhoto){try{const r=await fetch(`${GALLERY_API}/${p.id}?preview=1`,{headers:headers()});if(!r.ok)throw new Error();if(previewObject.current)URL.revokeObjectURL(previewObject.current);previewObject.current=URL.createObjectURL(await r.blob());setPreview({url:previewObject.current,caption:p.caption||galleryLabel(p.sport)});}catch{setNotice('ไม่สามารถเปิดภาพได้');}}
  const show=(p:GalleryPhoto)=>setPreview({url:`${GALLERY_API}/${p.id}`,caption:p.caption||galleryLabel(p.sport),download:true});
  return <main className="mx-auto min-h-screen max-w-7xl space-y-4 bg-[#e8f3eb] p-3 sm:p-6 text-slate-900">

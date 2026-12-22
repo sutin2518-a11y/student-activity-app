@@ -1,4 +1,6 @@
 "use client";
+import {saAlert} from "@/lib/sa-dialog";
+
 
 import React,{useState,useEffect} from "react";
 import {myAccount,type Identity} from "@/lib/sa-accounts";
@@ -45,7 +47,7 @@ export default function StudentDashboardPage() {
               ศูนย์รวมกิจกรรมพัฒนาผู้เรียน
             </h1><p className="mt-3 font-semibold">{info.name}</p><p className="text-sm text-slate-600">{info.grade}/{info.room} · เลขที่ {info.number??"–"} · {info.code}@chiangkham.ac.th</p>
           </div>
-          <button className="rounded-xl border px-4 py-2 text-sm" onClick={async()=>{const {error}=await supabase.auth.signOut({scope:"local"});if(error){window.alert("ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง");return}window.location.replace("/login")}}>ออกจากระบบ</button>
+          <button className="rounded-xl border px-4 py-2 text-sm" onClick={async()=>{const {error}=await supabase.auth.signOut({scope:"local"});if(error){await saAlert("ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง");return}window.location.replace("/login")}}>ออกจากระบบ</button>
         </div>
 
         {/* การ์ดเมนูกิจกรรม 3 หมวด (กดคลิกได้ทั้งกล่อง) */}

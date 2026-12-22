@@ -1,4 +1,6 @@
 "use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -294,7 +296,7 @@ export default function StudentTestPage() {
                                 }
                                 if (
                                   row.eligibility === "REVIEW" &&
-                                  !window.confirm(
+                                  !await saConfirm(
                                     "จำลองว่าตรวจคุณสมบัติครบแล้ว? " +
                                       row.condition_text,
                                   )
