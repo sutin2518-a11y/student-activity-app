@@ -22,19 +22,16 @@ function cachedPeriod(owner:string){
 type ActivePeriod = { academicYear?: unknown; semester?: unknown; provisional?: unknown };
 
 const teacherAttendance: MenuItem[] = [
-  { label: "นักศึกษาวิชาทหาร (นศท.)", detail: "เช็กชื่อ จิตอาสา และสมุดพก นศท.", href: "/rotc", symbol: "🛡️", tone: "green" },
   { label: "เช็กชื่อชุมนุม", detail: "เลือกชุมนุมและเช็กชื่อตามสัปดาห์", href: "/ckw-activity/work/club", symbol: "👥", tone: "rose" },
   { label: "เช็กชื่อกิจกรรมเครื่องแบบ", detail: "ลูกเสือ–เนตรนารีและกิจกรรมที่รับผิดชอบ", href: "/ckw-activity/work/uniform", symbol: "🎓", tone: "blue" },
   { label: "บันทึกกิจกรรมเพื่อสังคมฯ", detail: "บันทึก ตรวจ และรับรองชั่วโมงกิจกรรม", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green" },
 ];
 const adminAttendance: MenuItem[] = [
-  { label: "นักศึกษาวิชาทหาร (นศท.)", detail: "เช็กชื่อ จิตอาสา และสมุดพก นศท.", href: "/rotc", symbol: "🛡️", tone: "green" },
   { label: "ติดตามการเช็กชื่อชุมนุม", detail: "ดูข้อมูลการเช็กชื่อทุกชุมนุมตามสิทธิ์แอดมิน", href: "/ckw-activity/work/club-monitor", symbol: "👥", tone: "rose" },
   { label: "เช็กชื่อกิจกรรมเครื่องแบบ", detail: "เช็กชื่อผ่านหน้าปฏิบัติงานตามสิทธิ์", href: "/ckw-activity/work/uniform", symbol: "🎓", tone: "blue" },
   { label: "บันทึกกิจกรรมเพื่อสังคมฯ", detail: "เปิดหน้าบันทึก/ตรวจรับชั่วโมงตามสิทธิ์", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green" },
 ];
 const studentActivities: MenuItem[] = [
-  { label: "นักศึกษาวิชาทหาร (นศท.)", detail: "เช็กชื่อ จิตอาสา และสมุดพก นศท.", href: "/rotc", symbol: "🛡️", tone: "green" },
   { label: "ชุมนุมของฉัน", detail: "ตรวจสอบชุมนุมและข้อมูลการสมัคร", href: "/ckw-activity/work/student-club", symbol: "👥", tone: "rose" },
   { label: "บันทึกกิจกรรมเพื่อสังคมฯ", detail: "บันทึกกิจกรรมและติดตามสถานะชั่วโมง", href: "/ckw-activity/work/student-volunteer", symbol: "🌱", tone: "green" },
 ];
