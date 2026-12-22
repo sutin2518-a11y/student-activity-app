@@ -234,19 +234,28 @@ function fail(e: unknown) {
 
 export async function GET(req: NextRequest) {
   try {
+    // CKW-V1.2-SERVER-TIMING: วัดเวลาแยกส่วนสิทธิ์และข้อมูล โดยไม่แก้ Query หรือสิทธิ์
+    const started = performance.now();
     const ctx = await context(req);
+    const contextMs = performance.now() - started;
+    const timedReply = (body: unknown) => {
+      const response = reply(body);
+      const dataMs = Math.max(0, performance.now() - started - contextMs);
+      response.headers.set("Server-Timing", `context;dur=${contextMs.toFixed(1)}, data;dur=${dataMs.toFixed(1)}`);
+      return response;
+    };
     const id = req.nextUrl.searchParams.get("id");
     const base = { year: ctx.year, teacherName: ctx.teacherName, admin: ctx.admin, items: ctx.items, review: ctx.reviewCount };
     if (!id) {
       if (req.nextUrl.searchParams.get("initial") === "1" && ctx.items.length) {
         const day = checkedDate(req.nextUrl.searchParams.get("date") || undefined, ctx.year);
-        return reply({ ...base, initial: await detail(ctx, ctx.items[0], day, req.nextUrl.searchParams.get("fresh") !== "1") });
+        return timedReply({ ...base, initial: await detail(ctx, ctx.items[0], day, req.nextUrl.searchParams.get("fresh") !== "1") });
       }
-      return reply(base);
+      return timedReply(base);
     }
     const selected = selectItem(ctx, id);
     const day = checkedDate(req.nextUrl.searchParams.get("date") || undefined, ctx.year);
-    return reply(await detail(ctx, selected, day, req.nextUrl.searchParams.get("fresh") !== "1"));
+    return timedReply(await detail(ctx, selected, day, req.nextUrl.searchParams.get("fresh") !== "1"));
   } catch (e) { return fail(e); }
 }
 

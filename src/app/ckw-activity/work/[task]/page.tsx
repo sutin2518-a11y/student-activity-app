@@ -103,26 +103,7 @@ function CkwActivityTaskContent() {
             <Screen />
           </div>
         )}
-
-        <nav
-          aria-label="เมนู CKW Activity"
-          className="fixed bottom-0 inset-x-0 z-40 mx-auto max-w-2xl border-t bg-white/95 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur"
-        >
-          <div className="flex justify-around gap-3 text-center text-sm font-semibold text-red-900">
-            <a
-              className="min-h-11 flex-1 rounded-lg bg-red-50 px-2 py-3"
-              href="/ckw-activity"
-            >
-              หน้าหลักแอป
-            </a>
-            <a
-              className="min-h-11 flex-1 rounded-lg bg-red-50 px-2 py-3"
-              href="/ckw-activity"
-            >
-              เช็กชื่อ / ติดตามผล
-            </a>
-          </div>
-        </nav>
+      {/* CKW-V1.2-WORK-NAV-REMOVED: หน้าทำงานใช้ปุ่มบันทึกเดิมที่ยึดล่างจอ และปุ่มกลับแอปที่หัวหน้า */}
       </div>
 
       <style jsx global>{`
