@@ -1,11 +1,11 @@
-import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
+import { validateActivityYear } from "@/lib/sa49/activity-year-bridge";
 // SA49: authorization and verified student roster identical to SA42 read-side logic.
 // A separate module avoids changing existing attendance API behavior.
 import { NextRequest } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { clean, gradeKey } from "@/lib/sa-activity-match";
 import { clubActor } from "@/lib/sa-club-access";
-import { activeSchoolPeriod } from "@/lib/sa49-academic-calendar";
+import { loadSchoolCalendars,bangkokToday,resolveAcademicPeriod } from "@/lib/sa49-academic-calendar";
 
 type Row = Record<string, unknown>;
 type Entry = {
@@ -63,10 +63,11 @@ export async function context(req: NextRequest) {
     throw new Denied("ต้องใช้ Google Workspace โรงเรียนที่ยืนยันแล้ว");
   }
   const db = createClient(url, service, { auth: authOptions });
-  const [profileResult, settings, academicPeriod] = await Promise.all([
+  const [profileResult, settings, calendars, central] = await Promise.all([
     db.from("profiles").select("role,full_name").eq("id", user.id).maybeSingle(),
     all(db, "system_settings", "academic_year", "academic_year"),
-    activeSchoolPeriod(db),
+    loadSchoolCalendars(db),
+    db.from("sa_central_academic_year_config").select("academic_year,revision").eq("id",1).maybeSingle(),
   ]);
   if (profileResult.error) throw new Error("profile lookup failed");
   const role = clean(profileResult.data?.role).toLowerCase();
@@ -77,7 +78,8 @@ export async function context(req: NextRequest) {
   const years = [...new Set(settings.map(r => clean(r.academic_year)).filter(Boolean))];
   if (years.length !== 1 || !/^25\d{2}$/.test(years[0])) throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน", 409);
   const year = years[0];
-  const sa49Year = await activityYearCheck(db, year);
+  const academicPeriod=resolveAcademicPeriod(bangkokToday(),calendars);
+  const sa49Year=validateActivityYear(central,year);
   if (!sa49Year.ok) throw new Denied(sa49Year.message, sa49Year.status);
 
   let teacherId: string | null = null;
@@ -129,7 +131,7 @@ export async function context(req: NextRequest) {
     }
   }
   items.sort((a, b) => a.activity_name.localeCompare(b.activity_name, "th") || Number(a.grade) - Number(b.grade));
-  return { db, userId: user.id, year, admin, teacherId, teacherName, items, reviewCount, academicPeriod };
+  return { db, userId: user.id, year, admin, teacherId, teacherName, items, reviewCount, academicPeriod, calendars };
 }
 
 export type Ctx = Awaited<ReturnType<typeof context>>;

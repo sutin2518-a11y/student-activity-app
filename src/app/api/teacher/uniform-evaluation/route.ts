@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { clean } from "@/lib/sa-activity-match";
 import { context, roster, selectItem, checkedDate, Denied, type Ctx } from "@/lib/sa49-uniform-context";
-import { initialCalendar, loadSchoolCalendars, periodForYear } from "@/lib/sa49-academic-calendar";
+import { initialCalendar, periodForYear } from "@/lib/sa49-academic-calendar";
 
 type Row = Record<string, unknown>;
 type Verdict = "PASS" | "FAIL" | "PENDING";
@@ -13,7 +13,7 @@ const deny = (message: string, status = 400): never => { throw new Denied(messag
 function term(v: unknown): number { if(v!=="1" && v!=="2" && v!==1 && v!==2)deny("กรุณาเลือกภาคเรียนที่ 1 หรือ 2"); return Number(v); }
 async function interval(ctx: Ctx, semester: number, a: unknown, b: unknown) {
   const year=ctx.year;
-  const config=(await loadSchoolCalendars(ctx.db)).find(r=>r.academic_year===year)??initialCalendar(year);
+  const config=ctx.calendars.find(r=>r.academic_year===year)??initialCalendar(year);
   const termWindow=periodForYear(config,semester as 1|2);
   if(a!=null && a!=="" && typeof a!=="string")deny("วันที่เริ่มต้นไม่ถูกต้อง");
   if(b!=null && b!=="" && typeof b!=="string")deny("วันที่สิ้นสุดไม่ถูกต้อง");
@@ -141,6 +141,6 @@ export async function POST(req:NextRequest){
       if(error.message.includes("SA49_INVALID"))deny("ข้อมูลประเมินไม่ถูกต้อง",400);
       throw Error("SA49 database write failed: "+error.code);
     }
-    return reply({status:"SAVED",revision:Number(data),count:allowed.size,semester});
+    return reply({status:"SAVED",revision:Number(data),count:allowed.size,semester,acknowledgedAt:new Date().toISOString()});
   }catch(e){return failure(e);}
 }

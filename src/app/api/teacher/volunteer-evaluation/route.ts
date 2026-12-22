@@ -1,4 +1,4 @@
-import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
+import { validateActivityYear } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { activeSchoolPeriod } from "@/lib/sa49-academic-calendar";
@@ -46,7 +46,7 @@ async function context(req: NextRequest) {
   const anon=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const service=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
   if(!url||!anon||!service)throw new Denied("การเชื่อมต่อฐานข้อมูลฝั่งเซิร์ฟเวอร์ไม่พร้อม",503);
-  const caller=createClient(url,anon,{auth:authOpts});
+  const caller=createClient(url,anon,{auth:authOpts,global:{headers:{Authorization:"Bearer "+token}}});
   const {data,error}=await caller.auth.getUser(token);
   if(error||!data.user)throw new Denied("กรุณาเข้าสู่ระบบใหม่",401);
   const user=data.user;
@@ -55,10 +55,11 @@ async function context(req: NextRequest) {
     throw new Denied("ใช้บัญชี Google Workspace โรงเรียนที่ยืนยันแล้วเท่านั้น",403);
   }
   const db=createClient(url,service,{auth:authOpts});
-  const [p,settings,academicPeriod]=await Promise.all([
+  const [p,settings,academicPeriod,central]=await Promise.all([
     db.from("profiles").select("role").eq("id",user.id).maybeSingle(),
     getAll(db,"system_settings","academic_year","academic_year"),
     activeSchoolPeriod(db),
+    db.from("sa_central_academic_year_config").select("academic_year,revision").eq("id",1).maybeSingle(),
   ]);
   if(p.error)throw Error("SA49V_PROFILE_UNAVAILABLE");
   const role=str(p.data?.role).toLowerCase();
@@ -69,13 +70,15 @@ async function context(req: NextRequest) {
   const years=[...new Set(settings.map(x=>str(x.academic_year)).filter(Boolean))];
   if(years.length!==1||!/^25\d{2}$/.test(years[0]))throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน",409);
   const year=years[0];
-  const sa49Year = await activityYearCheck(db, year);
+  const sa49Year = validateActivityYear(central, year);
   if (!sa49Year.ok) throw new Denied(sa49Year.message, sa49Year.status);
 
+  let adminRows:Row[]=[];
   let rooms: Room[]=[];
   let teacherRoster = new Map<string, {card:string;name:string;no:number|null}[]>();
   if(admin){
     const students=await getAll(db,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.eq("is_active",true));
+    adminRows=students;
     const groups=new Map<string,number>();
     for(const s of students){
       const grade=gradeOf(s.grade_level),room=str(s.classroom),card=str(s.student_id_card);
@@ -99,14 +102,14 @@ async function context(req: NextRequest) {
     }
   }
   rooms.sort((a,b)=>Number(a.grade)-Number(b.grade)||Number(a.room)-Number(b.room));
-  return {db,userId:user.id,admin,year,rooms,teacherRoster,academicPeriod};
+  return {db,userId:user.id,admin,year,rooms,teacherRoster,academicPeriod,adminRows};
 }
 type Ctx=Awaited<ReturnType<typeof context>>;
 async function verifiedRoster(ctx:Ctx,room:Room):Promise<Student[]> {
   const assigned=ctx.teacherRoster.get(room.key);
   let records:Row[]=[];
   if(ctx.admin){
-    const active=await getAll(ctx.db,"student_database","id,student_id_card,full_name,grade_level,classroom,no,is_active","id",q=>q.eq("is_active",true));
+    const active=ctx.adminRows;
     records=active.filter(s=>gradeOf(s.grade_level)===room.grade&&str(s.classroom)===room.room);
   }else{
     if(!assigned||!assigned.length)throw new Denied("ห้องที่ปรึกษาไม่มีรายชื่อนักเรียนที่ยืนยันได้",409);
@@ -180,8 +183,17 @@ export async function GET(req:NextRequest){
     const ctx=await context(req);
     const roomKey=req.nextUrl.searchParams.get("room")||"";
     const semester=parseSemester(req.nextUrl.searchParams.get("semester")??"2");
-    if(!roomKey)return respond({year:ctx.year,admin:ctx.admin,rooms:ctx.rooms,
-      defaultSemester:ctx.academicPeriod.semester,registryReady:ctx.year===ctx.academicPeriod.academicYear});
+    if(!roomKey){
+      const overview={year:ctx.year,admin:ctx.admin,rooms:ctx.rooms,
+        defaultSemester:ctx.academicPeriod.semester,registryReady:ctx.year===ctx.academicPeriod.academicYear};
+      if(req.nextUrl.searchParams.get("initial")!=="1"||!ctx.rooms.length)return respond(overview);
+      try {
+        return respond({...overview,initial:await detail(ctx,ctx.rooms[0].key,ctx.academicPeriod.semester)});
+      }catch(e){
+        // A problem with the first roster must not block access to the other rooms.
+        return respond({...overview,initialError:e instanceof Denied?e.message:"โหลดผลห้องแรกไม่สำเร็จ กรุณารีเฟรช"});
+      }
+    }
     return respond(await detail(ctx,roomKey,semester));
   }catch(e){return failure(e);}
 }
@@ -225,6 +237,6 @@ export async function POST(req:NextRequest){
       if(error.message.includes("SA49V_INVALID"))throw new Denied("ผลประเมินไม่ถูกต้อง",400);
       throw Error(`SA49V_RPC_${error.code}`);
     }
-    return respond({status:"SAVED",revision:Number(data),count:students.length});
+    return respond({status:"SAVED",revision:Number(data),count:students.length,acknowledgedAt:new Date().toISOString()});
   }catch(e){return failure(e);}
 }

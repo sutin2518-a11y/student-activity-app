@@ -5,23 +5,24 @@ import dynamic from "next/dynamic";
 import { Suspense, type ComponentType } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useSaHome } from "@/hooks/useSaHome";
+import { useActivitySession } from "../../Session";
 
 // ใช้หน้ากิจกรรมและ API เดิม ไม่สร้างระบบบันทึกซ้ำ
-const Club = dynamic(() => import("@/app/teacher/club/page"), { ssr: false });
-const Uniform = dynamic(() => import("@/app/teacher/uniform/page"), { ssr: false });
-const Volunteer = dynamic(() => import("@/app/teacher/volunteer/page"), { ssr: false });
-const ClubSummary = dynamic(() => import("@/app/teacher/club/summary/page"), { ssr: false });
-const ClubEvaluation = dynamic(() => import("@/app/teacher/club/evaluation/page"), { ssr: false });
-const UniformEvaluation = dynamic(() => import("@/app/teacher/uniform/evaluation/page"), { ssr: false });
-const VolunteerEvaluation = dynamic(() => import("@/app/teacher/volunteer/evaluation/page"), { ssr: false });
-const MyClass = dynamic(() => import("@/app/teacher/my-class/page"), { ssr: false });
-const ClubMonitor = dynamic(() => import("@/app/admin/club-attendance/page"), { ssr: false });
-const AdminClubEvaluation = dynamic(() => import("@/app/admin/club-evaluation/page"), { ssr: false });
-const AdminVolunteerReports = dynamic(() => import("@/app/admin/volunteer-reports/page"), { ssr: false });
-const StudentClub = dynamic(() => import("@/app/student/club/page"), { ssr: false });
-const StudentVolunteer = dynamic(() => import("@/app/student/volunteer/page"), { ssr: false });
-const StudentHome = dynamic(() => import("@/app/student/page"), { ssr: false });
+const loading=()=> <p role="status" className="p-4 text-center text-sm">กำลังเปิดกิจกรรม…</p>;
+const Club = dynamic(() => import("@/app/teacher/club/page"), { ssr: false, loading });
+const Uniform = dynamic(() => import("@/app/teacher/uniform/page"), { ssr: false, loading });
+const Volunteer = dynamic(() => import("@/app/teacher/volunteer/page"), { ssr: false, loading });
+const ClubSummary = dynamic(() => import("@/app/teacher/club/summary/page"), { ssr: false, loading });
+const ClubEvaluation = dynamic(() => import("@/app/teacher/club/evaluation/page"), { ssr: false, loading });
+const UniformEvaluation = dynamic(() => import("@/app/teacher/uniform/evaluation/page"), { ssr: false, loading });
+const VolunteerEvaluation = dynamic(() => import("@/app/teacher/volunteer/evaluation/page"), { ssr: false, loading });
+const MyClass = dynamic(() => import("@/app/teacher/my-class/page"), { ssr: false, loading });
+const ClubMonitor = dynamic(() => import("@/app/admin/club-attendance/page"), { ssr: false, loading });
+const AdminClubEvaluation = dynamic(() => import("@/app/admin/club-evaluation/page"), { ssr: false, loading });
+const AdminVolunteerReports = dynamic(() => import("@/app/admin/volunteer-reports/page"), { ssr: false, loading });
+const StudentClub = dynamic(() => import("@/app/student/club/page"), { ssr: false, loading });
+const StudentVolunteer = dynamic(() => import("@/app/student/volunteer/page"), { ssr: false, loading });
+const StudentHome = dynamic(() => import("@/app/student/page"), { ssr: false, loading });
 
 type Role = "teacher" | "admin" | "student";
 
@@ -48,7 +49,7 @@ const tasks: Record<string, {
 
 function CkwActivityTaskContent() {
   const { task } = useParams<{ task: string }>();
-  const { account } = useSaHome();
+  const { account } = useActivitySession();
 
   const selected = tasks[task];
   const role = account?.role;
@@ -60,18 +61,23 @@ function CkwActivityTaskContent() {
   return (
     <main className="min-h-[100dvh] bg-slate-100 text-slate-900">
       <div className="mx-auto min-h-[100dvh] max-w-2xl bg-slate-50 pb-24">
-        <header className="sticky top-0 z-30 bg-[#9f0713] px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white shadow">
-          <a
+        <header id="ckw-task-header" style={{background:"#920d23", color:"#fff"}} className="sticky top-0 z-30 bg-[#9f0713] px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 text-white shadow">
+          <Link
+            onClick={event=>{
+              const work=event.currentTarget.closest("main")?.querySelector(".ckw-mobile-work");
+              if(work?.querySelector("[data-ckw-saving=true]") ||
+                 (work?.querySelector("[data-ckw-dirty=true]") && !window.confirm("ยังไม่ได้บันทึกการเช็กชื่อ กลับหน้าแอปหรือไม่?")))event.preventDefault();
+            }}
             href="/ckw-activity"
             className="inline-flex rounded-lg px-1 py-1 text-sm underline underline-offset-2"
           >
             ← กลับหน้าแอป
-          </a>
+          </Link>
           <h1 className="mt-1 text-lg font-extrabold">
             {selected?.title || "CKW Activity"}
           </h1>
           <p className="text-xs text-red-100">
-            โรงเรียนเชียงคำวิทยาคม · ใช้ข้อมูลและสิทธิ์จากระบบเดิม
+            โรงเรียนเชียงคำวิทยาคม
           </p>
         </header>
 
@@ -107,6 +113,14 @@ function CkwActivityTaskContent() {
       </div>
 
       <style jsx global>{`
+        @keyframes ckwProgress { from { opacity:0 } to { opacity:1 } }
+        @media (prefers-reduced-motion: no-preference) {
+          .ckw-mobile-work p[role="status"] { animation: ckwProgress 100ms 150ms backwards; }
+        }
+        #ckw-task-header { background: #920d23 !important; }
+        #ckw-task-header, #ckw-task-header > * { color: white !important; opacity: 1; }
+        #ckw-task-header a:focus-visible { outline: 2px solid white; }
+        .ckw-mobile-work :is(.text-slate-500,.text-gray-500,.text-slate-400,.text-gray-400) { color: #334155; }
         .ckw-mobile-work > main {
           min-height: 0 !important;
           padding: 0 !important;

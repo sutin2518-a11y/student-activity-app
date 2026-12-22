@@ -38,19 +38,16 @@ export default function MyClassPage() {
     } finally { if (seq === request.current) setLoading(false); }
   }, []);
   useEffect(() => {
-    void load();
-    // Avoid async Supabase calls inside the auth callback itself.
+    let owner:string|null|undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_OUT") {
-        ++request.current; clearTimeout(timer); setResult(null); setLoading(false); setError("กรุณาเข้าสู่ระบบด้วยบัญชีโรงเรียน");
-      } else if (event === "SIGNED_IN" || event === "USER_UPDATED") {
-        ++request.current; setResult(null); setLoading(true); clearTimeout(timer); timer = setTimeout(() => void load(), 0);
-      }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event,session) => {
+      const next=session?.user.id??null;
+      if(owner===next&&event!=="USER_UPDATED")return;
+      owner=next;request.current++;clearTimeout(timer);setResult(null);setSearch("");setSelected("");
+      if(!next){setLoading(false);setError("กรุณาเข้าสู่ระบบด้วยบัญชีโรงเรียน");return;}
+      setLoading(true);timer=setTimeout(()=>void load(),0);
     });
-    const focus = () => { void load(); };
-    window.addEventListener("focus", focus);
-    return () => { ++request.current; clearTimeout(timer); subscription.unsubscribe(); window.removeEventListener("focus", focus); };
+    return () => { request.current++;clearTimeout(timer);subscription.unsubscribe(); };
   }, [load]);
   const room = result?.rooms.find(r => `${r.grade}/${r.room}` === selected);
   const q = search.trim().toLowerCase();

@@ -1,4 +1,5 @@
 "use client";
+import {singleRead} from "@/lib/ckw-perf/pending";
 import {SearchableSelect} from "@/components/sa/ClubChoicePicker";
 import {useEffect,useRef,useState} from "react";
 import Link from "next/link";
@@ -23,8 +24,12 @@ export default function ClubEvaluation(){
   async function request(params:URLSearchParams,n:number,payload?:unknown){
     const {data,error}=await supabase.auth.getSession();if(n!==seq.current)return null;
     if(error||!data.session)throw new Error("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");if(payload&&account.current!==data.session.user.id)throw new Error("บัญชีเปลี่ยนแปลง กรุณาโหลดสิทธิ์ใหม่ก่อนบันทึก");account.current=data.session.user.id;
-    const res=await fetch(endpoint+"?"+params.toString(),{method:payload?"POST":"GET",headers:{Authorization:`Bearer ${data.session.access_token}`,...(payload?{"Content-Type":"application/json"}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:"no-store"});
+    const token=data.session.access_token;
+  const run=async()=>{
+  const res=await fetch(endpoint+"?"+params.toString(),{method:payload?"POST":"GET",headers:{Authorization:`Bearer ${token}`,...(payload?{"Content-Type":"application/json"}:{})},...(payload?{body:JSON.stringify(payload)}:{}),cache:"no-store"});
     const body=await res.json().catch(()=>null);if(!res.ok||!body)throw new Error(body?.error||"โหลดข้อมูลไม่สำเร็จ");return body;
+  };
+  return payload?run():singleRead(token,endpoint+"?"+params.toString(),run);
   }
     async function init(){const n=++seq.current;setLoading(true);setError("");setIdentity(null);setReport(null);setResults({});setSaving(false);setNotice("");setId("");try{
     const body=await request(new URLSearchParams(),n) as Identity|null;if(n!==seq.current||!body)return;setIdentity(body);const params=new URLSearchParams(window.location.search);const chosen=params.get("id");const term=params.get("semester");setId(body.admin&&body.items.some(i=>i.id===chosen)?chosen!:body.items.length===1?body.items[0].id:"");setFrom(body.termStart??"");setTo(body.termEnd&&body.termEnd<body.today?body.termEnd:body.today);setSemester(body.admin&&(term==="1"||term==="2")?term:String(body.defaultSemester??""));

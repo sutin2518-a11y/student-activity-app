@@ -7,7 +7,7 @@ type Account = { name: string; role?: Role; note?: string; sports?: boolean };
 type CacheEntry = { id: string; at: number; value: Account };
 const PROFILE_KEY = "ckw-sa47-display-profile-v1";
 const CACHE_MS = 15 * 60 * 1000;
-const totalCache: { at: number; value: number | null | undefined } = { at: 0, value: undefined };
+let totalCache: {at:number;value:number}|undefined;
 
 function readDisplayCache(id: string): CacheEntry | null {
   try {
@@ -31,35 +31,44 @@ function forgetDisplay() {
   try { window.localStorage.removeItem(PROFILE_KEY); } catch { /* ignore */ }
 }
 
-export function useSaHome() {
+export function useSaHome(includeTotal=true) {
   const [account, setAccount] = useState<Account | null | undefined>();
   const [total, setTotal] = useState<number | null | undefined>(undefined);
+  const [stale,setStale]=useState(false);
+  const [asOf,setAsOf]=useState<number>();
+  const [userId,setUserId]=useState("");
   const [tick, setTick] = useState(0);
   const refresh = () => setTick(t => t + 1);
 
   useEffect(() => {
-    if (tick === 0 && Date.now() - totalCache.at < 5 * 60_000 && totalCache.value !== undefined) {
-      setTotal(totalCache.value); return;
-    }
-    const controller = new AbortController();
-    fetch("/api/sa-home", { cache: "no-store", signal: controller.signal })
-      .then(async r => {
-        const data = await r.json();
-        if (!controller.signal.aborted) {
-          const value: number | null = r.ok && Number.isSafeInteger(data.total) && data.total >= 0 ? data.total : null;
-          totalCache.value = value; totalCache.at = Date.now(); setTotal(value);
-        }
-      })
-      .catch(() => { if (!controller.signal.aborted) setTotal(null); });
-    return () => controller.abort();
-  }, [tick]);
+    if (!includeTotal) return;
+    const controller=new AbortController();
+    const timer=setTimeout(async()=>{
+      if(tick===0 && totalCache && Date.now()-totalCache.at<60000){
+        setStale(false);setTotal(totalCache.value);setAsOf(totalCache.at);return;
+      }
+      try{
+        const response=await fetch(tick?"/api/sa-home?fresh=1":"/api/sa-home",{cache:"no-store",signal:controller.signal});
+        const result=await response.json();
+        if(controller.signal.aborted)return;
+        if(!response.ok||!Number.isSafeInteger(result.total)||result.total<0)throw Error("total");
+        const at=Number.isFinite(result.asOf)?result.asOf:Date.now();
+        if(!result.stale)totalCache={at,value:result.total};
+        setStale(result.stale===true);setTotal(result.total);setAsOf(at);
+      }catch{
+        if(!controller.signal.aborted){setTotal(null);setAsOf(undefined);}
+      }
+    },0);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[tick,includeTotal]);
 
   useEffect(() => {
     let seq = 0, activeId = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
     let pending: AbortController | undefined;
-    function update(id: string) {
-      if (id === activeId && id && tick === 0) return;
+    function update(id: string,force=false) {
+      if (id === activeId && id && !force) return;
+      setUserId(id);
       const current = ++seq;
       if (timer) clearTimeout(timer);
       pending?.abort();
@@ -87,7 +96,7 @@ export function useSaHome() {
             setAccount(cached.value);
             // Avoid repeated profile/teacher-preview network calls during navigation.
             // Explicit refresh ignores this shortcut. APIs still validate token + role.
-            if (tick === 0) return;
+            if (tick === 0 && !force) return;
           }
           let result: Account;
           if (email.toLowerCase().endsWith("@chiangkham.ac.th") &&
@@ -123,7 +132,7 @@ export function useSaHome() {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") update("");
       else if (["INITIAL_SESSION", "SIGNED_IN", "TOKEN_REFRESHED", "USER_UPDATED"].includes(event))
-        update(session?.user.id || "");
+        update(session?.user.id || "",event==="USER_UPDATED");
     });
     const restore = (event: PageTransitionEvent) => { if (event.persisted) refresh(); };
     window.addEventListener("pageshow", restore);
@@ -132,5 +141,5 @@ export function useSaHome() {
       window.removeEventListener("pageshow", restore);
     };
   }, [tick]);
-  return { account, total, refresh };
+  return { account, total, refresh, asOf, userId, tick, stale };
 }

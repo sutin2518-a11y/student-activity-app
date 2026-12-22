@@ -1,3 +1,5 @@
+import {openActivity,activityWrite,teacherCatalog} from "@/lib/ckw-perf/activity-open";
+import {singleRead} from "@/lib/ckw-perf/pending";
 import { supabase } from "@/lib/supabase";
 
 export type SocialRecord = {
@@ -9,17 +11,29 @@ export type SocialRecord = {
 };
 export type SocialStudent = {card:string;name:string;no:number|null};
 export type SocialRoom = {grade:string;room:string;students:SocialStudent[]};
+// A refresh after a successful write must never join a pre-write read.
+let readVersion=0;
 export async function volunteerApi<T>(method:"GET"|"POST"|"PATCH", params?:Record<string,string>, body?:unknown):Promise<T> {
   const {data,error} = await supabase.auth.getSession();
   if(error||!data.session?.access_token) throw new Error("กรุณาเข้าสู่ระบบก่อนใช้งาน");
   const query=params?"?"+new URLSearchParams(params).toString():"";
+  const token=data.session.access_token;
+  if(method==="GET" && "/api/sa43-volunteer"+query===teacherCatalog){
+    const result=await openActivity(token,teacherCatalog);
+    if(!result.response.ok||!result.data)throw Error(result.data?.error||"อ่านข้อมูลห้องเรียนไม่สำเร็จ");
+    return result.data as T;
+  }
+  const run=async()=>{
   const response=await fetch(`/api/sa43-volunteer${query}`,{
-    method,cache:"no-store",headers:{Authorization:`Bearer ${data.session.access_token}`,...(method!=="GET"?{"Content-Type":"application/json"}:{})},
+    method,cache:"no-store",headers:{Authorization:`Bearer ${token}`,...(method!=="GET"?{"Content-Type":"application/json"}:{})},
     body:method!=="GET"?JSON.stringify(body):undefined,
   });
   const payload=await response.json().catch(()=>({}));
   if(!response.ok)throw new Error(payload.error||"ทำรายการไม่สำเร็จ กรุณาลองใหม่");
+  if(method!=="GET")readVersion++;
   return payload as T;
+  };
+  return method==="GET"?singleRead(token,"/api/sa43-volunteer"+query+"#"+readVersion,run):activityWrite(run);
 }
 export const timeText=(minutes:number)=>`${Math.floor(minutes/60)} ชม. ${minutes%60} นาที`;
 export const todayThailand=()=>{

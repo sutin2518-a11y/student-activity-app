@@ -1,14 +1,24 @@
 "use client";
+import {initialPath,openActivity} from "@/lib/ckw-perf/activity-open";
 
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { useSaHome } from "@/hooks/useSaHome";
+import { useActivitySession } from "./Session";
 
 type Tab = "attendance" | "results" | "account";
 type MenuItem = { label: string; detail: string; href: string; symbol: string; tone: "rose" | "blue" | "green" | "amber" };
 type InstallPromptEvent = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> };
+const cacheKey="ckw-sa51-period";
+function cachedPeriod(owner:string){
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(cacheKey)??"null");
+    if(saved?.owner===owner&&typeof saved.label==="string"&&saved.label.length<80&&
+      saved.expires>Date.now()&&saved.expires<=Date.now()+300000)return saved.label as string;
+  }catch{/* storage disabled */}
+  return "";
+}
 type ActivePeriod = { academicYear?: unknown; semester?: unknown; provisional?: unknown };
 
 const teacherAttendance: MenuItem[] = [
@@ -50,7 +60,17 @@ const palette = {
 };
 
 function MenuTile({ item, offline }: { item: MenuItem; offline: boolean }) {
-  return <Link prefetch={false} href={item.href} aria-label={item.label} className={`flex min-h-20 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${offline ? "opacity-70" : "hover:border-rose-200"}`}>
+  const {account,userId}=useActivitySession();
+  const start=()=>{
+    if(offline || account?.role!=="teacher")return;
+    const path=initialPath(item.href);
+    if(!path)return;
+    void supabase.auth.getSession().then(({data:{session}})=>{
+      if(session && session.user.id===userId)return openActivity(session.access_token,path);
+    }).catch(()=>{}); // The destination handles failures.
+  };
+  const [intent,setIntent]=useState(false);
+  return <Link onClick={start} prefetch={intent&&!offline?null:false} onMouseEnter={()=>setIntent(true)} onFocus={()=>setIntent(true)} onTouchStart={()=>setIntent(true)} href={item.href} aria-label={item.label} className={`active:brightness-95 flex min-h-20 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm transition active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 ${offline ? "opacity-70" : "hover:border-rose-200"}`}>
     <span className={`grid size-12 shrink-0 place-items-center rounded-xl text-2xl ${palette[item.tone].box} ${palette[item.tone].icon}`} aria-hidden="true">{item.symbol}</span>
     <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold text-slate-900">{item.label}</span><span className="mt-0.5 block text-xs leading-5 text-slate-600">{item.detail}</span></span>
     <span className="text-lg text-red-800" aria-hidden="true">›</span>
@@ -59,12 +79,13 @@ function MenuTile({ item, offline }: { item: MenuItem; offline: boolean }) {
 
 export default function CkwActivityPage() {
   // Reuse the existing, server-verified activity profile. All linked API routes enforce their own permissions.
-  const { account, refresh } = useSaHome();
+  const { account, refresh, userId, tick } = useActivitySession();
   const [tab, setTab] = useState<Tab>("attendance");
   const [online, setOnline] = useState(true);
   const [installed, setInstalled] = useState(false);
   const [canInstall, setCanInstall] = useState(false);
   const [installInfo, setInstallInfo] = useState(false);
+  const seenTick=useRef(tick);
   const [period, setPeriod] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const installRef = useRef<InstallPromptEvent | null>(null);
@@ -89,13 +110,21 @@ export default function CkwActivityPage() {
   }, []);
 
   useEffect(() => {
-    if (!account?.role) return;
+    if (!account?.role||!userId) return;
+    const owner=userId+"-"+account.role;
+    const prior=cachedPeriod(owner);
+    const force=seenTick.current!==tick;
+    seenTick.current=tick;
+    if(!force && prior){
+      const show=setTimeout(()=>setPeriod(prior),0);
+      return ()=>clearTimeout(show);
+    }
     const controller = new AbortController();
     void (async () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
-        if (!session || controller.signal.aborted) return;
-        const r = await fetch("/api/sa49/academic-calendar", {
+        if (!session || session.user.id!==userId || controller.signal.aborted) return;
+        const r = await fetch("/api/sa49/academic-calendar?view=period", {
           headers: { Authorization: `Bearer ${session.access_token}` }, cache: "no-store", signal: controller.signal,
         });
         if (!r.ok) return;
@@ -104,12 +133,14 @@ export default function CkwActivityPage() {
         const year = body.active?.academicYear;
         const semester = body.active?.semester;
         if (typeof year === "string" && /^25\d{2}$/.test(year) && (semester === 1 || semester === 2)) {
-          setPeriod(`ภาคเรียน ${semester}/${year}${body.active?.provisional ? " (ประมาณการ)" : ""}`);
+          const label=`ภาคเรียน ${semester}/${year}${body.active?.provisional ? " (ประมาณการ)" : ""}`;
+          setPeriod(label);
+          try{sessionStorage.setItem(cacheKey,JSON.stringify({owner,label,expires:Date.now()+300000}));}catch{/* storage disabled */}
         }
       } catch { /* Noncritical: absence of calendar must not block existing workflows. */ }
     })();
     return () => controller.abort();
-  }, [account?.role]);
+  }, [account?.role,userId,tick]);
 
   const role = account?.role;
   const teacher = role === "teacher";
@@ -129,6 +160,7 @@ export default function CkwActivityPage() {
   }
   async function signOut() {
     if (signingOut) return;
+    try{sessionStorage.removeItem(cacheKey);}catch{/* storage disabled */}
     setSigningOut(true);
     try { const { error } = await supabase.auth.signOut({ scope: "local" }); if (error) throw error; window.location.assign("/ckw-activity"); }
     catch { setSigningOut(false); setInstallInfo(true); }
@@ -136,7 +168,7 @@ export default function CkwActivityPage() {
 
   return <main className="min-h-[100dvh] bg-slate-100 text-slate-900">
     <div className="mx-auto flex min-h-[100dvh] max-w-lg flex-col bg-slate-50 shadow-sm">
-      <header className="bg-[#9f0713] px-5 pb-6 pt-[max(1.25rem,env(safe-area-inset-top))] text-white">
+      <header style={{background:"#920d23",color:"#fff"}} className="bg-[#9f0713] px-5 pb-6 pt-[max(1.25rem,env(safe-area-inset-top))] text-white">
         <div className="flex items-center gap-3">
           <Image src="/ckw-activity/icon-192.png" alt="ตราโรงเรียนเชียงคำวิทยาคม" width={56} height={56} priority className="rounded-2xl" />
           <div className="min-w-0"><p className="text-xs font-medium text-red-100">โรงเรียนเชียงคำวิทยาคม</p><h1 className="text-2xl font-extrabold tracking-tight">CKW Activity</h1><p className="text-xs text-red-100">กิจกรรมพัฒนาผู้เรียน</p></div>

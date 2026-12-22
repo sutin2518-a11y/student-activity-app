@@ -9,7 +9,7 @@ import { useSaHome } from "@/hooks/useSaHome";
 import { useSaActivityStats } from "@/hooks/useSaActivityStats";
 
 export default function HomePage() {
-  const { account, total, refresh } = useSaHome();
+  const { account, total, refresh, asOf, stale } = useSaHome();
   const [preview, setPreview] = useState<Role>("student");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -117,6 +117,7 @@ export default function HomePage() {
           <div className="hidden items-center gap-3 text-sm md:flex" aria-live="polite">
             <span className="text-slate-600">นักเรียนที่ใช้งานในทะเบียนกลาง</span>
             <strong className="text-lg">{total === undefined ? "กำลังโหลด…" : total === null ? "โหลดไม่ได้" : total.toLocaleString("en-US") + " คน"}</strong>
+            {asOf!==undefined && total!=null && <span className="text-xs text-slate-500">{stale?"อัปเดตไม่สำเร็จ ใช้ยอดเดิม ณ ":"ข้อมูล ณ "}{new Date(asOf).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok"})}</span>}
             <button onClick={refresh} aria-label="โหลดข้อมูลใหม่" className="rounded-lg bg-slate-100 px-2 py-1 hover:bg-slate-200">{total === null ? "ลองใหม่" : "↻"}</button>
           </div>
         </div>

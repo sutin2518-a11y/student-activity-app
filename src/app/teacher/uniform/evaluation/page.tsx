@@ -1,4 +1,5 @@
 "use client";
+import {singleRead} from "@/lib/ckw-perf/pending";
 import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import Swal from "sweetalert2";
@@ -24,10 +25,14 @@ export default function UniformEvaluationPage(){
   if(authError||!data.session?.access_token)throw Error("กรุณาเข้าสู่ระบบ Google โรงเรียน");
   if(payload&&userId.current!==data.session.user.id)throw Error("บัญชีผู้ใช้เปลี่ยน กรุณาโหลดข้อมูลใหม่");
   userId.current=data.session.user.id;
-  const response=await fetch(api+"?"+params.toString(),{method:payload?"POST":"GET",headers:{Authorization:`Bearer ${data.session.access_token}`,...(payload?{"Content-Type":"application/json"}:{})},cache:"no-store",...(payload?{body:JSON.stringify(payload)}:{})});
+  const token=data.session.access_token;
+  const run=async()=>{
+  const response=await fetch(api+"?"+params.toString(),{method:payload?"POST":"GET",headers:{Authorization:`Bearer ${token}`,...(payload?{"Content-Type":"application/json"}:{})},cache:"no-store",...(payload?{body:JSON.stringify(payload)}:{})});
   const body=await response.json().catch(()=>null);
   if(!response.ok||!body)throw Error(body?.error||`ไม่สามารถอ่าน/บันทึกข้อมูล (${response.status})`);
   return body;
+  };
+  return payload?run():singleRead(token,api+"?"+params.toString(),run);
  }
  function receive(value:Report){
   setReport(value);setSelected(value.item.id);setSemester(String(value.semester));setFrom(value.from);setTo(value.to);
@@ -83,8 +88,14 @@ export default function UniformEvaluationPage(){
   if(!c.isConfirmed)return;
   const n=++active.current;setSaving(true);setError("");
   try{
-   await call(new URLSearchParams(),{id:report.item.id,semester,from,to,revision:report.revision,confirmed:true,results:report.rows.map(r=>({id:r.id,result:results[r.id]}))});
-   const latest=await call(new URLSearchParams({id:report.item.id,semester,from,to})) as Report;
+   const saved=await call(new URLSearchParams(),{id:report.item.id,semester,from,to,revision:report.revision,confirmed:true,results:report.rows.map(r=>({id:r.id,result:results[r.id]}))});
+   if(n!==active.current)return;
+   if(saved.status!=="SAVED"||saved.count!==report.rows.length||saved.semester!==report.semester||
+      !Number.isSafeInteger(saved.revision)||saved.revision<=report.revision){
+     setReport(null);setError("ยังยืนยันรุ่นข้อมูลไม่ได้ กรุณาโหลดผลล่าสุด");return;
+   }
+   const latest:Report={...report,revision:saved.revision,updatedAt:saved.acknowledgedAt??null,
+     evidenceFrom:from,evidenceTo:to,rows:report.rows.map(row=>({...row,result:results[row.id]}))};
    if(n===active.current){receive(latest);await Swal.fire({icon:"success",title:"บันทึกผลประเมินสำเร็จ",confirmButtonColor:"#991b1b"});}
   }catch(e){if(n===active.current){setError(message(e));await Swal.fire({icon:"error",title:"บันทึกไม่สำเร็จ",text:message(e),confirmButtonColor:"#991b1b"});}}
   finally{if(n===active.current)setSaving(false);}

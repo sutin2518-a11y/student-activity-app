@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
-  activeSchoolPeriod, bangkokToday, initialCalendar, loadSchoolCalendars,
+  resolveAcademicPeriod, bangkokToday, initialCalendar, loadSchoolCalendars,
 } from "@/lib/sa49-academic-calendar";
 
 const auth = { persistSession:false, autoRefreshToken:false, detectSessionInUrl:false };
@@ -37,10 +37,16 @@ function failure(e:unknown) {
 export async function GET(req:NextRequest) {
  try {
   const ctx=await authorized(req);
-  const [rows,active,settings]=await Promise.all([
-    loadSchoolCalendars(ctx.db), activeSchoolPeriod(ctx.db),
+  if(req.nextUrl.searchParams.get("view")==="period"){
+    const rows=await loadSchoolCalendars(ctx.db);
+    const {academicYear,semester,provisional}=resolveAcademicPeriod(bangkokToday(),rows);
+    return send({active:{academicYear,semester,provisional}});
+  }
+  const [rows,settings]=await Promise.all([
+    loadSchoolCalendars(ctx.db),
     ctx.db.from("system_settings").select("academic_year").limit(50),
   ]);
+  const active=resolveAcademicPeriod(bangkokToday(),rows);
   if(settings.error)throw new Error("SA49_CAL_SETTINGS_UNAVAILABLE");
   const years=[...new Set((settings.data??[]).map(x=>String(x.academic_year??"").trim()).filter(Boolean))];
   const registryYear=years.length===1?years[0]:null;

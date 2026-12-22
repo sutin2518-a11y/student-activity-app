@@ -7,12 +7,12 @@ import {volunteerApi,todayThailand,type SocialRoom,type SocialRecord,type Social
 import {uploadSocialEvidence} from "@/lib/sa43-evidence";
 
 type Scope="ROOM"|"JUNIOR"|"SENIOR"|"ALL";
-type RosterResult={year:string;rooms:SocialRoom[];records?:SocialRecord[]};
+type RosterResult={year:string;rooms:SocialRoom[];records?:SocialRecord[];items?:SocialCatalogItem[]|null;groups?:SocialGroupSummary[]};
 type EventInfo={event_key:string;activity_name:string;activity_date:string;activity_kind:string;event_scope:string;roster_count:number;attended_count:number;absent_count:number;revision:number;event_status?:string};
 type Detail={year:string;records:SocialRecord[]};
 const ro=(s:SocialRoom)=>`${s.grade}/${s.room}`;
 
-export function SocialGroupAttendanceForm({mode}:{mode:"teacher"|"admin"}){
+export function SocialGroupAttendanceForm({mode,shared,reload}:{mode:"teacher"|"admin";shared?:RosterResult;reload?:()=>Promise<void>}){
   const [year,setYear]=useState(""),[rooms,setRooms]=useState<SocialRoom[]>([]),[catalog,setCatalog]=useState<SocialCatalogItem[]>([]),[groups,setGroups]=useState<EventInfo[]>([]);
   const [loading,setLoading]=useState(true),[saving,setSaving]=useState(false),[error,setError]=useState("");
   const [room,setRoom]=useState(""),[scope,setScope]=useState<Scope>("ROOM"),[kind,setKind]=useState<"NORMAL"|"SPECIAL">(mode==="admin"?"SPECIAL":"NORMAL");
@@ -25,17 +25,13 @@ export function SocialGroupAttendanceForm({mode}:{mode:"teacher"|"admin"}){
   const load=useCallback(async()=>{
     const id=++gen.current;setLoading(true);setError("");
     try{
-      const [roster,cat]=await Promise.all([
-        volunteerApi<RosterResult>("GET",{scope:mode==="admin"?"roster":"teacher"}),
-        volunteerApi<{items:SocialCatalogItem[]}>("GET",{scope:"catalog"}),
-      ]);
+      const roster=shared??await volunteerApi<RosterResult>("GET",mode==="admin"?{scope:"group-admin"}:{scope:"teacher",catalog:"1"});
+      if(!Array.isArray(roster.items))throw Error("กรุณาโหลดรายการกิจกรรมใหม่");
       if(id!==gen.current)return;
-      setYear(roster.year);setRooms(roster.rooms);setCatalog(cat.items);
+      setYear(roster.year);setRooms(roster.rooms);setCatalog(roster.items);
       setRoom(prev=>roster.rooms.some(r=>ro(r)===prev)?prev:roster.rooms[0]?ro(roster.rooms[0]):"");
       if(mode==="admin"){
-        const list=await volunteerApi<{groups:SocialGroupSummary[]}>("GET",{scope:"groups"});
-        if(id!==gen.current)return;
-        setGroups(list.groups);
+        setGroups(roster.groups??[]);
       }else{
         const seen=new Map<string,EventInfo>();
         for(const r of roster.records||[]){
@@ -50,16 +46,22 @@ export function SocialGroupAttendanceForm({mode}:{mode:"teacher"|"admin"}){
       }
     }catch(e){if(id===gen.current)setError(e instanceof Error?e.message:"ไม่สามารถโหลดข้อมูล");}
     finally{if(id===gen.current)setLoading(false);}
-  },[mode]);
-  useEffect(()=>{const now=todayThailand();setToday(now);setDay(d=>d||now);void load();
+  },[mode,shared]);
+  useEffect(()=>{
+    let owner:string|null|undefined;
+    const init=()=>{const now=todayThailand();setToday(now);setDay(d=>d||now);void load();};
     let timer:ReturnType<typeof setTimeout>|undefined;
-    const {data:{subscription}}=supabase.auth.onAuthStateChange(event=>{
-      if(event==="SIGNED_IN"||event==="SIGNED_OUT"){
-        clearTimeout(timer);timer=setTimeout(()=>void load(),0);
-      }
+    if(shared){timer=setTimeout(init,0);return ()=>{clearTimeout(timer);gen.current++;};}
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      const next=session?.user.id??null;
+      if(owner===next&&event!=="USER_UPDATED")return;
+      owner=next;clearTimeout(timer);gen.current++;
+      setRooms([]);setGroups([]);setEditing(null);setEditMeta(null);setAbsent(new Set());setCatalog([]);
+      if(next)timer=setTimeout(init,0);
+      else {setLoading(false);setError("กรุณาเข้าสู่ระบบ");}
     });
-    return()=>{++gen.current;clearTimeout(timer);subscription.unsubscribe();};
-  },[load]);
+    return()=>{gen.current++;clearTimeout(timer);subscription.unsubscribe();};
+  },[load,shared]);
   const matchedRooms=useMemo(()=>rooms.filter(r=>scope==="ALL"||(scope==="JUNIOR"&&["1","2","3"].includes(r.grade))||
     (scope==="SENIOR"&&["4","5","6"].includes(r.grade))||(scope==="ROOM"&&ro(r)===room)),[rooms,scope,room]);
   const newRoster=useMemo(()=>matchedRooms.flatMap(r=>r.students.map(s=>({...s,grade:r.grade,room:r.room}))),[matchedRooms]);
@@ -102,7 +104,7 @@ export function SocialGroupAttendanceForm({mode}:{mode:"teacher"|"admin"}){
           activity_kind:kind,activity_name:activity,activity_date:day,hours,minutes,description,evidence_urls:urls,absent_cards:[...absent]});
       }
       submission.current=null;setEditing(null);setEditMeta(null);setAbsent(new Set());setSearch("");setActivity("");setSelectedCatalog("");setDescription("");setFiles([]);
-      await load();
+      await (reload??load)();
       await Swal.fire({icon:"success",title:"บันทึกสำเร็จ",text:"อัปเดตชั่วโมงรายบุคคลแล้ว",timer:1800,showConfirmButton:false});
     }catch(e){await Swal.fire({icon:"error",title:"บันทึกไม่สำเร็จ",text:e instanceof Error?e.message:"เกิดข้อผิดพลาด"});}
     finally{setSaving(false);}
@@ -111,7 +113,7 @@ export function SocialGroupAttendanceForm({mode}:{mode:"teacher"|"admin"}){
     const yes=await Swal.fire({icon:"warning",title:"ยกเลิกกิจกรรมนี้ทั้งชุด?",html:`<b>${event.activity_name}</b><p>ชั่วโมงที่อนุมัติจะถูกนำออกจากยอดสะสม แต่เก็บประวัติเดิมทั้งหมด</p>`,showCancelButton:true,confirmButtonText:"ยืนยันยกเลิก",cancelButtonText:"กลับ"});
     if(!yes.isConfirmed)return;setSaving(true);
     try{await volunteerApi("PATCH",undefined,{mode:"cancel-group",event_key:event.event_key,expected_revision:event.revision});
-      setEditing(null);setEditMeta(null);await load();await Swal.fire({icon:"success",title:"ยกเลิกกิจกรรมแล้ว",timer:1300,showConfirmButton:false});
+      setEditing(null);setEditMeta(null);await (reload??load)();await Swal.fire({icon:"success",title:"ยกเลิกกิจกรรมแล้ว",timer:1300,showConfirmButton:false});
     }catch(e){await Swal.fire({icon:"error",title:"ยกเลิกไม่สำเร็จ",text:e instanceof Error?e.message:"เกิดข้อผิดพลาด"});}
     finally{setSaving(false);}
   }

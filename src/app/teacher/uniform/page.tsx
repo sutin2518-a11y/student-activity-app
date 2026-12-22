@@ -1,4 +1,5 @@
 "use client";
+import {openActivity,activityWrite} from "@/lib/ckw-perf/activity-open";
 import { singleRead } from "@/lib/ckw-perf/pending";
 import { SearchableSelect } from "@/components/sa/ClubChoicePicker";
 
@@ -250,16 +251,7 @@ export default function TeacherUniformPage() {
         throw Error("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");
       }
       const path = `/api/teacher/uniform-attendance?initial=1&date=${encodeURIComponent(dateStr)}${fresh ? "&fresh=1" : ""}`;
-      const run = async () => {
-        const response = await fetch(path, {
-          headers: { Authorization: `Bearer ${session.access_token}` },
-          cache: "no-store",
-        });
-        return { response, data: await response.json().catch(() => null) };
-      };
-      const { response, data } = await (fresh
-        ? run()
-        : singleRead(session.access_token, path, run));
+      const { response, data } = await openActivity(session.access_token,path,fresh);
       if (seq !== identityRequest.current) return;
       if (!response.ok || !data) {
         if (response.status === 401) setNeedsLogin(true);
@@ -369,7 +361,7 @@ export default function TeacherUniformPage() {
         throw Error(body?.error || `บันทึก/โหลดข้อมูลไม่สำเร็จ (${response.status})`);
       return body;
     };
-    return payload ? run() : singleRead(token, url, run);
+    return payload ? activityWrite(run) : singleRead(token, url, run);
   }
 
   // SA-42: read the real, year-scoped attendance register from the server.
@@ -593,7 +585,7 @@ export default function TeacherUniformPage() {
   ).length;
 
   return (
-    <div className="min-h-screen bg-slate-50 px-2 py-2 font-sans text-slate-800 sm:px-4 sm:py-3">
+    <div data-ckw-dirty={dirty} data-ckw-saving={saving} className="min-h-screen bg-slate-50 px-2 py-2 font-sans text-slate-800 sm:px-4 sm:py-3">
       <div className="mx-auto max-w-7xl space-y-2">
         {/* SA-45 compact two-row control bar, no redundant teacher and guidance panels. */}
         <section
@@ -621,7 +613,7 @@ export default function TeacherUniformPage() {
               className="min-w-0 truncate text-[11px] text-slate-500"
               title={searchTeacher}
             >
-              {searchTeacher || (loading ? "กำลังตรวจสอบครู..." : "บัญชีครู")}
+              {searchTeacher || (loading ? "" : "บัญชีครู")}
               {academicYear ? ` · ${academicYear}` : ""}
               {isAdminViewer ? " · แอดมิน" : ""}
             </span>
@@ -702,7 +694,7 @@ export default function TeacherUniformPage() {
           )}
           {loading && (
             <p role="status" className="mt-2 text-xs text-slate-500">
-              กำลังโหลดรายชื่อและข้อมูลการเช็คชื่อ...
+              กำลังเปิดรายชื่อและสถานะเช็กชื่อตามวันที่เลือก…
             </p>
           )}
           {!loading && hasSearched && !assignedActivities.length && (

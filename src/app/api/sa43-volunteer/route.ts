@@ -1,4 +1,4 @@
-import { activityYearCheck, confirmedTermCalendar, semesterForActivityDate, type ConfirmedTermCalendar } from "@/lib/sa49/activity-year-bridge";
+import { validateActivityYear, confirmedTermCalendar, semesterForActivityDate, type ConfirmedTermCalendar } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { notifyAdvisersForRecord } from "@/lib/sa43-advisor-mail";
@@ -46,14 +46,15 @@ async function actor(req: NextRequest) {
   if (authError || !authData.user) throw new Denied("กรุณาเข้าสู่ระบบใหม่", 401);
   const user = authData.user;
   const db = createClient(url, secret, {auth: authOpts});
-  const [profileResult, settings] = await Promise.all([
+  const [profileResult, settings, centralRow] = await Promise.all([
     db.from("profiles").select("id,role,student_id_card,grade_level,classroom,full_name").eq("id",user.id).maybeSingle(),
     all(db, "system_settings", "academic_year", "academic_year"),
+    db.from("sa_central_academic_year_config").select("academic_year,revision").eq("id",1).maybeSingle(),
   ]);
   if (profileResult.error) throw Error("SA43_PROFILE_LOOKUP");
   const years = [...new Set(settings.map(s => str(s.academic_year)).filter(Boolean))];
   if (years.length !== 1 || !/^25\d{2}$/.test(years[0])) throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน", 409);
-  const central = await activityYearCheck(db, years[0]);
+  const central = validateActivityYear(centralRow, years[0]);
   if (!central.ok) throw new Denied(central.message, central.status);
   const profile = profileResult.data;
   const email = str(user.email).toLowerCase();
@@ -184,12 +185,15 @@ function serializeLegacy(row: Row, card: string) {
 }
 const recordFields = "id,academic_year,semester,student_card,activity_name,activity_date,minutes_total,description,evidence_url,evidence_urls,status,source,event_key,event_scope,participated,approved_minutes,activity_kind,created_at,revision";
 async function recordsFor(ctx: Ctx, cards: string[], allowLegacy: boolean) {
+  const [records,legacy]=await Promise.all([(async()=>{
   const records: ReturnType<typeof serializeNew>[] = [];
   for (let i=0;i<cards.length;i+=80) {
     const chunk=cards.slice(i,i+80);
     const rows=await all(ctx.db,TABLE,recordFields,"id",q=>q.eq("academic_year",ctx.year).in("student_card",chunk));
     records.push(...rows.map(serializeNew));
   }
+  return records;
+  })(),(async()=>{
   const legacy: ReturnType<typeof serializeLegacy>[] = [];
   if (allowLegacy && cards.length) {
     const p:Row[]=[];
@@ -203,6 +207,8 @@ async function recordsFor(ctx: Ctx, cards: string[], allowLegacy: boolean) {
       for (const row of rows) {const card=byId.get(str(row.student_id));if(card)legacy.push(serializeLegacy(row,card));}
     }
   }
+  return legacy;
+  })()]);
   return [...records,...legacy].sort((a,b)=>b.created_at.localeCompare(a.created_at));
 }
 function errorReply(error: unknown) {
@@ -215,6 +221,7 @@ function errorReply(error: unknown) {
     return reply({error:"ฐานข้อมูลกิจกรรมเพื่อสังคม SA-43 ยังไม่พร้อม กรุณาตรวจผล SQL ติดตั้ง SA-43A.1 และ SA-43A.2",code:"SA43_DB_NOT_READY"},503);
   return reply({error:"ระบบกิจกรรมเพื่อสังคมขัดข้อง กรุณาตรวจสอบฐานข้อมูล SA-43",code:"SA43_SERVER_ERROR"},500);
 }
+function catalogRows(ctx:Ctx){return all(ctx.db,"sa43_activity_catalog","id,name,activity_kind,default_minutes,is_active","id",q=>q.eq("academic_year",ctx.year).eq("is_active",true));}
 export async function GET(req: NextRequest) {
   try {
     const ctx = await actor(req);
@@ -225,12 +232,20 @@ export async function GET(req: NextRequest) {
       const totalMinutes=records.filter(r=>!r.legacy && r.status==="APPROVED" && r.participated).reduce((s,r)=>s+r.approved_minutes,0);
       return reply({year:ctx.year,student,records,totalMinutes,legacyNotIncluded:true});
     }
+    if(scope==="group-admin"){
+      if(ctx.type!=="admin")throw new Denied("เฉพาะแอดมิน",403);
+      const [rooms,items,list]=await Promise.all([myRooms(ctx),catalogRows(ctx),
+        ctx.db.rpc("sa43_list_group_events",{p_year:ctx.year,p_limit:50})]);
+      if(list.error)throw Error("SA43_GROUP_LIST");
+      return reply({year:ctx.year,rooms,items,groups:list.data??[]});
+    }
     if (scope==="teacher") {
+      const catalog=req.nextUrl.searchParams.get("catalog")==="1"?catalogRows(ctx).catch(()=>null):undefined;
       const rooms=await myRooms(ctx);
       const counts=new Map<string,number>();for(const room of rooms)for(const s of room.students)counts.set(s.card,(counts.get(s.card)||0)+1);
       const cards=[...counts].filter(([card,n])=>!!card&&n===1).map(([card])=>card);
-      const records=await recordsFor(ctx,cards,true);
-      return reply({year:ctx.year,rooms,records,unmatched:counts.size-cards.length});
+      const [records,items]=await Promise.all([recordsFor(ctx,cards,true),catalog]);
+      return reply({year:ctx.year,rooms,records,items,unmatched:counts.size-cards.length});
     }
     if (scope==="roster") {
       const rooms=await myRooms(ctx);
@@ -238,7 +253,7 @@ export async function GET(req: NextRequest) {
     }
     if(scope==="catalog") {
       if(ctx.type==="student")throw new Denied("เฉพาะครูและผู้ดูแลระบบ",403);
-      const data=await all(ctx.db,"sa43_activity_catalog","id,name,activity_kind,default_minutes,is_active","id",q=>q.eq("academic_year",ctx.year).eq("is_active",true));
+      const data=await catalogRows(ctx);
       return reply({year:ctx.year,items:data});
     }
     if(scope==="groups") {

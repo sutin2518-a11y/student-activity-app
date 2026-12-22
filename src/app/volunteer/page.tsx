@@ -15,9 +15,21 @@ export default function StudentVolunteerPage(){
  async function load(){const id=++generation.current;setLoading(true);setError("");setData(null);
    try{const result=await volunteerApi<StudentData>("GET",{scope:"student"});if(id===generation.current)setData(result);}catch(e){if(id===generation.current)setError(e instanceof Error?e.message:"โหลดไม่สำเร็จ");}finally{if(id===generation.current)setLoading(false);}
  }
- useEffect(()=>{const localDay=todayThailand();setToday(localDay);setDay(prev=>prev||localDay);void load();let timeout:ReturnType<typeof setTimeout>|undefined;
-  const {data:{subscription}}=supabase.auth.onAuthStateChange((event)=>{if(event==="SIGNED_IN"||event==="SIGNED_OUT"){clearTimeout(timeout);timeout=setTimeout(()=>void load(),0);}});
-  return()=>{++generation.current;clearTimeout(timeout);subscription.unsubscribe();};
+ useEffect(()=>{
+  let owner:string|null|undefined;
+  let timeout:ReturnType<typeof setTimeout>|undefined;
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+    const next=session?.user.id??null;
+    if(owner===next&&event!=="USER_UPDATED")return;
+    clearTimeout(timeout);generation.current++;setData(null);
+    if(owner!==undefined&&owner!==next){
+      setActivity("");setFiles([]);setDescription("");setHours(1);setMinutes(0);submitEvent.current=null;
+    }
+    owner=next;
+    if(!next){setLoading(false);setError("กรุณาเข้าสู่ระบบ");return;}
+    timeout=setTimeout(()=>{const day=todayThailand();setToday(day);setDay(prev=>prev||day);void load();},0);
+  });
+  return()=>{generation.current++;clearTimeout(timeout);subscription.unsubscribe();};
  },[]);
  async function submit(e:FormEvent){e.preventDefault();if(saving||!data)return;setSaving(true);
   try{const fingerprint=JSON.stringify([activity,day,hours,minutes,description,files.map(f=>[f.name,f.size,f.lastModified])]);
