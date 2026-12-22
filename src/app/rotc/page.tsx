@@ -1,0 +1,1067 @@
+"use client";
+
+import {useCallback,useEffect,useRef,useState,type ReactNode} from "react";
+import Link from "next/link";
+import Swal from "sweetalert2";
+import {supabase} from "@/lib/supabase";
+import {saConfirm} from "@/lib/sa-dialog";
+import {pendingIdsOnPage,updateSelectionOnPage} from "@/lib/rotc/bulk-select";
+
+type Tab="dashboard"|"students"|"attendance"|"activities"|"volunteers"|"evaluations"|"reports"|"book"|"instructors";
+type Row=Record<string,any>;
+type SummaryKey="students"|"passed"|"notPassed"|"hours"|"activities"|"volunteers"|"pending"|"evidence";
+type UnitChoice={company:string;platoon:string;squad:string;students:number};
+type RosterUnit={grade:string;company:string;platoon:string;squad:string};
+type DashboardCompany={company:string;students:number;passed:number;notPassed:number;hours:number};
+type DashboardGrade={grade:string;students:number;passed:number;hours:number};
+type DashboardType={type:string;activities:number;hours:number};
+type DashboardStats={
+  students:number;passedStudents:number;notPassedStudents:number;passPercent:number;
+  activities:number;pending:number;pendingEvidence:number;volunteerRecords:number;completed:number;
+  passedHours:number;attendanceRecords:number;attendanceByStatus:Record<string,number>;
+  volunteerStatus:Record<string,number>;
+  byCompany:DashboardCompany[];byGrade:DashboardGrade[];byType:DashboardType[];
+  topVolunteers:{student_code:string;full_name:string;company:string;completed:number;hours:number}[];
+  riskStudents:{student_code:string;full_name:string;company:string;total:number;present:number;present_rate:number}[];
+};
+
+type Boot={isAdmin?:boolean;role:"teacher"|"student";year:string;company:string;teacherName:string;student?:Row;passActivities:number};
+const teacherTabs:{key:Tab;title:string;icon:string}[]=[
+  {key:"dashboard",title:"สารสนเทศ",icon:"📊"},{key:"attendance",title:"เช็กชื่อ",icon:"✅"},
+  {key:"students",title:"ทะเบียน นศท.",icon:"👥"},{key:"activities",title:"ประกาศจิตอาสา",icon:"📢"},
+  {key:"volunteers",title:"อนุมัติ/ตรวจหลักฐาน",icon:"📷"},{key:"evaluations",title:"ประเมินผล",icon:"🎓"},
+  {key:"reports",title:"รายงาน Excel",icon:"📑"},{key:"book",title:"ประวัติและผลกิจกรรม",icon:"📘"},
+];
+const studentTabs=[{key:"dashboard" as Tab,title:"ภาพรวมของฉัน",icon:"📊"},{key:"book" as Tab,title:"ผลกิจกรรมของฉัน",icon:"📘"},
+  {key:"activities" as Tab,title:"สมัครจิตอาสา",icon:"🤝"},{key:"volunteers" as Tab,title:"ประวัติ/ส่งหลักฐาน",icon:"📷"}];
+const STATUS:Record<string,string>={PRESENT:"มาปกติ",ABSENT:"ขาด",LEAVE:"ลา",SICK:"ป่วย",
+  PENDING:"รออนุมัติ",APPROVED:"อนุมัติแล้ว",REJECTED:"ไม่อนุมัติ",NOT_SUBMITTED:"ยังไม่ส่งหลักฐาน",
+  REVIEW:"รอตรวจหลักฐาน",PASSED:"ผ่าน",FAILED:"ไม่ผ่าน",OPEN:"เปิดรับสมัคร",CLOSED:"ปิดรับสมัคร"};
+const label=(status:unknown)=>STATUS[String(status)]||String(status??"-");
+const friendly=(e:unknown)=>e instanceof Error?e.message:String(e);
+const minutesText=(value:unknown)=>{
+  const n=Number(value)||0;
+  return n%60===0?`${n/60} ชม.`:`${Math.floor(n/60)} ชม. ${n%60} นาที`;
+};
+const dayNow=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Bangkok"});
+const defaultStudent={student_code:"",full_name:"",grade_level:"4",classroom:"",class_no:"",company:"1",platoon:"1",squad:"1",email:""};
+const defaultActivity={title:"",activity_type:"INTERNAL",activity_date:"",start_time:"08:00",end_time:"12:00",minutes:240,
+  location:"",capacity:50,company:"ทุกกองร้อย",status:"OPEN"};
+const defaultVolunteer={activity_name:"",activity_type:"INTERNAL",location:"",activity_date:"",minutes:60};
+const defaultInstructor={email:"",name:"",company:"1",is_active:true};
+
+function Pill({status}:{status:string}){
+  const good=["PRESENT","APPROVED","PASSED","OPEN"].includes(status);
+  const bad=["ABSENT","REJECTED","FAILED","CLOSED"].includes(status);
+  return <span className={`inline-flex rounded-lg px-2 py-1 text-xs font-bold ${good?"bg-green-100 text-green-900":bad?"bg-red-100 text-red-900":"bg-amber-100 text-amber-900"}`}>{label(status)}</span>;
+}
+function Panel({title,children,side}:{title:string;children:ReactNode;side?:ReactNode}){
+  return <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <h2 className="text-lg font-black text-slate-900">{title}</h2>{side}
+    </div>{children}</section>;
+}
+function Field({title,children}:{title:string;children:ReactNode}){
+  return <label className="block text-sm font-semibold text-slate-700">{title}<div className="mt-1">{children}</div></label>;
+}
+const inputCls="min-h-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-green-700";
+const btn="rounded-xl bg-green-800 px-4 py-2.5 text-sm font-bold text-white hover:bg-green-900 disabled:opacity-50";
+const altBtn="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800 hover:bg-slate-100 disabled:opacity-50";
+
+const num=(value:unknown)=>Number(value||0).toLocaleString("th-TH",{maximumFractionDigits:1});
+const percentage=(part:unknown,total:unknown)=>Number(total)>0?Math.min(100,Math.max(0,Number(part||0)/Number(total)*100)):0;
+function BarLine({title,value,max,color="bg-emerald-600",note}:{title:string;value:number;max:number;color?:string;note?:string}){
+  return <div className="space-y-1.5">
+    <div className="flex items-center justify-between gap-2 text-sm"><span className="font-semibold text-slate-800">{title}</span><span className="font-black tabular-nums text-slate-900">{num(value)}{note||""}</span></div>
+    <div role="img" aria-label={`${title} ${num(value)}${note||""}`} className="h-3 overflow-hidden rounded-full bg-slate-200"><div className={`h-full rounded-full ${color}`} style={{width:`${percentage(value,max)}%`}}/></div>
+  </div>;
+}
+const dashboardLinks:Record<SummaryKey,{title:string;target:Tab;filter?:string;description:string}>={
+  students:{title:"ทะเบียนนักศึกษาวิชาทหาร",target:"students",description:"จำนวน นศท. ในทะเบียน แยกตามกองร้อย"},
+  passed:{title:"นักศึกษาวิชาทหารที่ผ่านเกณฑ์",target:"evaluations",description:"ผ่านเมื่อมีกิจกรรมที่อนุมัติและตรวจผ่านครบตามเกณฑ์"},
+  notPassed:{title:"นักศึกษาวิชาทหารที่ยังไม่ผ่านเกณฑ์",target:"evaluations",description:"ตรวจผลรายบุคคลได้ในหน้าประเมินผล"},
+  hours:{title:"ชั่วโมงจิตอาสาที่รับรองแล้ว",target:"volunteers",description:"นับเฉพาะชั่วโมงกิจกรรมที่ได้รับอนุมัติและตรวจผ่านแล้ว"},
+  activities:{title:"ประกาศกิจกรรมจิตอาสา",target:"activities",description:"เปิดหน้าประกาศเพื่อดูวันที่ สถานที่ สถานะ และผู้ลงทะเบียน"},
+  volunteers:{title:"บันทึกจิตอาสาทั้งหมด",target:"volunteers",description:"เปิดหน้ารายการจิตอาสาเพื่อดูสถานะและประวัติของแต่ละกิจกรรม"},
+  pending:{title:"รายการรออนุมัติ",target:"volunteers",filter:"PENDING",description:"เปิดรายการที่กำลังรอการอนุมัติจากครูผู้กำกับ"},
+  evidence:{title:"รายการรอหลักฐาน/ตรวจ",target:"volunteers",filter:"NEEDS_EVIDENCE",description:"รวมทั้งรายการที่ยังไม่ได้ส่งหลักฐานและรายการที่รอครูตรวจ"},
+};
+function DashboardSummary({value,title,sub,icon,onClick}:{value:unknown;title:string;sub:string;icon:string;onClick:()=>void}){
+  return <button type="button" onClick={onClick} aria-label={`ดูรายละเอียด ${title} ${num(value)}`}
+    className="group rounded-2xl border border-emerald-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-green-600 hover:bg-green-50 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-800">
+    <div className="flex items-center justify-between gap-2"><p className="text-sm font-bold text-slate-800">{title}</p><span aria-hidden="true" className="text-xl">{icon}</span></div>
+    <p className="mt-3 text-3xl font-black tabular-nums text-green-950">{num(value)}</p>
+    <div className="mt-1 flex flex-wrap items-end justify-between gap-1"><span className="text-xs font-semibold text-slate-600">{sub}</span><span className="text-xs font-black text-green-800 group-hover:underline">ดูรายละเอียด ↗</span></div>
+  </button>;
+}
+function DashboardDetail({detail,stats,close,navigate}:{detail:SummaryKey;stats:DashboardStats;close:()=>void;navigate:(tab:Tab,filter?:string)=>void}){
+  const meta=dashboardLinks[detail];
+  const count:Record<SummaryKey,number>={students:stats.students,passed:stats.passedStudents,notPassed:stats.notPassedStudents,hours:stats.passedHours,
+    activities:stats.activities,volunteers:stats.volunteerRecords,pending:stats.pending,evidence:stats.pendingEvidence};
+  const showCompany=["students","passed","notPassed","hours"].includes(detail);
+  const companyValue=(row:DashboardCompany)=>detail==="students"?row.students:detail==="passed"?row.passed:detail==="notPassed"?row.notPassed:row.hours;
+  return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-3" role="presentation">
+    <div role="dialog" aria-modal="true" aria-labelledby="rotc-detail-title" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl md:p-6">
+      <div className="flex items-start justify-between gap-3"><div><h2 id="rotc-detail-title" className="text-xl font-black text-green-950">{meta.title}</h2>
+        <p className="mt-1 text-sm text-slate-700">{meta.description}</p></div>
+        <button type="button" onClick={close} aria-label="ปิดรายละเอียด" className="rounded-lg border border-slate-300 px-3 py-1.5 font-black text-slate-800 hover:bg-slate-100">✕</button></div>
+      <div className="my-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p className="text-xs font-semibold text-green-950">ยอดจากฐานข้อมูลที่แสดงใน Dashboard</p>
+        <p className="mt-1 text-4xl font-black tabular-nums text-green-950">{num(count[detail])}<span className="ml-2 text-base">{detail==="hours"?"ชั่วโมง":detail==="students"||detail==="passed"||detail==="notPassed"?"คน":"รายการ"}</span></p></div>
+      {showCompany&&<div className="space-y-2"><h3 className="font-black text-slate-800">รายละเอียดแยกกองร้อย</h3>
+        {(stats.byCompany||[]).map(row=><div key={row.company} className="flex items-center justify-between border-b border-slate-200 py-2 text-sm"><span>กองร้อย {row.company}</span><b className="tabular-nums text-green-900">{num(companyValue(row))} {detail==="hours"?"ชม.":"คน"}</b></div>)}</div>}
+      {detail==="hours"&&(stats.byType||[]).length>0&&<div className="mt-4 space-y-2"><h3 className="font-black text-slate-800">รายละเอียดตามประเภทจิตอาสา</h3>
+        {(stats.byType||[]).map(row=><div key={row.type} className="flex justify-between gap-2 border-b border-slate-200 py-2 text-sm"><span>{row.type==="INTERNAL"?"ภายในสถานศึกษา":"ภายนอกสถานศึกษา"}</span><b className="text-green-900">{num(row.hours)} ชม.</b></div>)}</div>}
+      {(detail==="volunteers"||detail==="pending"||detail==="evidence")&&<div className="space-y-2 text-sm text-slate-800">
+        <p>รออนุมัติ: <b>{num(stats.pending)}</b> รายการ</p><p>รอหลักฐาน/ตรวจ: <b>{num(stats.pendingEvidence)}</b> รายการ</p><p>ตรวจผ่าน: <b>{num(stats.completed)}</b> รายการ</p>
+        {detail==="evidence"&&<p className="text-xs font-semibold text-slate-700">ในยอดรอหลักฐาน/ตรวจ: ยังไม่ส่งหลักฐาน {num(Math.max(0,Number(stats.pendingEvidence)-Number(stats.volunteerStatus?.REVIEW||0)))} รายการ · ส่งแล้วรอตรวจ {num(stats.volunteerStatus?.REVIEW||0)} รายการ</p>}
+        <p className="text-xs text-slate-600">สถานะบางประเภทอาจอยู่คนละขั้นตอนของรายการเดียวกัน ไม่ควรนำจำนวนทุกสถานะมาบวกกัน</p>
+      </div>}
+      <div className="mt-6 flex flex-wrap justify-end gap-2"><button className={altBtn} type="button" onClick={close}>ปิด</button>
+        <button className={btn} type="button" onClick={()=>navigate(meta.target,meta.filter)}>เปิดหน้าข้อมูลที่เกี่ยวข้อง →</button></div>
+    </div>
+  </div>;
+}
+function RotcDashboard({stats,year,threshold,allCompanies,refresh,loading,onOpenDetail}:{stats:DashboardStats|null;year:string;threshold:number;allCompanies:boolean;refresh:()=>void;loading:boolean;onOpenDetail:(key:SummaryKey)=>void}){
+  const companies=stats?.byCompany||[], grades=stats?.byGrade||[], types=stats?.byType||[];
+  const maxHours=Math.max(1,...companies.map(row=>Number(row.hours)||0));
+  const maxGrade=Math.max(1,...grades.map(row=>Number(row.students)||0));
+  const maxType=Math.max(1,...types.map(row=>Number(row.hours)||0));
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-green-950 px-4 py-4 text-white">
+      <div><h2 className="text-xl font-black">📊 สารสนเทศนักศึกษาวิชาทหาร</h2>
+        <p className="mt-1 text-sm text-green-100">ปีการศึกษา {year} · {allCompanies?"ภาพรวมทุกกองร้อย":"เฉพาะกองร้อยที่รับผิดชอบ"} · เกณฑ์ผ่าน {threshold} กิจกรรม</p></div>
+      <button type="button" className="rounded-xl border border-white/70 bg-white px-4 py-2 text-sm font-black text-green-950 hover:bg-green-100 disabled:opacity-50" disabled={loading} onClick={refresh}>{loading?"กำลังอัปเดต…":"↻ ตรวจข้อมูลล่าสุด"}</button>
+    </div>
+    {!stats?<div role="status" className="rounded-2xl border border-emerald-100 bg-white p-8 text-center font-semibold text-slate-700">{loading?"กำลังอ่านสถิติจาก Supabase…":"ยังไม่มีข้อมูลสารสนเทศ"}</div>:<>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <DashboardSummary icon="👥" title="นศท. ทั้งหมด" value={stats.students} sub="คนในทะเบียนปีนี้" onClick={()=>onOpenDetail("students")}/>
+        <DashboardSummary icon="🎓" title="ผ่านการประเมิน" value={stats.passedStudents} sub={`คิดเป็น ${num(stats.passPercent)}%`} onClick={()=>onOpenDetail("passed")}/>
+        <DashboardSummary icon="⌛" title="ยังไม่ผ่านเกณฑ์" value={stats.notPassedStudents} sub={`ต้องผ่าน ${threshold} กิจกรรม`} onClick={()=>onOpenDetail("notPassed")}/>
+        <DashboardSummary icon="🤝" title="ชั่วโมงจิตอาสาที่ผ่าน" value={stats.passedHours} sub="ชั่วโมงที่ตรวจรับรองแล้ว" onClick={()=>onOpenDetail("hours")}/>
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <DashboardSummary icon="📢" title="ประกาศกิจกรรม" value={stats.activities} sub="กิจกรรมในปีนี้" onClick={()=>onOpenDetail("activities")}/>
+        <DashboardSummary icon="📋" title="จิตอาสาทั้งหมด" value={stats.volunteerRecords} sub={`ผ่านการตรวจ ${num(stats.completed)} รายการ`} onClick={()=>onOpenDetail("volunteers")}/>
+        <DashboardSummary icon="🕒" title="รออนุมัติ" value={stats.pending} sub="รายการที่ครูยังไม่อนุมัติ" onClick={()=>onOpenDetail("pending")}/>
+        <DashboardSummary icon="📷" title="รอหลักฐาน/ตรวจ" value={stats.pendingEvidence} sub="กิจกรรมที่อนุมัติแล้ว" onClick={()=>onOpenDetail("evidence")}/>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="จำนวนนักเรียนและผลประเมินแยกกองร้อย">
+          <div className="space-y-4">{companies.map(row=><div key={row.company} className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-black text-slate-900">กองร้อย {row.company}</span><span className="font-semibold text-slate-700">ทั้งหมด {num(row.students)} · <span className="text-green-800">ผ่าน {num(row.passed)}</span> · <span className="text-rose-800">ยังไม่ผ่าน {num(row.notPassed)}</span></span></div>
+            <div role="img" aria-label={`กองร้อย ${row.company} ผ่าน ${row.passed} จาก ${row.students}`} className="flex h-4 overflow-hidden rounded-full bg-rose-200">
+              <div className="h-full bg-emerald-600" style={{width:`${percentage(row.passed,row.students)}%`}}/>
+            </div>
+            <p className="text-right text-xs font-bold text-emerald-800">ผ่าน {num(percentage(row.passed,row.students))}%</p>
+          </div>)}{!companies.length&&<p className="text-sm text-slate-600">ยังไม่มีรายชื่อในทะเบียน</p>}
+          <div className="flex flex-wrap gap-4 border-t border-slate-100 pt-3 text-xs font-bold text-slate-700"><span><span className="mr-1 inline-block h-3 w-3 rounded bg-emerald-600"/>ผ่านเกณฑ์</span><span><span className="mr-1 inline-block h-3 w-3 rounded bg-rose-200"/>ยังไม่ผ่าน</span></div>
+          </div>
+        </Panel>
+        <Panel title="ชั่วโมงจิตอาสาที่รับรองแยกกองร้อย">
+          <div className="space-y-5">{companies.map(row=><BarLine key={row.company} title={`กองร้อย ${row.company}`} value={Number(row.hours)} max={maxHours} note=" ชม."/>)}
+            {!companies.length&&<p className="text-sm text-slate-600">ยังไม่มีข้อมูล</p>}
+          </div>
+        </Panel>
+        <Panel title="จำนวน นศท. แยกตามระดับชั้น">
+          <div className="space-y-5">{grades.map(row=><BarLine key={row.grade} title={`ม.${row.grade} (ผ่าน ${num(row.passed)})`} value={Number(row.students)} max={maxGrade} color="bg-blue-600" note=" คน"/>)}
+            {!grades.length&&<p className="text-sm text-slate-600">ยังไม่มีข้อมูล</p>}
+          </div>
+        </Panel>
+        <Panel title="จิตอาสาภายใน / ภายนอกสถานศึกษา">
+          <div className="space-y-5">{types.map(row=><BarLine key={row.type} title={row.type==="INTERNAL"?"จิตอาสาภายในสถานศึกษา":"จิตอาสาภายนอกสถานศึกษา"} value={Number(row.hours)} max={maxType} color={row.type==="INTERNAL"?"bg-teal-600":"bg-violet-600"} note={` ชม. · ${num(row.activities)} รายการ`}/>)}
+            {!types.length&&<p className="text-sm text-slate-600">ยังไม่มีชั่วโมงที่ผ่านการประเมิน</p>}
+          </div>
+        </Panel>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="สถิติเช็กชื่อ นศท.">
+          <p className="mb-4 text-sm text-slate-600">บันทึกการเช็กชื่อทั้งหมด {num(stats.attendanceRecords)} รายการ</p>
+          <div className="space-y-4">{([ ["PRESENT","มาปกติ","bg-emerald-600"], ["ABSENT","ขาด","bg-red-600"], ["LEAVE","ลา","bg-amber-500"], ["SICK","ป่วย","bg-blue-600"] ] as const).map(([key,name,color])=><BarLine key={key} title={name} value={Number(stats.attendanceByStatus?.[key]||0)} max={Number(stats.attendanceRecords)||1} color={color} note=" ครั้ง"/>)}</div>
+        </Panel>
+        <Panel title="จิตอาสาและสถานะการตรวจ">
+          <div className="grid grid-cols-2 gap-3">{([ ["PENDING","รออนุมัติ"], ["APPROVED","อนุมัติแล้ว"], ["PASSED","ผ่านกิจกรรม"], ["REVIEW","รอตรวจหลักฐาน"] ] as const).map(([key,name])=><div key={key} className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-xs font-bold text-slate-700">{name}</p><p className="mt-1 text-2xl font-black text-green-950">{num(stats.volunteerStatus?.[key]||0)}</p></div>)}</div>
+        </Panel>
+        <Panel title="นศท. จิตอาสาดีเด่น (5 อันดับ)">
+          <div className="space-y-2">{(stats.topVolunteers||[]).map((row,i)=><div key={row.student_code} className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm"><span className="min-w-0 text-slate-800"><b className="mr-2 text-amber-700">{i+1}.</b><b>{row.full_name}</b><span className="block pl-6 text-xs text-slate-600">กองร้อย {row.company} · {row.completed} กิจกรรม</span></span><b className="shrink-0 text-green-900">{num(row.hours)} ชม.</b></div>)}
+          {!stats.topVolunteers?.length&&<p className="text-sm text-slate-600">ยังไม่มีชั่วโมงจิตอาสาที่รับรองแล้ว</p>}</div>
+        </Panel>
+        <Panel title="ติดตามการมาเรียน (8 รายแรก)">
+          <p className="mb-2 text-xs text-slate-600">เรียงจากอัตรามาปกติน้อยที่สุด เฉพาะผู้ที่มีประวัติเช็กชื่อ</p>
+          <div className="space-y-2">{(stats.riskStudents||[]).map(row=><div key={row.student_code} className="flex items-center justify-between gap-3 border-b border-slate-100 py-2 text-sm"><span className="text-slate-800"><b>{row.full_name}</b><span className="block text-xs text-slate-600">กองร้อย {row.company} · บันทึก {num(row.total)} ครั้ง</span></span><b className={Number(row.present_rate)<80?"text-rose-800":"text-green-800"}>{num(row.present_rate)}%</b></div>)}
+          {!stats.riskStudents?.length&&<p className="text-sm text-slate-600">ยังไม่มีบันทึกเช็กชื่อให้ประเมิน</p>}</div>
+        </Panel>
+      </div>
+      <p className="text-xs text-slate-600">อ้างอิงข้อมูลที่บันทึกจริงใน Supabase · นับผ่านเมื่อครูอนุมัติและตรวจผ่านแล้วเท่านั้น · โหลดเฉพาะเมื่อเปิดหน้า ไม่รีเฟรชอัตโนมัติ</p>
+    </>}
+  </div>;
+}
+
+function RotcStudentDashboard({book,navigate}:{book:Row|null;navigate:(tab:Tab)=>void}){
+  if(!book?.student)return <div role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-slate-700">ยังไม่มีข้อมูลส่วนตัว</div>;
+  const summary=book.attendanceSummary||{};
+  const evaluation=book.evaluation||{};
+  const tiles=[
+    {title:"มาปกติ",value:summary.PRESENT||0,unit:"ครั้ง"},
+    {title:"ขาด",value:summary.ABSENT||0,unit:"ครั้ง"},
+    {title:"จิตอาสาผ่านแล้ว",value:evaluation.completed||0,unit:"กิจกรรม"},
+    {title:"ชั่วโมงที่รับรอง",value:Math.round(Number(evaluation.awardedMinutes||0)/6)/10,unit:"ชั่วโมง"},
+  ];
+  return <div className="space-y-4">
+    <Panel title="ภาพรวมข้อมูล นศท. ของฉัน">
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+        <p className="font-black text-green-950">{book.student.full_name}</p>
+        <p className="text-sm text-green-900">รหัส {book.student.student_code} · ม.{book.student.grade_level}/{book.student.classroom} · กองร้อย {book.student.company} หมวด {book.student.platoon} หมู่ {book.student.squad}</p>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">{tiles.map(tile=><div key={tile.title} className="rounded-xl border border-emerald-200 bg-white p-4"><p className="text-sm font-semibold text-slate-700">{tile.title}</p><p className="mt-2 text-2xl font-black tabular-nums text-green-950">{num(tile.value)}</p><p className="text-xs text-slate-600">{tile.unit}</p></div>)}</div>
+      <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <p className="font-black text-slate-900">ผลการประเมิน: {evaluation.passed?"ผ่าน":"ยังไม่ผ่านเกณฑ์"}</p>
+        <p className="text-sm text-slate-700">กิจกรรมผ่าน {num(evaluation.completed)} / {num(evaluation.threshold||5)} รายการ · ลา {num(summary.LEAVE)} ครั้ง · ป่วย {num(summary.SICK)} ครั้ง</p>
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button className={btn} type="button" onClick={()=>navigate("book")}>📘 ดูประวัติและผลกิจกรรม</button>
+        <button className={altBtn} type="button" onClick={()=>navigate("volunteers")}>📷 ดูกิจกรรม/ส่งหลักฐาน</button>
+      </div>
+      <p className="mt-3 text-xs text-slate-600">ข้อมูลส่วนตัวจากฐานข้อมูลปีการศึกษาปัจจุบัน ไม่แสดงรายชื่อนักเรียนคนอื่น</p>
+    </Panel>
+  </div>;
+}
+
+export default function RotcPage(){
+  const [boot,setBoot]=useState<Boot|null>(null);
+  const [loginError,setLoginError]=useState("");
+  const [booting,setBooting]=useState(true);
+  const [tab,setTab]=useState<Tab>("dashboard");
+  const [data,setData]=useState<any>(null);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [page,setPage]=useState(0);
+  const [query,setQuery]=useState("");
+  const [search,setSearch]=useState("");
+  const [rosterFilters,setRosterFilters]=useState({grade:"",company:"",platoon:"",squad:""});
+  const [rosterUnits,setRosterUnits]=useState<RosterUnit[]>([]);
+  const [rosterUnitsLoading,setRosterUnitsLoading]=useState(false);
+  const [rosterUnitsError,setRosterUnitsError]=useState("");
+  const [rosterExporting,setRosterExporting]=useState(false);
+  const [filters,setFilters]=useState({day:"",company:"1",platoon:"1",squad:"1"});
+  const [unitOptions,setUnitOptions]=useState<UnitChoice[]>([]);
+  const [unitsLoading,setUnitsLoading]=useState(false);
+  const [unitsError,setUnitsError]=useState("");
+  const [unitsRetry,setUnitsRetry]=useState(0);
+
+  const [attendance,setAttendance]=useState<Row[]|null>(null);
+  const [attendanceDirty,setAttendanceDirty]=useState(false);
+  const attendanceOriginalRef=useRef(new Map<string,string>());
+  const bulkOriginalRef=useRef<Map<string,string>|null>(null);
+  const [detail,setDetail]=useState<SummaryKey|null>(null);
+  const [volunteerFilter,setVolunteerFilter]=useState("");
+  const [editingStudent,setEditingStudent]=useState<Row|null>(null);
+  const [editingActivity,setEditingActivity]=useState<Row|null>(null);
+  const [showActivityHistory,setShowActivityHistory]=useState(false);
+  const [volForm,setVolForm]=useState<Row>(defaultVolunteer);
+  const [chosen,setChosen]=useState<string[]>([]);
+  const selectAllRef=useRef<HTMLInputElement>(null);
+  const [editingInstructor,setEditingInstructor]=useState<Row|null>(null);
+  const [bookCode,setBookCode]=useState("");
+  const [bookSearch,setBookSearch]=useState("");
+  const [bookChoices,setBookChoices]=useState<Row[]>([]);
+  const [bookChoicesLoading,setBookChoicesLoading]=useState(false);
+  const [bookChoicesError,setBookChoicesError]=useState("");
+  const [bookChoicesFetched,setBookChoicesFetched]=useState(false);
+  const [reportId,setReportId]=useState("");
+  const [activityOptions,setActivityOptions]=useState<Row[]>([]);
+  const [files,setFiles]=useState<File[]>([]);
+  const [uploadId,setUploadId]=useState("");
+  const [busyAction,setBusyAction]=useState(false);
+  const userRef=useRef("");
+  const cacheRef=useRef(new Map<string,{at:number;value:any}>());
+  const inFlightRef=useRef(new Map<string,Promise<any>>());
+  const seqRef=useRef(0);
+  const bootRef=useRef<Boot|null>(null);
+  bootRef.current=boot;
+
+  const api=useCallback(async (view:string,params:Record<string,string|number>={},opts?:{method?:"POST";body?:unknown;files?:FormData}):Promise<any>=>{
+    const {data:{session}}=await supabase.auth.getSession();
+    if(!session?.user?.id)throw new Error("กรุณาเข้าสู่ระบบ Google ของโรงเรียน");
+    if(userRef.current && userRef.current!==session.user.id)throw new Error("บัญชีผู้ใช้เปลี่ยนไป กรุณาเปิดหน้าใหม่");
+    const qs=new URLSearchParams({view,...Object.fromEntries(Object.entries(params).map(([key,value])=>[key,String(value)]))});
+    const isGet=!opts?.method;
+    const path=`/api/rotc${opts?.files?"/evidence":""}${isGet?`?${qs}`:""}`;
+    const cacheKey=`${session.user.id}:${path}`;
+    const cached=isGet?cacheRef.current.get(cacheKey):undefined;
+    if(cached&&Date.now()-cached.at<45000)return cached.value;
+    if(isGet&&inFlightRef.current.has(cacheKey))return inFlightRef.current.get(cacheKey)!;
+    const run=async()=>{
+    const response=await fetch(path,{method:isGet?"GET":"POST",cache:"no-store",headers:{Authorization:`Bearer ${session.access_token}`,...(opts?.files?{}:isGet?{}:{"Content-Type":"application/json"})},
+      body:isGet?undefined:opts?.files??JSON.stringify(opts?.body)});
+    const payload=await response.json().catch(()=>({error:"ข้อมูลตอบกลับไม่ถูกต้อง"}));
+    if(!response.ok)throw new Error(payload.error||`เกิดข้อผิดพลาด HTTP ${response.status}`);
+    if(isGet)cacheRef.current.set(cacheKey,{at:Date.now(),value:payload});
+    return payload;
+    };
+    if(!isGet)return run();
+    const promise=run();inFlightRef.current.set(cacheKey,promise);
+    try{return await promise;}finally{inFlightRef.current.delete(cacheKey);}
+  },[]);
+  const clearCache=useCallback(()=>cacheRef.current.clear(),[]);
+
+  useEffect(()=>{
+    let alive=true;
+    const init=async()=>{
+      setBooting(true);
+      try{
+        const {data:{session}}=await supabase.auth.getSession();
+        if(!alive)return;
+        if(!session){setLoginError("กรุณาเข้าสู่ระบบ Google Workspace ของโรงเรียนก่อน");return;}
+        userRef.current=session.user.id;
+        const user=await api("bootstrap");
+        if(!alive)return;
+        setBoot(user);
+        setTab("dashboard");
+        setVolForm({...defaultVolunteer,activity_date:dayNow()});setFilters(f=>({...f,day:dayNow(),company:user.company==="ทุกกองร้อย"?"1":user.company}));
+        if(user.role==="student")setBookCode(user.student?.student_code||"");
+      }catch(e){if(alive)setLoginError(friendly(e));}
+      finally{if(alive)setBooting(false);}
+    };
+    void init();
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
+      if(event==="SIGNED_OUT" || (session?.user.id&&userRef.current&&session.user.id!==userRef.current)){
+        userRef.current="";clearCache();setBoot(null);setLoginError("บัญชีเปลี่ยนหรือออกจากระบบแล้ว กรุณาเข้าสู่ระบบใหม่");
+      }
+    });
+    return ()=>{alive=false;subscription.unsubscribe();};
+  },[api,clearCache]);
+
+  const reload=useCallback(async (view:Tab,force=false)=>{
+    const current=bootRef.current;
+    if(!current)return;
+    const index=++seqRef.current;
+    if(force)clearCache();
+    if(view==="volunteers")setChosen([]); // selections never survive refetch/filter/page changes
+    setError("");setLoading(true);
+    try{
+      let result:any=null;
+      switch(view){
+        case "dashboard":result=await api(current.role==="teacher"?"dashboard":"book");break;
+        case "students":result=await api("students",{page,search,...rosterFilters});break;
+        case "attendance":return; // user requests a specific date/group before any database work
+        case "activities":result=await api("activities");break;
+        case "volunteers":result=await api("volunteers",{page,...(current.role==="teacher"&&volunteerFilter?{status:volunteerFilter}:{})});break;
+        case "evaluations":result=await api("evaluations",{page});break;
+        case "reports":result=await api("activities");setActivityOptions(result);break;
+        case "instructors":if(!current.isAdmin)throw new Error("เฉพาะแอดมิน นศท.");result=await api("instructors");break;
+        case "book":result=await api("book",current.role==="teacher"?{code:bookCode}:{});break;
+      }
+      if(index===seqRef.current)setData(result);
+    }catch(e){if(index===seqRef.current)setError(friendly(e));}
+    finally{if(index===seqRef.current)setLoading(false);}
+  },[api,page,search,rosterFilters,bookCode,volunteerFilter,clearCache]);
+
+  useEffect(()=>{
+    if(!boot)return;
+    if(tab==="attendance")return;
+    if(tab==="book"){
+      setData(null); // Do not show the previous student's private record while changing codes.
+      setError("");
+      if(boot.role==="teacher"&&!/^\d{5}$/.test(bookCode))return;
+    }
+    void reload(tab);
+  },[boot,tab,page,search,bookCode,reload]);
+
+  // Fetch only the fields needed to build dropdowns, and only while viewing the roster.
+  // The API scopes these options to the teacher's company on the server.
+  useEffect(()=>{
+    if(!boot||boot.role!=="teacher"||tab!=="students")return;
+    let active=true;
+    setRosterUnitsLoading(true);setRosterUnitsError("");
+    void api("studentFilterOptions").then(result=>{
+      if(active)setRosterUnits(Array.isArray(result?.rows)?result.rows:[]);
+    }).catch(e=>{
+      if(active){setRosterUnits([]);setRosterUnitsError(friendly(e));}
+    }).finally(()=>{if(active)setRosterUnitsLoading(false);});
+    return ()=>{active=false;};
+  },[boot,tab,api]);
+
+  // Teacher-only lookup: never fetch the whole school roster on app startup.
+  // A name or student-code search reads only 50 allowed students, debounced.
+  useEffect(()=>{
+    if(!boot||boot.role!=="teacher"||tab!=="book")return;
+    let alive=true;
+    const timer=setTimeout(()=>{
+      setBookChoicesLoading(true);
+      setBookChoicesError("");
+      void api("bookCandidates",bookSearch.trim()?{q:bookSearch.trim()}:{})
+        .then(result=>{if(alive){setBookChoices(Array.isArray(result?.rows)?result.rows:[]);setBookChoicesFetched(true);}})
+        .catch(e=>{if(alive){setBookChoices([]);setBookChoicesError(friendly(e));setBookChoicesFetched(true);}})
+        .finally(()=>{if(alive)setBookChoicesLoading(false);});
+    },250);
+    return ()=>{alive=false;clearTimeout(timer);};
+  },[boot,tab,bookSearch,api]);
+
+  useEffect(()=>{
+    if(!boot||boot.role!=="teacher"||tab!=="attendance")return;
+    let alive=true;
+    setUnitsLoading(true);setUnitsError("");
+    void api("units").then((value:unknown)=>{
+      if(!alive)return;
+      const groups=(Array.isArray(value)?value:[]).filter((x:UnitChoice)=>x&&x.company&&x.platoon&&x.squad) as UnitChoice[];
+      groups.sort((a,b)=>a.company.localeCompare(b.company,"th",{numeric:true})||
+        a.platoon.localeCompare(b.platoon,"th",{numeric:true})||a.squad.localeCompare(b.squad,"th",{numeric:true}));
+      setUnitOptions(groups);
+      setFilters(prev=>{
+        const company=groups.some(x=>x.company===prev.company)?prev.company:groups[0]?.company||"";
+        const matching=groups.filter(x=>x.company===company);
+        const platoon=matching.some(x=>x.platoon===prev.platoon)?prev.platoon:matching[0]?.platoon||"";
+        const samePlatoon=matching.filter(x=>x.platoon===platoon);
+        const squad=samePlatoon.some(x=>x.squad===prev.squad)?prev.squad:samePlatoon[0]?.squad||"";
+        return {...prev,company,platoon,squad};
+      });
+    }).catch(e=>{if(alive){setUnitOptions([]);setUnitsError(friendly(e));}})
+      .finally(()=>{if(alive)setUnitsLoading(false);});
+    return ()=>{alive=false;};
+  },[boot,tab,api,unitsRetry]);
+
+  const chooseUnit=(key:"company"|"platoon"|"squad",value:string)=>{
+    setAttendance(null);bulkOriginalRef.current=null;attendanceOriginalRef.current.clear();
+    setFilters(prev=>{
+      if(key==="squad")return {...prev,squad:value};
+      if(key==="company"){
+        const scoped=unitOptions.filter(x=>x.company===value);
+        const platoon=scoped[0]?.platoon||"";
+        return {...prev,company:value,platoon,squad:scoped.find(x=>x.platoon===platoon)?.squad||""};
+      }
+      const scoped=unitOptions.filter(x=>x.company===prev.company&&x.platoon===value);
+      return {...prev,platoon:value,squad:scoped[0]?.squad||""};
+    });
+  };
+  const uniqueUnits=(key:"company"|"platoon"|"squad")=>{
+    const inScope=unitOptions.filter(x=>key==="company"||x.company===filters.company)
+      .filter(x=>key!=="squad"||x.platoon===filters.platoon);
+    return Array.from(new Set(inScope.map(x=>x[key]))).sort((a,b)=>a.localeCompare(b,"th",{numeric:true}));
+  };
+  const rosterChoices=(key:"grade"|"company"|"platoon"|"squad")=>{
+    const units=rosterUnits.filter(r=>key==="grade"||!rosterFilters.grade||r.grade===rosterFilters.grade)
+      .filter(r=>!["platoon","squad"].includes(key)||!rosterFilters.company||r.company===rosterFilters.company)
+      .filter(r=>key!=="squad"||!rosterFilters.platoon||r.platoon===rosterFilters.platoon);
+    return [...new Set(units.map(r=>r[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"th",{numeric:true}));
+  };
+  const updateRosterFilter=(key:"grade"|"company"|"platoon"|"squad",value:string)=>{
+    setPage(0);
+    setRosterFilters(prev=>({
+      ...prev,[key]:value,
+      ...(key==="grade"?{company:"",platoon:"",squad:""}:{}),
+      ...(key==="company"?{platoon:"",squad:""}:{}),
+      ...(key==="platoon"?{squad:""}:{}),
+    }));
+  };
+
+  const selectTab=async(next:Tab,nextVolunteerFilter="")=>{
+    if(next===tab||busyAction)return;
+    if(attendanceDirty&&!await saConfirm("ยังไม่ได้บันทึกการเช็กชื่อ เปลี่ยนเมนูโดยไม่บันทึกหรือไม่?"))return;
+    seqRef.current++; // discard a slow response from the previous tab
+    setAttendanceDirty(false);setAttendance(null);bulkOriginalRef.current=null;attendanceOriginalRef.current.clear();
+    setDetail(null);setVolunteerFilter(next==="volunteers"?nextVolunteerFilter:"");
+    setData(null);setError("");setLoading(false);setPage(0);setChosen([]);setTab(next);
+  };
+  const mutate=async(payload:Row,onSuccess?:()=>void)=>{
+    setBusyAction(true);
+    try{
+      const answer=await api("",{},{method:"POST",body:payload});
+      clearCache();
+      onSuccess?.();
+      await Swal.fire({icon:"success",title:"บันทึกสำเร็จ",timer:950,showConfirmButton:false});
+      return answer;
+    }catch(e){await Swal.fire({icon:"error",title:"บันทึกไม่สำเร็จ",text:friendly(e)});return null;}
+    finally{setBusyAction(false);}
+  };
+  const loadAttendance=async()=>{
+    if(!filters.day||!unitOptions.some(x=>x.company===filters.company&&x.platoon===filters.platoon&&x.squad===filters.squad)){setError("กรุณาเลือกวันที่และสังกัดที่มีจริงในทะเบียน");return;}
+    const index=++seqRef.current;
+    setLoading(true);setError("");setAttendance(null);
+    bulkOriginalRef.current=null;attendanceOriginalRef.current.clear();
+    clearCache();
+    try{const response=await api("attendance",filters);if(index===seqRef.current){
+      attendanceOriginalRef.current=new Map((response.rows||[]).map((row:Row)=>[row.student_code,String(row.status||"")]));
+      setAttendance(response.rows);setAttendanceDirty(false);
+    }}
+    catch(e){if(index===seqRef.current)setError(friendly(e));}
+    finally{if(index===seqRef.current)setLoading(false);}
+  };
+  const applyAttendanceRows=(rows:Row[])=>{
+    setAttendance(rows);
+    setAttendanceDirty(rows.some(row=>String(row.status||"")!==(attendanceOriginalRef.current.get(row.student_code)||"")));
+  };
+  const markAllPresent=async()=>{
+    if(!attendance?.length||busyAction||loading)return;
+    if(attendance.some(row=>row.status&&row.status!=="PRESENT") &&
+      !await saConfirm("การเลือกมาทั้งหมดจะเปลี่ยนสถานะ ขาด ลา หรือป่วยที่เลือกไว้เป็น 'มาปกติ' ต้องการดำเนินการต่อหรือไม่?"))return;
+    if(!bulkOriginalRef.current)bulkOriginalRef.current=new Map(attendance.map(row=>[row.student_code,String(row.status||"")]));
+    applyAttendanceRows(attendance.map(row=>({...row,status:"PRESENT"})));
+  };
+  const cancelMarkAll=()=>{
+    if(!attendance||!bulkOriginalRef.current)return;
+    const original=bulkOriginalRef.current;
+    // Restore only records still marked PRESENT; preserve subsequent manual ABSENT/LEAVE/SICK selections.
+    applyAttendanceRows(attendance.map(row=>row.status==="PRESENT"?{...row,status:original.get(row.student_code)??""}:row));
+    bulkOriginalRef.current=null;
+  };
+  const saveAttendance=async()=>{
+    if(!attendance?.length)return;
+    const result=await mutate({action:"saveAttendance",...filters,marks:attendance.map(r=>({code:r.student_code,status:r.status}))});
+    if(result){
+      attendanceOriginalRef.current=new Map(attendance.map(row=>[row.student_code,String(row.status||"")]));
+      bulkOriginalRef.current=null;
+      setAttendanceDirty(false);
+    }
+  };
+  useEffect(()=>{
+    if(!detail)return;
+    const onEscape=(event:KeyboardEvent)=>{if(event.key==="Escape")setDetail(null);};
+    window.addEventListener("keydown",onEscape);
+    return ()=>window.removeEventListener("keydown",onEscape);
+  },[detail]);
+  const saveStudent=async()=>{
+    if(!editingStudent)return;
+    const result=await mutate({...editingStudent,action:"saveStudent"});
+    if(result){
+      setEditingStudent(null);
+      void reload("students",true);
+      // Newly added student units/grades must become available without leaving the tab.
+      void api("studentFilterOptions").then(v=>setRosterUnits(Array.isArray(v?.rows)?v.rows:[])).catch(()=>{});
+    }
+  };
+  const saveActivity=async()=>{
+    if(!editingActivity)return;
+    const result=await mutate({...editingActivity,action:"saveActivity"});
+    if(result){setEditingActivity(null);void reload("activities",true);}
+  };
+  const bulkApprove=async(status:string,ids:string[]=chosen)=>{
+    if(!ids.length||busyAction)return;
+    if(!await saConfirm(`ต้องการ${status==="APPROVED"?"อนุมัติ":"ไม่อนุมัติ"} ${ids.length} รายการหรือไม่?`))return;
+    const result=await mutate({action:"approve",ids,status});
+    if(result){setChosen([]);void reload("volunteers",true);}
+  };
+  const saveInstructor=async()=>{
+    if(!editingInstructor)return;
+    const result=await mutate({...editingInstructor,action:"saveInstructor"});
+    if(result){setEditingInstructor(null);void reload("instructors",true);}
+  };
+  const correctReview=async(row:Row)=>{
+    if(!boot?.isAdmin||busyAction)return;
+    const result=await Swal.fire({
+      title:"แก้ไขผลย้อนหลัง (แอดมิน)",
+      text:`${row.student_name} · ${row.activity_name}`,
+      icon:"warning",showCancelButton:true,confirmButtonText:"บันทึกการแก้ไข",cancelButtonText:"ยกเลิก",
+      width:580,
+      html:`<div style="text-align:left;display:grid;gap:10px;margin-top:12px">
+        <label>ผลอนุมัติ<select id="rotc-correct-pre" class="swal2-input" style="width:100%;margin:4px 0">
+          <option value="PENDING" ${row.pre_status==="PENDING"?"selected":""}>รออนุมัติ</option>
+          <option value="APPROVED" ${row.pre_status==="APPROVED"?"selected":""}>อนุมัติแล้ว</option>
+          <option value="REJECTED" ${row.pre_status==="REJECTED"?"selected":""}>ไม่อนุมัติ</option>
+        </select></label>
+        <label>ผลตรวจหลักฐาน<select id="rotc-correct-post" class="swal2-input" style="width:100%;margin:4px 0">
+          <option value="NOT_SUBMITTED" ${row.post_status==="NOT_SUBMITTED"?"selected":""}>ยังไม่ส่งหลักฐาน</option>
+          <option value="REVIEW" ${row.post_status==="REVIEW"?"selected":""}>รอตรวจหลักฐาน</option>
+          <option value="PASSED" ${row.post_status==="PASSED"?"selected":""}>ผ่าน</option>
+          <option value="FAILED" ${row.post_status==="FAILED"?"selected":""}>ไม่ผ่าน</option>
+        </select></label>
+        <label>ชั่วโมงที่รับรอง<input id="rotc-correct-hours" type="number" min="0" max="100" step="0.5" class="swal2-input" style="width:100%;margin:4px 0" value="${row.minutes_awarded==null?"":Number(row.minutes_awarded)/60}"/></label>
+        <label>เหตุผลในการแก้ไข (อย่างน้อย 10 ตัวอักษร)<textarea id="rotc-correct-reason" class="swal2-textarea" style="width:100%;margin:4px 0" maxlength="1000" placeholder="เช่น ตรวจสอบหลักฐานเพิ่มเติมแล้วพบการบันทึกผิด"></textarea></label>
+        <p style="color:#7c2d12;font-size:12px">เมื่อเปลี่ยนเป็นรออนุมัติหรือไม่อนุมัติ ผลตรวจและชั่วโมงที่เคยรับรองจะถูกยกเลิก แต่ภาพหลักฐานยังอยู่</p></div>`,
+      preConfirm:()=>{
+        const pre=(document.getElementById("rotc-correct-pre") as HTMLSelectElement)?.value;
+        const post=(document.getElementById("rotc-correct-post") as HTMLSelectElement)?.value;
+        const text=(document.getElementById("rotc-correct-hours") as HTMLInputElement)?.value;
+        const reason=(document.getElementById("rotc-correct-reason") as HTMLTextAreaElement)?.value.trim()||"";
+        if(reason.length<10){Swal.showValidationMessage("กรุณาให้เหตุผลอย่างน้อย 10 ตัวอักษร");return false;}
+        const hours=text===""?null:Number(text);
+        if(hours!==null&&(!Number.isFinite(hours)||hours<0||hours>100||!Number.isInteger(hours*60))){
+          Swal.showValidationMessage("ชั่วโมงต้องอยู่ระหว่าง 0–100 และแปลงเป็นนาทีเต็มได้");return false;
+        }
+        return {pre_status:pre,post_status:post,minutes_awarded:hours===null?null:Math.round(hours*60),reason};
+      },
+    });
+    if(!result.isConfirmed||!result.value)return;
+    const answer=await mutate({action:"correctReview",id:row.id,expected_updated_at:row.updated_at,...result.value});
+    if(answer)void reload("volunteers",true);
+  };
+  const showReviewAudit=async(row:Row)=>{
+    try{
+      const history=await api("reviewAudit",{id:row.id});
+      const rows=Array.isArray(history?.rows)?history.rows:[];
+      if(!rows.length)return Swal.fire("ยังไม่มีรายการแก้ไขย้อนหลัง","ระบบเริ่มบันทึกประวัติการแก้ไขตั้งแต่ SA55.7","info");
+      const esc=(value:unknown)=>String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\"/g,"&quot;").replace(/'/g,"&#39;");
+      await Swal.fire({title:"ประวัติการแก้ไขผล",width:680,confirmButtonText:"ปิด",html:
+        `<div style="max-height:55vh;overflow:auto;text-align:left">${rows.map((h:Row)=>`<div style="padding:12px;border-bottom:1px solid #ddd">
+          <strong>${esc(new Date(h.changed_at).toLocaleString("th-TH"))}</strong> · ${esc(h.actor_email)}<br/>
+          เหตุผล: ${esc(h.reason)}<br/>
+          ก่อน: ${esc(label(h.before_data?.pre_status))} / ${esc(label(h.before_data?.post_status))} / ${esc(h.before_data?.minutes_awarded==null?"ยังไม่รับรอง":minutesText(h.before_data?.minutes_awarded))}<br/>
+          หลัง: ${esc(label(h.after_data?.pre_status))} / ${esc(label(h.after_data?.post_status))} / ${esc(h.after_data?.minutes_awarded==null?"ยังไม่รับรอง":minutesText(h.after_data?.minutes_awarded))}
+        </div>`).join("")}</div>`});
+    }catch(e){await Swal.fire("ดูประวัติไม่สำเร็จ",friendly(e),"error");}
+  };
+  const evaluate=async(row:Row)=>{
+    if(row.pre_status!=="APPROVED")return;
+    const result=await Swal.fire({title:"ตรวจหลักฐานจิตอาสา",text:row.activity_name,icon:"question",input:"number",
+      inputValue:Math.round(Number(row.minutes_awarded??row.minutes_requested)/60*10)/10,inputLabel:"ชั่วโมงที่ให้จริง (ชั่วโมง)",showCancelButton:true,
+      confirmButtonText:"ผ่าน",denyButtonText:"ไม่ผ่าน",showDenyButton:true,cancelButtonText:"ยกเลิก",
+      inputValidator:(value)=>!Number.isFinite(Number(value))||Number(value)<=0||Number(value)>100?"ระบุมากกว่า 0 ถึง 100 ชั่วโมง":undefined});
+    if(!result.isConfirmed&&!result.isDenied)return;
+    const answer=await mutate({action:"evaluate",ids:[row.id],status:result.isConfirmed?"PASSED":"FAILED",minutes_awarded:Math.round(Number(result.value||0)*60)});
+    if(answer)void reload("volunteers",true);
+  };
+  const openEvidence=async(id:string)=>{
+    try{
+      const {data:{session}}=await supabase.auth.getSession();
+      if(!session)throw new Error("กรุณาเข้าสู่ระบบ");
+      const response=await fetch(`/api/rotc/evidence?id=${encodeURIComponent(id)}`,{headers:{Authorization:`Bearer ${session.access_token}`},cache:"no-store"});
+      const body=await response.json();
+      if(!response.ok)throw new Error(body.error||"เปิดหลักฐานไม่ได้");
+      if(!body.images?.length)return Swal.fire("ยังไม่มีภาพหลักฐาน","นักเรียนยังไม่ได้แนบภาพ","info");
+      const list=(body.images as {url:string}[]).map((x,i)=>`<a target="_blank" rel="noopener noreferrer" href="${x.url.replace(/&/g,"&amp;").replace(/\"/g,"&quot;")}" style="display:block;padding:8px;margin:6px;background:#e8f5e9;border-radius:10px;color:#14532d">ดูภาพหลักฐานที่ ${i+1}</a>`).join("");
+      await Swal.fire({title:"หลักฐานกิจกรรม",html:list,confirmButtonText:"ปิด"});
+    }catch(e){await Swal.fire("เปิดหลักฐานไม่สำเร็จ",friendly(e),"error");}
+  };
+  const submitEvidence=async()=>{
+    if(!uploadId||!files.length)return;
+    setBusyAction(true);
+    try{
+      const form=new FormData();form.append("id",uploadId);
+      files.forEach(file=>form.append("files",file));
+      const response=await api("",{},{method:"POST",files:form});
+      if(response?.ok){setFiles([]);setUploadId("");clearCache();await Swal.fire("ส่งหลักฐานสำเร็จ","ครูสามารถตรวจภาพและประเมินชั่วโมงจริงได้แล้ว","success");void reload("volunteers",true);}
+    }catch(e){await Swal.fire("ส่งหลักฐานไม่สำเร็จ",friendly(e),"error");}
+    finally{setBusyAction(false);}
+  };
+  const exportStudentRoster=async (scope:"all"|"filtered")=>{
+    if(!boot||boot.role!=="teacher"||rosterExporting)return;
+    setRosterExporting(true);
+    try{
+      // This endpoint returns every matching row, not only the 50 on the current page.
+      // For teachers, the server always restricts results to the authorized company.
+      const applied=scope==="filtered"?{...rosterFilters,search:query.trim()}:{};
+      const result=await api("studentRosterExport",applied);
+      if(!Array.isArray(result?.rows))throw new Error("ข้อมูลรายชื่อนักเรียนไม่ถูกต้อง");
+      if(result.rows.length===0){await Swal.fire("ไม่พบรายชื่อ","ไม่มีนักเรียนตรงกับตัวกรองที่เลือก","info");return;}
+      const ExcelJS=await import("exceljs");
+      const wb=new ExcelJS.Workbook();
+      wb.creator="CKW Activity - ROTC";
+      const ws=wb.addWorksheet("ทะเบียน นศท.");
+      const headerRow=4;
+      const scopeText=scope==="all"?"ทั้งหมดที่มีสิทธิ์":[
+        rosterFilters.grade?`ม.${rosterFilters.grade}`:"ทุกระดับชั้น",
+        rosterFilters.company?`กองร้อย ${rosterFilters.company}`:"ทุกกองร้อยที่มีสิทธิ์",
+        rosterFilters.platoon?`หมวด ${rosterFilters.platoon}`:"ทุกหมวด",
+        rosterFilters.squad?`หมู่ ${rosterFilters.squad}`:"ทุกหมู่",
+        query.trim()?`ค้นหา: ${query.trim()}`:"",
+      ].filter(Boolean).join(" | ");
+      ws.mergeCells("A1:J1");ws.getCell("A1").value=`ทะเบียนนักศึกษาวิชาทหาร โรงเรียนเชียงคำวิทยาคม ปีการศึกษา ${boot.year}`;
+      ws.getCell("A1").font={bold:true,size:16,color:{argb:"FF14532D"}};
+      ws.mergeCells("A2:J2");ws.getCell("A2").value=`ขอบเขต: ${scopeText}`;
+      ws.mergeCells("A3:J3");ws.getCell("A3").value=`รวม ${result.rows.length} คน · ออกรายงาน ${new Date().toLocaleString("th-TH",{timeZone:"Asia/Bangkok"})}`;
+      ws.addRow(["ลำดับ","รหัส นศท.","ชื่อ-สกุล","ชั้น","ห้อง","เลขที่","กองร้อย","หมวด","หมู่","อีเมล"]);
+      const safe=(value:unknown)=>{const v=String(value??"");return /^[=+\-@\t\r]/.test(v)?`'${v}`:v;};
+      const sorted=[...(result.rows as Row[])].sort((a,b)=>
+        String(a.grade_level||"").localeCompare(String(b.grade_level||""),"th",{numeric:true})||
+        String(a.classroom||"").localeCompare(String(b.classroom||""),"th",{numeric:true})||
+        String(a.class_no||"").localeCompare(String(b.class_no||""),"th",{numeric:true})||
+        String(a.student_code||"").localeCompare(String(b.student_code||""),"th",{numeric:true}));
+      sorted.forEach((r,i)=>ws.addRow([i+1,safe(r.student_code),safe(r.full_name),safe(r.grade_level),safe(r.classroom),safe(r.class_no),
+        safe(r.company),safe(r.platoon),safe(r.squad),safe(r.email)]));
+      const hdr=ws.getRow(headerRow);
+      hdr.font={bold:true,color:{argb:"FFFFFFFF"}};
+      hdr.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF14532D"}};
+      hdr.height=26;
+      [9,16,36,10,10,10,12,10,10,32].forEach((w,i)=>ws.getColumn(i+1).width=w);
+      for(let row=headerRow+1;row<=ws.rowCount;row++){
+        const cells=ws.getRow(row);
+        if(row%2===0)cells.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFF0FDF4"}};
+        cells.alignment={vertical:"middle"};
+      }
+      // Keep the code and class number as text, preserving leading zeroes.
+      [2,4,5,6,7,8,9].forEach(col=>ws.getColumn(col).numFmt="@");
+      ws.views=[{state:"frozen",ySplit:headerRow}];
+      ws.autoFilter={from:`A${headerRow}`,to:`J${headerRow}`};
+      const buffer=await wb.xlsx.writeBuffer();
+      const url=URL.createObjectURL(new Blob([new Uint8Array(buffer)],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+      const filename=scope==="all"?"All":`G${rosterFilters.grade||"All"}-C${rosterFilters.company||"All"}-P${rosterFilters.platoon||"All"}-S${rosterFilters.squad||"All"}`;
+      const anchor=document.createElement("a");anchor.href=url;anchor.download=`ROTC-Register-${boot.year}-${filename}.xlsx`;
+      document.body.appendChild(anchor);anchor.click();anchor.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),2000);
+      await Swal.fire({icon:"success",title:"สร้างไฟล์ Excel แล้ว",text:`ดาวน์โหลดรายชื่อ ${result.rows.length} คน (${scope==="all"?"ทั้งหมดตามสิทธิ์":"ตามตัวกรอง"})`,timer:1800,showConfirmButton:false});
+    }catch(e){await Swal.fire("ส่งออกทะเบียนไม่สำเร็จ",friendly(e),"error");}
+    finally{setRosterExporting(false);}
+  };
+
+  const exportReport=async()=>{
+    if(!reportId)return;
+    setBusyAction(true);
+    try{
+      const result=await api("report",{activity:reportId});
+      const columns=["รหัส นศท.","ชื่อ-สกุล","ชั้น","ห้อง","เลขที่","กิจกรรม","ชั่วโมงที่ขอ","ชั่วโมงจริง","สถานะอนุมัติ","ผลตรวจ"];
+      const stringify=(value:unknown)=>`"${String(value??"").replace(/^([=+\-@])/,"'$1").replace(/"/g,'""')}"`; // avoid Excel formula injection
+      const lines=[columns,...(result.rows||[]).map((r:Row)=>[r.student_code,r.full_name,r.grade_level,r.classroom,r.class_no,result.activity.title,
+        minutesText(r.minutes_requested),r.minutes_awarded==null?"":minutesText(r.minutes_awarded),label(r.pre_status),label(r.post_status)])];
+      const csv="\uFEFF"+lines.map((line:unknown[])=>line.map(stringify).join(",")).join("\r\n");
+      const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));
+      const anchor=document.createElement("a");anchor.href=url;anchor.download=`rotc-${boot?.year||"report"}.csv`;anchor.click();
+      setTimeout(()=>URL.revokeObjectURL(url),600);
+    }catch(e){await Swal.fire("ส่งออกรายงานไม่สำเร็จ",friendly(e),"error");}
+    finally{setBusyAction(false);}
+  };
+
+  const getReportData=async()=>{
+    if(!reportId)throw new Error("กรุณาเลือกกิจกรรม");
+    const result=await api("report",{activity:reportId});
+    if(!Array.isArray(result?.rows))throw new Error("ไม่มีข้อมูลรายงาน");
+    return result;
+  };
+  const exportXlsx=async()=>{
+    if(!reportId||busyAction)return;
+    setBusyAction(true);
+    try{
+      const result=await getReportData();
+      // Load ExcelJS only when someone requests a native .xlsx download.
+      const ExcelJS=await import("exceljs");
+      const workbook=new ExcelJS.Workbook();
+      const ws=workbook.addWorksheet("รายงานจิตอาสา");
+      ws.addRow([`รายงานกิจกรรมจิตอาสา นศท. ปีการศึกษา ${boot?.year||""}`]);
+      ws.addRow([`กิจกรรม: ${result.activity.title} | วันที่ ${result.activity.activity_date}`]);
+      ws.addRow(["รหัส นศท.","ชื่อ-สกุล","ชั้น","ห้อง","เลขที่","ชั่วโมงที่ขอ","ชั่วโมงที่รับรอง","ผลอนุมัติ","ผลตรวจ"]);
+      const safe=(value:unknown)=>{
+        const val=String(value??"");
+        return /^[=+\-@\t\r]/.test(val)?`'${val}`:val;
+      };
+      for(const row of result.rows as Row[]){ws.addRow([
+        safe(row.student_code),safe(row.full_name),safe(row.grade_level),safe(row.classroom),safe(row.class_no),
+        Number(row.minutes_requested||0)/60,row.minutes_awarded==null?"":Number(row.minutes_awarded)/60,
+        label(row.pre_status),label(row.post_status)
+      ]);}
+      ws.getRow(3).font={bold:true,color:{argb:"FFFFFFFF"}};
+      ws.getRow(3).fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF14532D"}};
+      [18,33,12,12,10,18,18,20,20].forEach((n,i)=>ws.getColumn(i+1).width=n);
+      ws.views=[{state:"frozen",ySplit:3}];
+      ws.autoFilter={from:"A3",to:"I3"};
+      const buffer=await workbook.xlsx.writeBuffer();
+      const url=URL.createObjectURL(new Blob([new Uint8Array(buffer)],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+      const anchor=document.createElement("a");anchor.href=url;anchor.download=`ROTC-${boot?.year||"report"}-${reportId.slice(0,8)}.xlsx`;anchor.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch(e){await Swal.fire("ส่งออก Excel ไม่สำเร็จ",friendly(e),"error");}
+    finally{setBusyAction(false);}
+  };
+  const printReport=async()=>{
+    if(!reportId||busyAction)return;
+    const popup=window.open("","_blank"); // Must be opened synchronously on the button click.
+    if(!popup){await Swal.fire("เปิดหน้าพิมพ์ไม่ได้","กรุณาอนุญาต Pop-up สำหรับ localhost แล้วกดอีกครั้ง","warning");return;}
+    popup.document.write('<!doctype html><html lang="th"><meta charset="utf-8"><title>กำลังสร้างรายงาน</title><p>กำลังสร้างรายงาน…</p></html>');
+    setBusyAction(true);
+    try{
+      const result=await getReportData();
+      const escape=(v:unknown)=>String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+      const body=(result.rows as Row[]).map((r,i)=>`<tr><td>${i+1}</td><td>${escape(r.student_code)}</td><td>${escape(r.full_name)}</td><td>${escape(r.grade_level)}/${escape(r.classroom)}</td><td>${escape(minutesText(r.minutes_requested))}</td><td>${r.minutes_awarded==null?"-":escape(minutesText(r.minutes_awarded))}</td><td>${escape(label(r.pre_status))}</td><td>${escape(label(r.post_status))}</td></tr>`).join("");
+      const html=`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>รายงานจิตอาสา นศท.</title><style>
+        body{font-family:Tahoma,Arial,sans-serif;color:#111827;margin:24px}h1{font-size:20px}p{font-size:12px}
+        table{width:100%;border-collapse:collapse;font-size:11px}th,td{border:1px solid #94a3b8;padding:5px;text-align:left}
+        th{background:#dcfce7}thead{display:table-header-group}tr{break-inside:avoid}
+        button{margin:12px 0;padding:10px 15px;background:#166534;color:white;border:0;border-radius:6px;cursor:pointer}
+        @page{size:A4 landscape;margin:13mm}@media print{button{display:none}body{margin:0}}
+        </style></head><body><h1>รายงานกิจกรรมจิตอาสา นศท.</h1>
+        <p>ปีการศึกษา ${escape(boot?.year)} · กิจกรรม: ${escape(result.activity.title)} · วันที่ ${escape(result.activity.activity_date)} · จำนวน ${result.rows.length} รายการ</p>
+        <button onclick="window.print()">พิมพ์ / บันทึกเป็น PDF</button>
+        <table><thead><tr><th>ลำดับ</th><th>รหัส</th><th>ชื่อ-สกุล</th><th>ชั้น/ห้อง</th><th>ชม.ที่ขอ</th><th>ชม.รับรอง</th><th>อนุมัติ</th><th>ตรวจ</th></tr></thead><tbody>${body}</tbody></table></body></html>`;
+      popup.document.open();popup.document.write(html);popup.document.close();popup.focus();
+    }catch(e){popup.close();await Swal.fire("สร้างรายงานไม่สำเร็จ",friendly(e),"error");}
+    finally{setBusyAction(false);}
+  };
+
+  const options=boot?.role==="teacher"?(boot.isAdmin?[...teacherTabs,{key:"instructors" as Tab,title:"ครูผู้กำกับ",icon:"🛡️"}]:teacherTabs):studentTabs;
+  const selectableIds=pendingIdsOnPage(tab==="volunteers"&&boot?.role==="teacher"&&Array.isArray(data)?data:[]);
+  const selectedCount=selectableIds.filter((id:string)=>chosen.includes(id)).length;
+  const allSelected=selectableIds.length>0&&selectedCount===selectableIds.length;
+  useEffect(()=>{if(selectAllRef.current)selectAllRef.current.indeterminate=selectedCount>0&&!allSelected;},[selectedCount,allSelected]);
+
+  return <main className="min-h-screen bg-[#f0fdf4] pb-16 text-slate-900">
+    <header className="bg-gradient-to-r from-green-950 via-green-900 to-emerald-800 px-4 py-5 text-white shadow">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+        <div><Link href="/ckw-activity" className="text-xs font-bold text-green-100 underline underline-offset-4">← CKW Activity</Link>
+          <p className="mt-2 text-xs font-bold text-emerald-100">โรงเรียนเชียงคำวิทยาคม</p>
+          <h1 className="text-2xl font-black">🛡️ ระบบนักศึกษาวิชาทหาร (นศท.)</h1>
+          <p className="text-sm text-green-100">ทะเบียน · เช็กชื่อ · จิตอาสา · ประวัติและผลกิจกรรม</p></div>
+        {boot&&<div className="rounded-xl border border-green-500 bg-green-900 px-3 py-2 text-sm font-semibold">
+          {boot.role==="teacher"?`ครูผู้กำกับ ${boot.teacherName}`:`นศท. ${boot.student?.full_name||""}`}<span className="block text-xs text-green-100">ปีการศึกษา {boot.year}</span></div>}
+      </div>
+    </header>
+    <div className="mx-auto max-w-6xl space-y-4 px-3 py-5 sm:px-5">
+      {booting?<div className="rounded-2xl border border-green-200 bg-white p-8 text-center font-semibold text-green-900">กำลังเปิดระบบ นศท. …</div>:
+        loginError?<Panel title="เข้าสู่ระบบ นศท."><p className="mb-4 text-red-800">{loginError}</p><Link href="/login" className={btn}>เข้าสู่ระบบ Google Workspace</Link></Panel>:
+      boot&&<>
+        <nav aria-label="เมนู นศท." className="flex gap-2 overflow-x-auto rounded-2xl border border-green-200 bg-white p-2 shadow-sm">
+          {boot.isAdmin&&<Link prefetch={false} className="shrink-0 rounded-xl bg-green-950 px-4 py-2 text-white" href="/rotc/import">นำเข้า Excel</Link>}
+          {options.map(item=><button key={item.key} type="button" onClick={()=>void selectTab(item.key)}
+            aria-current={tab===item.key?"page":undefined}
+            className={`shrink-0 rounded-xl px-3 py-2.5 text-sm font-bold ${tab===item.key?"bg-green-800 text-white":"bg-green-50 text-green-950 hover:bg-green-100"}`}>{item.icon} {item.title}</button>)}
+        </nav>
+        {error&&<div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-semibold text-red-900">{error}</div>}
+        {loading&&<div role="status" className="text-xs font-medium text-green-900">กำลังอ่านข้อมูลเฉพาะเมนูนี้…</div>}
+
+        {tab==="dashboard"&&boot.role==="student"&&data&&<RotcStudentDashboard book={data} navigate={(next)=>void selectTab(next)}/>}
+        {tab==="dashboard"&&boot.role==="teacher"&&<RotcDashboard stats={data as DashboardStats|null} year={boot.year} threshold={boot.passActivities}
+          allCompanies={boot.company==="ทุกกองร้อย"} loading={loading} refresh={()=>void reload("dashboard",true)} onOpenDetail={setDetail}/>}
+
+        {tab==="attendance"&&boot.role==="teacher"&&<Panel title="เช็กชื่อ นศท. ประจำวัน" side={<button className={altBtn} disabled={loading||busyAction||attendanceDirty||unitsLoading||!unitOptions.length||!filters.day||!filters.company||!filters.platoon||!filters.squad} onClick={()=>void loadAttendance()}>🔍 เรียกรายชื่อ</button>}>
+          <fieldset disabled={loading||busyAction||attendanceDirty||unitsLoading||!unitOptions.length} className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Field title="วันที่"><input className={inputCls} type="date" value={filters.day} onChange={e=>{setAttendance(null);bulkOriginalRef.current=null;attendanceOriginalRef.current.clear();setFilters({...filters,day:e.target.value})}}/></Field>
+            <Field title="กองร้อย"><select aria-label="เลือกกองร้อย" className={inputCls} value={filters.company} disabled={boot.company!=="ทุกกองร้อย"} onChange={e=>chooseUnit("company",e.target.value)}>
+              {!unitOptions.length&&<option value="">กำลังโหลดสังกัด…</option>}
+              {uniqueUnits("company").map(value=><option key={value} value={value}>กองร้อย {value}</option>)}
+            </select></Field>
+            <Field title="หมวด"><select aria-label="เลือกหมวด" className={inputCls} value={filters.platoon} onChange={e=>chooseUnit("platoon",e.target.value)}>
+              {uniqueUnits("platoon").map(value=><option key={value} value={value}>หมวด {value}</option>)}
+            </select></Field>
+            <Field title="หมู่"><select aria-label="เลือกหมู่" className={inputCls} value={filters.squad} onChange={e=>chooseUnit("squad",e.target.value)}>
+              {uniqueUnits("squad").map(value=><option key={value} value={value}>หมู่ {value}</option>)}
+            </select></Field>
+          </fieldset>
+          {unitsLoading&&<p role="status" className="mt-3 text-sm font-semibold text-green-900">กำลังอ่านรายการกองร้อย หมวด และหมู่ที่มีจริงในทะเบียน…</p>}
+          {unitsError&&<div role="alert" className="mt-3 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">{unitsError} <button type="button" className="ml-2 font-black underline" onClick={()=>setUnitsRetry(v=>v+1)}>ลองใหม่</button></div>}
+          {!unitsLoading&&!unitsError&&!unitOptions.length&&<p className="mt-3 text-sm font-bold text-amber-900">ไม่มีรายชื่อในสังกัดที่ได้รับอนุญาต กรุณาตรวจทะเบียนหรือสิทธิ์ครูผู้กำกับ</p>}
+          {unitOptions.length>0&&<p className="mt-3 text-xs font-semibold text-slate-600">แสดงเฉพาะสังกัดที่มีนักเรียนในปี {boot.year} · เปลี่ยนกองร้อยแล้วระบบจะเลือกหมวด/หมู่ที่มีจริงให้อัตโนมัติ</p>}
+          {attendanceDirty&&<button disabled={busyAction} className={altBtn} onClick={async()=>{if(await saConfirm("ยังไม่ได้บันทึก ต้องการยกเลิกการแก้ไขหรือไม่?")){setAttendanceDirty(false);setAttendance(null);bulkOriginalRef.current=null;attendanceOriginalRef.current.clear()}}}>ยกเลิกการแก้ไข</button>}
+          {attendance&&<><div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 md:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-black text-green-950">รายชื่อ {attendance.length} คน · เลือกสถานะแล้ว {attendance.filter(r=>r.status).length} คน</p>
+              <p role="status" className="text-sm font-semibold text-slate-700">มา {attendance.filter(r=>r.status==="PRESENT").length} · ขาด {attendance.filter(r=>r.status==="ABSENT").length} · ลา {attendance.filter(r=>r.status==="LEAVE").length} · ป่วย {attendance.filter(r=>r.status==="SICK").length}</p>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" className={btn} disabled={busyAction||loading||!attendance.length||attendance.every(r=>r.status==="PRESENT")}
+                onClick={()=>void markAllPresent()}>✅ มาทั้งหมด</button>
+              <button type="button" className={altBtn} disabled={busyAction||loading||!bulkOriginalRef.current}
+                onClick={cancelMarkAll}>↶ ยกเลิกมาทั้งหมด</button>
+              <button type="button" className={btn} onClick={()=>void saveAttendance()}
+                disabled={busyAction||loading||!attendance.length||attendance.some(r=>!r.status)}>{busyAction?"กำลังบันทึก…":"💾 บันทึกการเช็กชื่อ"}</button>
+            </div>
+            {attendance.some(r=>!r.status)&&<p className="mt-2 text-sm font-bold text-amber-900">ยังไม่ได้เลือกสถานะ {attendance.filter(r=>!r.status).length} คน กรุณาเลือกให้ครบก่อนบันทึก</p>}
+            <p className="mt-2 text-xs font-medium text-slate-700">ปุ่ม “ยกเลิกมาทั้งหมด” ย้อนคืนเฉพาะการเลือกแบบกลุ่มครั้งนี้ ไม่ลบข้อมูลที่เคยบันทึกใน Supabase</p>
+          </div>
+            <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="bg-green-100 text-green-950"><tr><th scope="col" className="p-3 text-center">ลำดับ</th><th scope="col" className="p-3 text-left">รหัส นศท.</th><th scope="col" className="p-3 text-left">ชื่อ-สกุล</th><th scope="col" className="p-3 text-center">ชั้น/ห้อง</th><th scope="col" className="p-3 text-center">เลขที่</th><th scope="col" className="p-3 text-left">การมาเรียน</th></tr></thead>
+              <tbody>{attendance.map((s,i)=><tr key={s.student_code} className="border-b border-slate-100"><td className="p-3 text-center font-mono text-slate-700">{i+1}</td><td className="p-3 font-mono">{s.student_code}</td><td className="p-3 font-semibold">{s.full_name}</td><td className="p-3 text-center">{s.grade_level}/{s.classroom}</td><td className="p-3 text-center">{s.class_no||"–"}</td><td className="p-2"><select aria-label={`สถานะ ${s.full_name}`} className={inputCls} disabled={busyAction||loading} value={s.status} onChange={e=>applyAttendanceRows(attendance.map((a,index)=>index===i?{...a,status:e.target.value}:a))}><option value="">เลือกสถานะ</option>{["PRESENT","ABSENT","LEAVE","SICK"].map(status=><option key={status} value={status}>{label(status)}</option>)}</select></td></tr>)}</tbody>
+              </table>{!attendance.length&&<p className="p-5 text-center text-slate-600">ไม่พบรายชื่อในกองร้อย/หมวด/หมู่ที่เลือก</p>}</div></>}
+          {!attendance&&<p className="mt-4 text-sm text-slate-600">เลือกวันที่และสังกัด จากนั้นกดเรียกรายชื่อ ข้อมูลไม่ถูกโหลดทั้งโรงเรียนโดยอัตโนมัติ</p>}
+        </Panel>}
+
+        {tab==="students"&&boot.role==="teacher"&&<Panel title="ทะเบียนนักศึกษาวิชาทหาร" side={<button className={btn} onClick={()=>setEditingStudent({...defaultStudent,company:boot.company==="ทุกกองร้อย"?"1":boot.company})}>+ เพิ่ม นศท.</button>}>
+          <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 md:p-4">
+            <h3 className="mb-3 text-sm font-black text-green-950">🔎 กรองทะเบียนก่อนดาวน์โหลด Excel</h3>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Field title="ระดับชั้น"><select aria-label="กรองระดับชั้น" className={inputCls} value={rosterFilters.grade} onChange={e=>updateRosterFilter("grade",e.target.value)}>
+                <option value="">ทุกระดับชั้น</option>{rosterChoices("grade").map(v=><option key={v} value={v}>ม.{v}</option>)}
+              </select></Field>
+              <Field title="กองร้อย"><select aria-label="กรองกองร้อย" className={inputCls} value={rosterFilters.company} onChange={e=>updateRosterFilter("company",e.target.value)}>
+                <option value="">ทุกกองร้อยตามสิทธิ์</option>{rosterChoices("company").map(v=><option key={v} value={v}>กองร้อย {v}</option>)}
+              </select></Field>
+              <Field title="หมวด"><select aria-label="กรองหมวด" className={inputCls} value={rosterFilters.platoon} onChange={e=>updateRosterFilter("platoon",e.target.value)}>
+                <option value="">ทุกหมวด</option>{rosterChoices("platoon").map(v=><option key={v} value={v}>หมวด {v}</option>)}
+              </select></Field>
+              <Field title="หมู่"><select aria-label="กรองหมู่" className={inputCls} value={rosterFilters.squad} onChange={e=>updateRosterFilter("squad",e.target.value)}>
+                <option value="">ทุกหมู่</option>{rosterChoices("squad").map(v=><option key={v} value={v}>หมู่ {v}</option>)}
+              </select></Field>
+            </div>
+            {rosterUnitsLoading&&<p role="status" className="mt-2 text-xs text-green-900">กำลังอ่านรายการตัวกรองจากทะเบียน…</p>}
+            {rosterUnitsError&&<p role="alert" className="mt-2 text-xs text-red-800">อ่านตัวเลือกไม่สำเร็จ: {rosterUnitsError}</p>}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button type="button" className={altBtn} disabled={rosterExporting} onClick={()=>{setPage(0);setRosterFilters({grade:"",company:"",platoon:"",squad:""});setSearch("");setQuery("");}}>ล้างตัวกรอง</button>
+              <button type="button" className={btn} disabled={rosterExporting||loading} onClick={()=>void exportStudentRoster("all")}>⬇ ดาวน์โหลด Excel ทั้งหมด</button>
+              <button type="button" className={altBtn} disabled={rosterExporting||loading} onClick={()=>void exportStudentRoster("filtered")}>⬇ ดาวน์โหลด Excel ตามตัวกรอง</button>
+              {rosterExporting&&<span role="status" className="text-sm font-semibold text-green-900">กำลังสร้างไฟล์ Excel…</span>}
+            </div>
+            <p className="mt-2 text-xs text-slate-700">ส่งออกครบทุกหน้าตามสิทธิ์ของครู ไม่จำกัดเฉพาะ 50 คนที่แสดงอยู่ · เลขที่ใช้ข้อมูลเดิมในทะเบียน</p>
+          </div>
+          <form className="mb-4 flex gap-2" onSubmit={e=>{e.preventDefault();setPage(0);setSearch(query);}}>
+            <input className={inputCls} placeholder="ค้นหารหัส 5 หลัก หรือชื่อ-สกุล" value={query} onChange={e=>setQuery(e.target.value)}/>
+            <button className={btn}>ค้นหา</button>
+          </form>
+          <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="bg-green-100 text-green-950"><tr>
+            <th className="p-3 text-center">ลำดับ</th><th className="p-3 text-left">รหัส</th><th className="p-3 text-left">ชื่อ-สกุล</th><th className="p-3 text-center">ชั้น/ห้อง</th><th className="p-3 text-center">เลขที่</th><th className="p-3 text-center">กองร้อย/หมวด/หมู่</th><th className="p-3 text-center">แก้ไข</th>
+          </tr></thead>
+            <tbody>{(data?.rows||[]).map((s:Row,i:number)=><tr key={s.student_code} className="border-b border-slate-200">
+              <td className="p-3 text-center text-slate-600">{page*50+i+1}</td><td className="p-3 font-mono">{s.student_code}</td><td className="p-3 font-semibold">{s.full_name}</td>
+              <td className="p-3 text-center">{s.grade_level}/{s.classroom}</td><td className="p-3 text-center">{s.class_no||"–"}</td>
+              <td className="p-3 text-center">{s.company}/{s.platoon}/{s.squad}</td>
+              <td className="p-3 text-center"><button type="button" className="font-bold text-blue-800 underline" onClick={()=>setEditingStudent(s)}>แก้ไข</button></td>
+            </tr>)}</tbody></table></div>
+          <div className="mt-4 flex items-center justify-between text-sm"><span>ตรงตามตัวกรอง {data?.total??"–"} คน</span><div className="flex gap-2"><button className={altBtn} disabled={page===0} onClick={()=>{setChosen([]);setPage(page-1)}}>ก่อนหน้า</button><span className="p-2">หน้า {page+1}</span><button className={altBtn} disabled={(page+1)*50>=(data?.total||0)} onClick={()=>{setChosen([]);setPage(page+1)}}>ถัดไป</button></div></div>
+        </Panel>}
+
+        {tab==="activities"&&<Panel title={boot.role==="teacher"?(showActivityHistory?"กิจกรรมจิตอาสาทั้งหมด / ประวัติ":"ประกาศกิจกรรมจิตอาสา — รายการหลัก"):"กิจกรรมจิตอาสาที่เปิดรับสมัคร"} side={boot.role==="teacher"?<div className="flex flex-wrap gap-2">
+          <button type="button" className={altBtn} aria-pressed={showActivityHistory} onClick={()=>setShowActivityHistory(v=>!v)}>{showActivityHistory?"← กลับรายการหลัก":`📚 ดูทุกกิจกรรม / ประวัติ (${Array.isArray(data)?data.length:0})`}</button>
+          <button type="button" className={btn} onClick={()=>setEditingActivity({...defaultActivity,activity_date:dayNow(),company:boot.company==="ทุกกองร้อย"?"ทุกกองร้อย":boot.company})}>+ ประกาศกิจกรรม</button>
+        </div>:undefined}>
+          {boot.role==="teacher"&&<p className="mb-4 text-sm text-slate-700">{showActivityHistory?"แสดงทั้งกิจกรรมปัจจุบันและประวัติที่ซ่อนไว้ สามารถนำกลับมาแสดงได้โดยไม่ต้องสร้างประกาศใหม่":"กิจกรรมที่ซ่อนจะไม่อยู่ในรายการหลัก แต่ยังเก็บประวัติ ผลการสมัคร และรายงานทั้งหมดไว้"} · เรียงเวลาโพสต์ล่าสุดก่อน</p>}
+          <div className="grid gap-3 md:grid-cols-2">{(Array.isArray(data)?data:[])
+            .filter((act:Row)=>boot.role!=="teacher"||showActivityHistory||!act.archived_at)
+            .map((act:Row)=><div key={act.id} className={`rounded-2xl border p-4 ${act.archived_at?"border-slate-200 bg-slate-50":"border-green-200 bg-green-50"}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><Pill status={act.status}/>{act.archived_at&&<span className="rounded-lg bg-slate-200 px-2 py-1 text-xs font-bold text-slate-800">ซ่อนจากรายการหลัก</span>}</div><span className="text-xs font-semibold text-green-900">{minutesText(act.minutes)}</span></div>
+            <h3 className="mt-2 font-black text-green-950">{act.title}</h3><p className="mt-1 text-sm text-slate-700">{act.activity_date} · {act.location}</p>
+            <p className="mt-1 text-xs text-slate-700">กองร้อย {act.company} · รับ {act.capacity} · ลงทะเบียนแล้ว {act.registered||0}</p>
+            <div className="mt-3 flex flex-wrap gap-2">{boot.role==="teacher"?<>
+              <button type="button" className={altBtn} disabled={busyAction} onClick={()=>setEditingActivity(act)}>แก้ไข</button>
+              <button type="button" disabled={busyAction} className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-50 disabled:opacity-50" onClick={async()=>{
+                if(!act.archived_at&&act.status!=="CLOSED")return void Swal.fire({icon:"warning",title:"กรุณาปิดรับสมัครก่อน",text:"แก้ไขกิจกรรมเป็น 'ปิดรับสมัคร' ก่อนซ่อน เพื่อไม่ให้นักเรียนสมัครกิจกรรมที่จบแล้ว"});
+                if(!await saConfirm(act.archived_at?`นำกิจกรรม “${act.title}” กลับมาแสดงในรายการหลักหรือไม่?`:`ซ่อนกิจกรรม “${act.title}” จากรายการหลักหรือไม่? (ประวัติและผลการสมัครจะไม่ถูกลบ)`))return;
+                const r=await mutate({action:"setActivityArchived",id:act.id,archived:!act.archived_at});if(r)void reload("activities",true);
+              }}>{act.archived_at?"↩ แสดงอีกครั้ง":"📁 ซ่อนจากรายการหลัก"}</button>
+              <button type="button" disabled={busyAction} className="rounded-xl border border-red-200 bg-white px-3 py-2 text-sm font-bold text-red-800 disabled:opacity-50" onClick={async()=>{if(!await saConfirm(`ลบประกาศ ${act.title} หรือไม่?`))return;const r=await mutate({action:"deleteActivity",id:act.id});if(r)void reload("activities",true);}}>ลบ</button>
+            </>:<button type="button" className={btn} disabled={busyAction||act.registered>=act.capacity} onClick={async()=>{if(!await saConfirm(`สมัครกิจกรรม ${act.title} หรือไม่?`))return;const r=await mutate({action:"signup",activityId:act.id});if(r)void reload("activities",true);}}>สมัครกิจกรรม</button>}</div>
+          </div>)}{!loading&&Array.isArray(data)&&!data.some((act:Row)=>boot.role!=="teacher"||showActivityHistory||!act.archived_at)&&<div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-slate-700 md:col-span-2"><p>ไม่มีประกาศในรายการหลัก</p>{boot.role==="teacher"&&<button type="button" className="mt-3 font-bold text-green-800 underline" onClick={()=>setShowActivityHistory(true)}>เปิดดูทุกกิจกรรมและประวัติที่ซ่อน</button>}</div>}</div>
+        </Panel>}
+
+        {tab==="volunteers"&&<div className="space-y-4">
+          {boot.role==="student"&&<Panel title="บันทึกจิตอาสาที่ทำด้วยตนเอง">
+            <form className="grid gap-3 md:grid-cols-2" onSubmit={async e=>{e.preventDefault();const r=await mutate({...volForm,action:"selfVolunteer"});if(r){setVolForm({...defaultVolunteer,activity_date:dayNow()});void reload("volunteers",true);}}}>
+              <Field title="ชื่อกิจกรรม"><input className={inputCls} required maxLength={200} value={volForm.activity_name} onChange={e=>setVolForm({...volForm,activity_name:e.target.value})}/></Field>
+              <Field title="ประเภท"><select className={inputCls} value={volForm.activity_type} onChange={e=>setVolForm({...volForm,activity_type:e.target.value})}><option value="INTERNAL">จิตอาสาภายในสถานศึกษา</option><option value="EXTERNAL">จิตอาสาภายนอกสถานศึกษา</option></select></Field>
+              <Field title="สถานที่"><input className={inputCls} required value={volForm.location} onChange={e=>setVolForm({...volForm,location:e.target.value})}/></Field>
+              <Field title="วันที่"><input type="date" className={inputCls} value={volForm.activity_date} onChange={e=>setVolForm({...volForm,activity_date:e.target.value})}/></Field>
+              <Field title="จำนวนชั่วโมง"><input type="number" min="0.5" max="24" step="0.5" className={inputCls} value={volForm.minutes/60} onChange={e=>setVolForm({...volForm,minutes:Math.round(Number(e.target.value)*60)})}/></Field>
+              <div className="flex items-end"><button disabled={busyAction} className={btn}>ส่งขออนุมัติ</button></div>
+            </form></Panel>}
+          <Panel title={boot.role==="teacher"?"อนุมัติและตรวจหลักฐานจิตอาสา":"ประวัติกิจกรรมของฉัน"} side={boot.role==="teacher"?<div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-green-950" role="status">เลือกแล้ว {chosen.length} รายการ</span>
+            <button type="button" className={btn} disabled={!chosen.length||busyAction||loading} onClick={()=>void bulkApprove("APPROVED")}>✓ อนุมัติที่เลือก ({chosen.length})</button>
+            <button type="button" className={altBtn} disabled={!chosen.length||busyAction||loading} onClick={()=>void bulkApprove("REJECTED")}>✕ ไม่อนุมัติ ({chosen.length})</button></div>:undefined}>
+            {boot.role==="teacher"&&<div className="mb-4 max-w-sm"><Field title="กรองสถานะรายการจิตอาสา"><select className={inputCls} aria-label="กรองสถานะจิตอาสา" value={volunteerFilter}
+              onChange={e=>{setPage(0);setChosen([]);setVolunteerFilter(e.target.value)}}>
+              <option value="">ทุกรายการ</option><option value="PENDING">รออนุมัติ</option><option value="APPROVED">อนุมัติแล้ว</option>
+              <option value="REJECTED">ไม่อนุมัติ</option><option value="NEEDS_EVIDENCE">รอหลักฐาน/ตรวจทั้งหมด</option><option value="NOT_SUBMITTED">ยังไม่ส่งหลักฐาน</option><option value="REVIEW">ส่งหลักฐานแล้วรอตรวจ</option>
+              <option value="PASSED">ตรวจผ่านแล้ว</option><option value="FAILED">ตรวจไม่ผ่าน</option>
+            </select></Field></div>}
+            {boot.role==="teacher"&&<div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-green-200 bg-green-50 p-3">
+              <label className="flex cursor-pointer items-center gap-2 font-black text-green-950">
+                <input ref={selectAllRef} type="checkbox" aria-label="เลือกทั้งหมดในหน้านี้เฉพาะรายการรออนุมัติ"
+                  className="size-5 accent-green-800" disabled={loading||busyAction||selectableIds.length===0}
+                  checked={allSelected} onChange={e=>setChosen(p=>updateSelectionOnPage(p,selectableIds,e.target.checked))}/>
+                เลือกทั้งหมดในหน้านี้ ({selectableIds.length} รายการที่รออนุมัติ)
+              </label>
+              <button type="button" className={altBtn} disabled={!chosen.length||busyAction||loading}
+                onClick={()=>setChosen([])}>ยกเลิกการเลือกทั้งหมด</button>
+              <span className="text-xs font-semibold text-slate-700">เลือกแล้ว {selectedCount}/{selectableIds.length} · เฉพาะรายการที่เห็นในหน้านี้ ไม่รวมหน้าถัดไป</span>
+            </div>}
+            <div className="space-y-3">{(Array.isArray(data)?data:[]).map((r:Row)=><div key={r.id} className="rounded-xl border border-slate-200 p-3">
+              <div className="flex items-start gap-2">{boot.role==="teacher"&&r.pre_status==="PENDING"&&<input type="checkbox" aria-label={`เลือกรายการ ${r.activity_name}`} className="mt-1 size-5" checked={chosen.includes(r.id)} onChange={e=>setChosen(p=>e.target.checked?[...p,r.id]:p.filter(x=>x!==r.id))}/>}
+                <div className="min-w-0 flex-1"><strong>{r.activity_name}</strong><p className="text-sm text-slate-700">{boot.role==="teacher"?`${r.student_name} (${r.student_code}) · `:""}{r.activity_date} · {minutesText(r.minutes_requested)}</p>
+                  <div className="mt-1 flex flex-wrap gap-2"><Pill status={r.pre_status}/><Pill status={r.post_status}/>{(r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0)>0&&<span className="text-xs text-slate-600">📷 {(r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0)} ภาพ</span>}</div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {boot.role==="teacher"&&<><button className={altBtn} disabled={r.pre_status!=="PENDING"||busyAction} onClick={()=>void bulkApprove("APPROVED",[r.id])}>อนุมัติ</button><button className={altBtn} disabled={r.pre_status!=="PENDING"||busyAction} onClick={()=>void bulkApprove("REJECTED",[r.id])}>ปฏิเสธ</button><button className={altBtn} disabled={r.pre_status!=="APPROVED"||r.post_status!=="REVIEW"||busyAction} onClick={()=>void evaluate(r)}>ประเมินชั่วโมงจริง</button>
+                    {boot.isAdmin&&<><button className={altBtn} disabled={busyAction} type="button" onClick={()=>void correctReview(r)}>✏️ แก้ไขผลย้อนหลัง</button>
+                      <button className={altBtn} disabled={busyAction} type="button" onClick={()=>void showReviewAudit(r)}>📋 ประวัติแก้ไข</button></>}
+                    </>}
+                    {((r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0)>0)&&<button className={altBtn} onClick={()=>void openEvidence(r.id)}>ดูหลักฐาน</button>}
+                    {boot.role==="student"&&r.pre_status==="APPROVED"&&!['PASSED','FAILED'].includes(r.post_status)&&<button className={altBtn} onClick={()=>{setUploadId(r.id);setFiles([]);}}>📷 ส่งภาพหลักฐาน</button>}
+                  </div>
+                </div>
+              </div></div>)}
+              {!loading&&(!Array.isArray(data)||data.length===0)&&<p className="text-sm text-slate-600">ยังไม่มีรายการจิตอาสา</p>}
+            </div>
+            <div className="mt-4 flex justify-between"><button className={altBtn} disabled={page===0} onClick={()=>{setChosen([]);setPage(page-1)}}>ก่อนหน้า</button><span className="p-2 text-sm">หน้า {page+1}</span><button className={altBtn} disabled={!Array.isArray(data)||data.length<100} onClick={()=>{setChosen([]);setPage(page+1)}}>ถัดไป</button></div>
+          </Panel>
+        </div>}
+
+        {tab==="evaluations"&&boot.role==="teacher"&&<Panel title={`สรุปผลการประเมิน นศท. (ผ่านเมื่อครบ ${boot.passActivities} กิจกรรม)`}>
+          <p className="mb-3 text-sm text-slate-600">นับเฉพาะกิจกรรมที่ครูอนุมัติและตรวจหลักฐานผ่านแล้ว ไม่ต้องสั่งคำนวณทั้งโรงเรียนใหม่</p>
+          <div className="overflow-x-auto"><table className="w-full min-w-[550px] text-sm"><thead className="bg-green-100"><tr><th className="p-3 text-left">รหัส</th><th className="p-3 text-left">ชื่อ-สกุล</th><th className="p-3">จำนวนกิจกรรม</th><th className="p-3">ชั่วโมง</th><th className="p-3">ผล</th></tr></thead><tbody>{(data?.rows||[]).map((r:Row)=><tr key={r.student_code} className="border-b"><td className="p-3">{r.student_code}</td><td className="p-3">{r.full_name}</td><td className="p-3 text-center">{r.completed} / {boot.passActivities}</td><td className="p-3 text-center">{minutesText(r.minutes)}</td><td className="p-3 text-center"><Pill status={r.result==="ผ่าน"?"PASSED":"FAILED"}/></td></tr>)}</tbody></table></div>
+          <div className="mt-4 flex items-center justify-between"><span className="text-sm">{data?.total??0} คน</span><div className="flex gap-2"><button className={altBtn} disabled={page===0} onClick={()=>{setChosen([]);setPage(page-1)}}>ก่อนหน้า</button><span className="p-2 text-sm">{page+1}</span><button className={altBtn} disabled={(page+1)*50>=(data?.total||0)} onClick={()=>{setChosen([]);setPage(page+1)}}>ถัดไป</button></div></div>
+        </Panel>}
+
+        {tab==="reports"&&boot.role==="teacher"&&<Panel title="รายงานการเข้าร่วมกิจกรรมจิตอาสา (Excel / CSV)">
+          <Field title="เลือกกิจกรรม"><select className={inputCls} value={reportId} onChange={e=>setReportId(e.target.value)}><option value="">-- เลือกกิจกรรม --</option>{activityOptions.map(a=><option key={a.id} value={a.id}>{a.title} ({a.activity_date})</option>)}</select></Field>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button className={btn} disabled={!reportId||busyAction} onClick={()=>void exportXlsx()}>📗 ดาวน์โหลด Excel (.xlsx)</button>
+            <button className={altBtn} disabled={!reportId||busyAction} onClick={()=>void exportReport()}>📥 CSV</button>
+            <button className={altBtn} disabled={!reportId||busyAction} onClick={()=>void printReport()}>🖨️ พิมพ์ / บันทึก PDF</button>
+          </div>
+          <p className="mt-3 text-xs text-slate-600">Excel (.xlsx) โหลดไลบรารีเฉพาะเมื่อกดดาวน์โหลด · การบันทึก PDF ใช้หน้าพิมพ์ของเบราว์เซอร์</p>
+        </Panel>}
+
+        {tab==="instructors"&&boot.role==="teacher"&&boot.isAdmin&&<Panel title="จัดการครูผู้กำกับ นศท." side={<button className={btn} type="button" disabled={busyAction} onClick={()=>setEditingInstructor({...defaultInstructor})}>+ เพิ่มครูผู้กำกับ</button>}>
+          <p className="mb-3 text-sm text-slate-700">แอดมินสามารถกำหนดกองร้อยและเปิดหรือปิดสิทธิ์ได้ การเพิ่มอีเมลเพียงอย่างเดียวไม่ใช่การสร้างบัญชี Google Workspace ใหม่</p>
+          <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-sm"><thead className="bg-emerald-100"><tr><th className="p-3 text-left">ครูผู้กำกับ</th><th className="p-3 text-left">อีเมลโรงเรียน</th><th className="p-3 text-left">กองร้อย</th><th className="p-3 text-left">สิทธิ์</th><th className="p-3">จัดการ</th></tr></thead><tbody>
+            {(data?.rows||[]).map((row:Row)=><tr className="border-b border-slate-200" key={row.email}><td className="p-3 font-bold">{row.name}</td><td className="p-3">{row.email}</td><td className="p-3">{row.company}</td><td className="p-3"><Pill status={row.is_active?"APPROVED":"REJECTED"}/></td><td className="p-3"><button type="button" className={altBtn} disabled={busyAction} onClick={()=>setEditingInstructor({...row})}>แก้ไขสิทธิ์</button></td></tr>)}
+          </tbody></table></div>
+          {!loading&&(!data?.rows||data.rows.length===0)&&<p className="mt-3 text-sm text-slate-700">ยังไม่มีครูผู้กำกับในทะเบียน</p>}
+        </Panel>}
+
+        {tab==="book"&&<Panel title={boot.role==="teacher"?"ประวัติและผลกิจกรรม นศท.":"ผลกิจกรรมของฉัน"} side={<button type="button" className={altBtn} onClick={()=>void reload("book",true)} disabled={loading||(boot.role==="teacher"&&bookCode.length!==5)}>↻ รีเฟรชข้อมูล</button>}>
+          {boot.role==="teacher"&&<div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:p-4">
+            <h3 className="font-black text-green-950">🔍 ค้นหานักศึกษาวิชาทหาร</h3>
+            <p className="text-sm text-slate-700">พิมพ์ชื่อหรือรหัสเพื่อค้นหา แล้วกดเลือกนักเรียนที่ต้องการดูข้อมูล (แสดงเฉพาะกองร้อยตามสิทธิ์ครู)</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field title="ค้นหาชื่อหรือรหัส"><input className={inputCls} type="search" aria-label="ค้นหาชื่อหรือรหัส นศท." value={bookSearch} onChange={e=>setBookSearch(e.target.value)} placeholder="พิมพ์ชื่อหรือรหัส 5 หลัก" /></Field>
+              <Field title="รหัสที่เลือก"><div className="flex gap-2"><input className={inputCls} aria-label="รหัส นศท. ที่ต้องการดู" maxLength={5} inputMode="numeric" value={bookCode} onChange={e=>setBookCode(e.target.value.replace(/\D/g,"").slice(0,5))} placeholder="รหัส 5 หลัก"/><button type="button" className={btn} disabled={loading||bookCode.length!==5} onClick={()=>void reload("book",true)}>เปิดข้อมูล</button></div></Field>
+            </div>
+            {bookChoicesLoading&&<p role="status" className="text-sm text-slate-700">กำลังค้นหารายชื่อ…</p>}
+            {bookChoicesError&&<p role="alert" className="text-sm font-semibold text-red-800">ค้นหารายชื่อไม่ได้: {bookChoicesError}</p>}
+            {!bookChoicesLoading&&!bookChoicesError&&bookChoicesFetched&&<div className="max-h-60 overflow-y-auto rounded-xl border border-emerald-200 bg-white" aria-label="รายชื่อนักศึกษาวิชาทหารที่ค้นหา">
+              {bookChoices.length>0?bookChoices.map(s=><button key={s.student_code} type="button" onClick={()=>setBookCode(String(s.student_code))}
+                aria-label={`ดูประวัติและผลกิจกรรมของ ${s.full_name} รหัส ${s.student_code}`}
+                className={`flex w-full flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-3 py-3 text-left text-sm hover:bg-green-50 focus-visible:outline-2 focus-visible:outline-green-700 ${bookCode===s.student_code?"bg-green-100 font-bold":""}`}>
+                <span><b className="text-green-950">{s.full_name}</b><span className="ml-2 text-slate-700">{s.student_code}</span></span>
+                <span className="text-xs text-slate-600">ม.{s.grade_level}/{s.classroom} · กองร้อย {s.company} <span className="font-bold text-green-800">ดูข้อมูล →</span></span>
+              </button>):<p className="p-4 text-sm text-slate-700">ไม่พบรายชื่อนักเรียนที่ตรงกับคำค้น ลองพิมพ์ชื่อหรือรหัสอื่น</p>}
+            </div>}
+            <p className="text-xs text-slate-600">แสดงรายชื่อสูงสุด 50 คนต่อคำค้น หากไม่พบให้พิมพ์ชื่อหรือรหัสเพื่อค้นหาเพิ่มเติม</p>
+          </div>}
+          {boot.role==="teacher"&&bookCode.length!==5&&<div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">เลือกนักเรียนจากรายชื่อด้านบน หรือกรอกรหัส นศท. 5 หลัก เพื่อเปิดข้อมูลรายบุคคล</div>}
+          {loading&&<p role="status" className="mt-4 rounded-xl bg-slate-50 p-4 text-sm font-semibold text-green-900">กำลังเปิดประวัติและผลกิจกรรม…</p>}
+          {error&&<div role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">เปิดข้อมูลไม่สำเร็จ: {error}<p className="mt-2 text-xs">ตรวจสอบรหัส นศท. และบัญชีที่เข้าสู่ระบบ หากเป็นครูต้องมีสิทธิ์ในกองร้อยของนักเรียน</p></div>}
+          {data?.student&&<div className="mt-4 space-y-4">
+            <div className="rounded-xl bg-green-100 p-4"><h3 className="text-xl font-black text-green-950">{data.student.full_name}</h3><p className="text-sm text-green-950">รหัส {data.student.student_code} · ม.{data.student.grade_level}/{data.student.classroom} · กองร้อย {data.student.company} หมวด {data.student.platoon} หมู่ {data.student.squad}</p></div>
+            <div className="rounded-xl border border-green-300 bg-green-50 p-4"><h3 className="font-black text-green-950">ผลการประเมิน: {data.evaluation?.passed?"ผ่าน":"ยังไม่ผ่านเกณฑ์"}</h3><p className="mt-1 text-sm text-green-950">จิตอาสาที่ตรวจผ่าน {data.evaluation?.completed||0} / {data.evaluation?.threshold||5} กิจกรรม · ชั่วโมงที่รับรอง {minutesText(data.evaluation?.awardedMinutes||0)}</p></div>
+            <div><h3 className="mb-2 font-black text-slate-900">สถิติการมาเรียน</h3><div className="grid grid-cols-2 gap-2 md:grid-cols-4">{["PRESENT","ABSENT","LEAVE","SICK"].map(status=><div key={status} className="rounded-xl border border-slate-200 p-3 text-center"><p className="text-xs text-slate-600">{label(status)}</p><strong className="text-2xl text-green-900">{data.attendanceSummary?.[status]||0}</strong></div>)}</div></div>
+            <div><h3 className="mb-2 font-black text-slate-900">ประวัติเช็กชื่อ</h3>{(data.attendance||[]).length>0?<div className="max-h-60 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-100"><tr><th className="p-3 text-left">วันที่</th><th className="p-3 text-left">สถานะ</th></tr></thead><tbody>{data.attendance.map((a:Row,i:number)=><tr key={i} className="border-b"><td className="p-3">{Array.isArray(a.sa_rotc_sessions)?a.sa_rotc_sessions[0]?.session_date:a.sa_rotc_sessions?.session_date}</td><td className="p-3"><Pill status={a.status}/></td></tr>)}</tbody></table></div>:<p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">ยังไม่มีประวัติเช็กชื่อในปีการศึกษานี้</p>}</div>
+            <div><h3 className="mb-2 font-black text-slate-900">ประวัติจิตอาสา</h3>{(data.volunteers||[]).length>0?<div className="max-h-80 space-y-2 overflow-y-auto">{data.volunteers.map((v:Row)=><div className="rounded-xl border border-slate-200 p-3" key={v.id}><p className="font-semibold text-slate-900">{v.activity_name}</p><p className="text-sm text-slate-700">{v.activity_date} · ขอ {minutesText(v.minutes_requested)} · รับรอง {v.minutes_awarded==null?"ยังไม่รับรอง":minutesText(v.minutes_awarded)}</p><div className="mt-2 flex gap-2"><Pill status={v.pre_status}/><Pill status={v.post_status}/></div></div>)}</div>:<p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">ยังไม่มีประวัติจิตอาสาในปีการศึกษานี้</p>}</div>
+          </div>}
+        </Panel>}
+
+        {editingInstructor&&boot.role==="teacher"&&boot.isAdmin&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="จัดการครูผู้กำกับ">
+          <div className="w-full max-w-lg space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-xl font-black text-slate-900">จัดการบัญชีครูผู้กำกับ</h3>
+            <Field title="อีเมล Google Workspace"><input className={inputCls} type="email" disabled={Boolean(editingInstructor.created_at)} value={editingInstructor.email||""} onChange={e=>setEditingInstructor({...editingInstructor,email:e.target.value})}/></Field>
+            <Field title="ชื่อครู"><input className={inputCls} value={editingInstructor.name||""} onChange={e=>setEditingInstructor({...editingInstructor,name:e.target.value})}/></Field>
+            <Field title="กองร้อยที่รับผิดชอบ"><select className={inputCls} value={editingInstructor.company||"1"} onChange={e=>setEditingInstructor({...editingInstructor,company:e.target.value})}>
+              {["1","2","3","4","ทุกกองร้อย"].map(v=><option key={v} value={v}>{v==="ทุกกองร้อย"?v:`กองร้อย ${v}`}</option>)}
+            </select></Field>
+            <label className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" className="size-5" checked={Boolean(editingInstructor.is_active)} onChange={e=>setEditingInstructor({...editingInstructor,is_active:e.target.checked})}/>เปิดสิทธิ์เข้าใช้งาน</label>
+            <p className="text-xs text-slate-600">เมื่อเปลี่ยนสิทธิ์ ครูต้องเปิดหน้าใหม่หรือเข้าสู่ระบบใหม่เพื่อรับสิทธิ์ล่าสุด</p>
+            <div className="flex justify-end gap-2"><button className={altBtn} type="button" onClick={()=>setEditingInstructor(null)}>ยกเลิก</button><button className={btn} type="button" disabled={busyAction} onClick={()=>void saveInstructor()}>บันทึกครูผู้กำกับ</button></div>
+          </div></div>}
+
+        {editingStudent&&boot.role==="teacher"&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="แก้ไขทะเบียน นศท.">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-2xl bg-white p-5 shadow-2xl"><h3 className="mb-4 text-xl font-black">ข้อมูลนักศึกษาวิชาทหาร</h3><div className="grid grid-cols-2 gap-3">
+            {([['student_code','รหัส นศท. 5 หลัก'],['full_name','ชื่อ-สกุล'],['grade_level','ระดับชั้น'],['classroom','ห้อง'],['class_no','เลขที่'],['company','กองร้อย'],['platoon','หมวด'],['squad','หมู่']] as const).map(([key,title])=><Field key={key} title={title}><input className={inputCls} value={editingStudent[key]||""} maxLength={key==='student_code'?5:160} disabled={key==='student_code'&&Boolean(editingStudent.created_at)} onChange={e=>setEditingStudent({...editingStudent,[key]:e.target.value})}/></Field>)}
+          </div><div className="mt-5 flex justify-end gap-2"><button className={altBtn} onClick={()=>setEditingStudent(null)}>ยกเลิก</button><button className={btn} disabled={busyAction} onClick={()=>void saveStudent()}>บันทึก</button></div></div></div>}
+
+        {editingActivity&&boot.role==="teacher"&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="แก้ไขประกาศจิตอาสา">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-2xl bg-white p-5 shadow-2xl"><h3 className="mb-4 text-xl font-black">ประกาศกิจกรรมจิตอาสา</h3><div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2"><Field title="ชื่อกิจกรรม"><input className={inputCls} required value={editingActivity.title} onChange={e=>setEditingActivity({...editingActivity,title:e.target.value})}/></Field></div>
+            <Field title="ประเภท"><select className={inputCls} value={editingActivity.activity_type} onChange={e=>setEditingActivity({...editingActivity,activity_type:e.target.value})}><option value="INTERNAL">ภายในโรงเรียน</option><option value="EXTERNAL">ภายนอกโรงเรียน</option></select></Field>
+            <Field title="วันที่จัด"><input className={inputCls} type="date" value={editingActivity.activity_date} onChange={e=>setEditingActivity({...editingActivity,activity_date:e.target.value})}/></Field>
+            <Field title="เวลาเริ่ม"><input className={inputCls} type="time" value={editingActivity.start_time||""} onChange={e=>setEditingActivity({...editingActivity,start_time:e.target.value})}/></Field>
+            <Field title="เวลาสิ้นสุด"><input className={inputCls} type="time" value={editingActivity.end_time||""} onChange={e=>setEditingActivity({...editingActivity,end_time:e.target.value})}/></Field>
+            <Field title="ชั่วโมง"><input className={inputCls} type="number" min="0.5" step="0.5" value={Number(editingActivity.minutes)/60} onChange={e=>setEditingActivity({...editingActivity,minutes:Math.round(Number(e.target.value)*60)})}/></Field>
+            <Field title="จำนวนรับสมัคร"><input className={inputCls} type="number" min="1" value={editingActivity.capacity} onChange={e=>setEditingActivity({...editingActivity,capacity:Number(e.target.value)})}/></Field>
+            <Field title="สถานที่"><input className={inputCls} value={editingActivity.location} onChange={e=>setEditingActivity({...editingActivity,location:e.target.value})}/></Field>
+            <Field title="กองร้อย"><input className={inputCls} disabled={boot.company!=="ทุกกองร้อย"} value={editingActivity.company} onChange={e=>setEditingActivity({...editingActivity,company:e.target.value})}/></Field>
+            <Field title="สถานะ"><select className={inputCls} value={editingActivity.status} onChange={e=>setEditingActivity({...editingActivity,status:e.target.value})}><option value="OPEN">เปิดรับสมัคร</option><option value="CLOSED">ปิดรับสมัคร</option></select></Field>
+          </div><div className="mt-5 flex justify-end gap-2"><button className={altBtn} onClick={()=>setEditingActivity(null)}>ยกเลิก</button><button className={btn} disabled={busyAction} onClick={()=>void saveActivity()}>บันทึกกิจกรรม</button></div></div></div>}
+
+        {detail&&boot.role==="teacher"&&tab==="dashboard"&&data&&<DashboardDetail detail={detail} stats={data as DashboardStats}
+          close={()=>setDetail(null)} navigate={(next,filter)=>void selectTab(next,filter||"")}/>}
+
+        {uploadId&&boot.role==="student"&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="อัปโหลดหลักฐาน"><div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+          <h3 className="mb-3 text-xl font-black">📷 ส่งภาพหลักฐานจิตอาสา</h3><p className="mb-3 text-sm text-slate-700">ครั้งละไม่เกิน 5 ภาพ JPG, PNG หรือ WebP ภาพละไม่เกิน 5 MB</p>
+          <input type="file" className={inputCls} accept="image/jpeg,image/png,image/webp" multiple onChange={e=>setFiles(Array.from(e.target.files||[]))}/>
+          <div className="mt-4 flex justify-end gap-2"><button className={altBtn} onClick={()=>setUploadId("")}>ยกเลิก</button><button className={btn} disabled={busyAction||!files.length||files.length>5} onClick={()=>void submitEvidence()}>ส่งหลักฐาน</button></div>
+        </div></div>}
+      </>}
+    </div>
+  </main>;
+}
