@@ -52,6 +52,7 @@ export default function AuthCompletePage() {
 
         if (!mounted) return;
         const target = sessionStorage.getItem("sa44-destination") || "";
+        const activityLanding = target === "ckw.activity" ? "/ckw-activity" : "/";
         sessionStorage.removeItem("sa44-destination");
         if (sessionStorage.getItem("sports-parade-login") === "1") {
           sessionStorage.removeItem("sports-parade-login");
@@ -73,12 +74,12 @@ export default function AuthCompletePage() {
           if (!mounted) return;
           if (profile) {
             if (profile.role === "student") await myAccount();
-            if (mounted) router.replace("/");
+            if (mounted) router.replace(activityLanding);
             return;
           }
           if (/^\d{4,12}@chiangkham\.ac\.th$/.test(email)) {
             await myAccount();
-            if (mounted) router.replace("/");
+            if (mounted) router.replace(activityLanding);
             return;
           }
           const response = await fetch("/api/teacher/activity-preview", {
@@ -87,11 +88,11 @@ export default function AuthCompletePage() {
           const result = await response.json().catch(() => null);
           if (!mounted) return;
           if (response.ok && ["CREATED", "EXISTING_TEACHER"].includes(result?.status)) {
-            router.replace("/");
+            router.replace(activityLanding);
             return;
           }
           if (response.ok && result?.status === "PENDING_ACTIVATION") {
-            router.replace("/");
+            router.replace(activityLanding);
             return;
           }
           if (response.status >= 500) throw new Error("ตรวจสอบบัญชีครูใหม่ไม่สำเร็จ กรุณาติดต่อแอดมิน");

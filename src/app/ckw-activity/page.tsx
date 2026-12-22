@@ -12,34 +12,34 @@ type InstallPromptEvent = Event & { prompt(): Promise<void>; userChoice: Promise
 type ActivePeriod = { academicYear?: unknown; semester?: unknown; provisional?: unknown };
 
 const teacherAttendance: MenuItem[] = [
-  { label: "เช็กชื่อชุมนุม", detail: "เลือกชุมนุมและเช็กชื่อตามสัปดาห์", href: "/teacher/club", symbol: "👥", tone: "rose" },
-  { label: "เช็กชื่อกิจกรรมเครื่องแบบ", detail: "ลูกเสือ–เนตรนารีและกิจกรรมที่รับผิดชอบ", href: "/teacher/uniform", symbol: "🎓", tone: "blue" },
-  { label: "บันทึกกิจกรรมเพื่อสังคมฯ", detail: "บันทึก ตรวจ และรับรองชั่วโมงกิจกรรม", href: "/teacher/volunteer", symbol: "🌱", tone: "green" },
+  { label: "เช็กชื่อชุมนุม", detail: "เลือกชุมนุมและเช็กชื่อตามสัปดาห์", href: "/ckw-activity/work/club", symbol: "👥", tone: "rose" },
+  { label: "เช็กชื่อกิจกรรมเครื่องแบบ", detail: "ลูกเสือ–เนตรนารีและกิจกรรมที่รับผิดชอบ", href: "/ckw-activity/work/uniform", symbol: "🎓", tone: "blue" },
+  { label: "บันทึกกิจกรรมเพื่อสังคมฯ", detail: "บันทึก ตรวจ และรับรองชั่วโมงกิจกรรม", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green" },
 ];
 const adminAttendance: MenuItem[] = [
-  { label: "ติดตามการเช็กชื่อชุมนุม", detail: "ดูข้อมูลการเช็กชื่อทุกชุมนุมตามสิทธิ์แอดมิน", href: "/admin/club-attendance", symbol: "👥", tone: "rose" },
-  { label: "กิจกรรมเครื่องแบบ", detail: "ตรวจทะเบียนและการดำเนินงานเครื่องแบบ", href: "/admin/uniform", symbol: "🎓", tone: "blue" },
-  { label: "กิจกรรมเพื่อสังคมฯ", detail: "ติดตามการบันทึกและรับรองชั่วโมง", href: "/admin/volunteer", symbol: "🌱", tone: "green" },
+  { label: "ติดตามการเช็กชื่อชุมนุม", detail: "ดูข้อมูลการเช็กชื่อทุกชุมนุมตามสิทธิ์แอดมิน", href: "/ckw-activity/work/club-monitor", symbol: "👥", tone: "rose" },
+  { label: "เช็กชื่อกิจกรรมเครื่องแบบ", detail: "เช็กชื่อผ่านหน้าปฏิบัติงานตามสิทธิ์", href: "/ckw-activity/work/uniform", symbol: "🎓", tone: "blue" },
+  { label: "บันทึกกิจกรรมเพื่อสังคมฯ", detail: "เปิดหน้าบันทึก/ตรวจรับชั่วโมงตามสิทธิ์", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green" },
 ];
 const studentActivities: MenuItem[] = [
-  { label: "ชุมนุมของฉัน", detail: "ตรวจสอบชุมนุมและข้อมูลการสมัคร", href: "/student/club", symbol: "👥", tone: "rose" },
-  { label: "บันทึกกิจกรรมเพื่อสังคมฯ", detail: "บันทึกกิจกรรมและติดตามสถานะชั่วโมง", href: "/student/volunteer", symbol: "🌱", tone: "green" },
+  { label: "ชุมนุมของฉัน", detail: "ตรวจสอบชุมนุมและข้อมูลการสมัคร", href: "/ckw-activity/work/student-club", symbol: "👥", tone: "rose" },
+  { label: "บันทึกกิจกรรมเพื่อสังคมฯ", detail: "บันทึกกิจกรรมและติดตามสถานะชั่วโมง", href: "/ckw-activity/work/student-volunteer", symbol: "🌱", tone: "green" },
 ];
 const teacherResults: MenuItem[] = [
-  { label: "สรุปการเข้าร่วมชุมนุม", detail: "ดูประวัติและข้อมูลการเช็กชื่อ", href: "/teacher/club/summary", symbol: "📋", tone: "rose" },
-  { label: "ประเมินผลชุมนุม", detail: "ผลประเมิน ผ/มผ ตามภาคเรียน", href: "/teacher/club/evaluation", symbol: "✅", tone: "rose" },
-  { label: "ประเมินกิจกรรมเครื่องแบบ", detail: "ตรวจหลักฐานและประเมินตามสิทธิ์", href: "/teacher/uniform/evaluation", symbol: "🎓", tone: "blue" },
-  { label: "ประเมินกิจกรรมเพื่อสังคมฯ", detail: "ติดตามและประเมินชั่วโมงกิจกรรม", href: "/teacher/volunteer/evaluation", symbol: "🤝", tone: "green" },
-  { label: "ห้องเรียนของฉัน", detail: "ดูรายชื่อนักเรียนในห้องที่ปรึกษา", href: "/teacher/my-class", symbol: "🏫", tone: "amber" },
+  { label: "สรุปการเข้าร่วมชุมนุม", detail: "ดูประวัติและข้อมูลการเช็กชื่อ", href: "/ckw-activity/work/club-summary", symbol: "📋", tone: "rose" },
+  { label: "ประเมินผลชุมนุม", detail: "ผลประเมิน ผ/มผ ตามภาคเรียน", href: "/ckw-activity/work/club-evaluation", symbol: "✅", tone: "rose" },
+  { label: "ประเมินกิจกรรมเครื่องแบบ", detail: "ตรวจหลักฐานและประเมินตามสิทธิ์", href: "/ckw-activity/work/uniform-evaluation", symbol: "🎓", tone: "blue" },
+  { label: "ประเมินกิจกรรมเพื่อสังคมฯ", detail: "ติดตามและประเมินชั่วโมงกิจกรรม", href: "/ckw-activity/work/volunteer-evaluation", symbol: "🤝", tone: "green" },
+  { label: "ห้องเรียนของฉัน", detail: "ดูรายชื่อนักเรียนในห้องที่ปรึกษา", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "amber" },
 ];
 const adminResults: MenuItem[] = [
-  { label: "ติดตามการประเมินชุมนุม", detail: "รายงานผลการประเมินของชุมนุม", href: "/admin/club-evaluation", symbol: "✅", tone: "rose" },
-  { label: "รายงานกิจกรรมเพื่อสังคมฯ", detail: "ติดตามชั่วโมงและผลการดำเนินงาน", href: "/admin/volunteer-reports", symbol: "🤝", tone: "green" },
-  { label: "ภาพรวมระบบกิจกรรม", detail: "ติดตามข้อมูลภาพรวมสำหรับผู้ดูแล", href: "/admin", symbol: "📊", tone: "blue" },
+  { label: "ติดตามการประเมินชุมนุม", detail: "รายงานผลการประเมินของชุมนุม", href: "/ckw-activity/work/admin-club-evaluation", symbol: "✅", tone: "rose" },
+  { label: "รายงานกิจกรรมเพื่อสังคมฯ", detail: "ติดตามชั่วโมงและผลการดำเนินงาน", href: "/ckw-activity/work/admin-volunteer-reports", symbol: "🤝", tone: "green" },
+  { label: "ติดตามการเช็กชื่อชุมนุม", detail: "เปิดรายงานภาพรวมการเช็กชื่อ", href: "/ckw-activity/work/club-monitor", symbol: "📊", tone: "blue" },
 ];
 const studentResults: MenuItem[] = [
-  { label: "ข้อมูลกิจกรรมของฉัน", detail: "ติดตามการเข้าร่วมกิจกรรมที่เปิดให้ดู", href: "/student", symbol: "📊", tone: "blue" },
-  { label: "สถานะกิจกรรมเพื่อสังคมฯ", detail: "ดูบันทึกและชั่วโมงที่ได้รับการรับรอง", href: "/student/volunteer", symbol: "🤝", tone: "green" },
+  { label: "ข้อมูลกิจกรรมของฉัน", detail: "ติดตามการเข้าร่วมกิจกรรมที่เปิดให้ดู", href: "/ckw-activity/work/student-home", symbol: "📊", tone: "blue" },
+  { label: "สถานะกิจกรรมเพื่อสังคมฯ", detail: "ดูบันทึกและชั่วโมงที่ได้รับการรับรอง", href: "/ckw-activity/work/student-volunteer", symbol: "🤝", tone: "green" },
 ];
 
 const palette = {
@@ -153,7 +153,7 @@ export default function CkwActivityPage() {
             <h2 className="text-lg font-bold text-red-900">เข้าสู่ระบบกิจกรรม</h2>
             <p className="text-sm text-slate-600">ใช้บัญชี Google Workspace ของโรงเรียน เพื่อเช็กชื่อ บันทึกและติดตามกิจกรรมตามสิทธิ์</p>
             {account?.note && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">{account.note}</p>}
-            <Link prefetch={false} href="/login" className="block rounded-xl bg-red-800 p-3 font-semibold text-white">เข้าสู่ระบบด้วยบัญชีโรงเรียน</Link>
+            <Link prefetch={false} href="/login?activity=ckw.activity" className="block rounded-xl bg-red-800 p-3 font-semibold text-white">เข้าสู่ระบบด้วยบัญชีโรงเรียน</Link>
             <button className="text-sm font-medium text-red-800 underline" onClick={refresh}>ตรวจสอบสิทธิ์อีกครั้ง</button>
           </section> : <>
             <section className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
