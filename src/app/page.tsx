@@ -73,6 +73,7 @@ export default function HomePage() {
     {items.map(i => <Link prefetch={false} key={i.key} href={i.href} className="rounded-lg px-3 py-2 hover:bg-slate-100">
       <span className="block text-[10px] text-slate-500">{roles[role]}</span>{i.icon} {i.title}
     </Link>)}
+    <Link prefetch={false} href="/rotc" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-green-900">🛡️ นักศึกษาวิชาทหาร นศท.</Link>
     <Link prefetch={false} href="/group-sports" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">🏆 กีฬากลุ่มจังหวัดพะเยา</Link>
     <a href="#news" onClick={()=>setOpen(false)} className="px-3 py-2">ข่าวประชาสัมพันธ์</a>
     <a href="#calendar" onClick={()=>setOpen(false)} className="px-3 py-2">ปฏิทินกิจกรรม</a>
@@ -147,6 +148,7 @@ export default function HomePage() {
               : <Link prefetch={false} key={item.key} href={item.href} className={`${cls} hover:shadow-lg`}>{content}</Link>;
           })}
         </div>
+        <Link prefetch={false} href="/rotc" className="flex flex-wrap items-center gap-4 rounded-2xl border border-green-200 bg-green-900 px-5 py-4 text-white shadow-sm hover:bg-green-950"><span className="text-3xl">🛡️</span><span className="min-w-0 flex-1"><strong className="block text-lg">ระบบนักศึกษาวิชาทหาร (นศท.)</strong><span className="text-sm text-green-100">ทะเบียน เช็กชื่อ จิตอาสา อนุมัติ ประเมินผล และสมุดพกดิจิทัล</span></span><span className="text-xl">→</span></Link>
         {/* 📰 2. คอลัมน์ด้านล่าง 3 ส่วน */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-2">
           {/* ข่าวประชาสัมพันธ์ */}

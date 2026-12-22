@@ -1,0 +1,89 @@
+import "server-only";
+import { createClient } from "@supabase/supabase-js";
+import type { NextRequest } from "next/server";
+
+export class RotcError extends Error {
+  constructor(message: string, readonly status = 400) { super(message); }
+}
+export const clean = (value: unknown) => String(value ?? "").trim().normalize("NFC");
+export const codeOk = (code: unknown) => /^\d{5}$/.test(clean(code));
+export const dateOk = (day: unknown) => {
+  const text=clean(day);
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text)) &&
+    new Date(text+"T00:00:00Z").toISOString().slice(0,10)===text;
+};
+export const companyId = (company: unknown) => {
+  const text=clean(company).replace(/กองร้อยที่\s*|กองร้อย\s*/g,"");
+  return text === "ทุก" || text === "ทุกกองร้อย" ? "ทุกกองร้อย" : text;
+};
+export const unitId=(value:unknown,kind:"platoon"|"squad")=>
+  clean(value).replace(kind==="platoon"?/^หมวด(?:ที่)?\s*/:/^หมู่(?:ที่)?\s*/,"");
+export type RotcActor = {
+  db: ReturnType<typeof createClient>;
+  userId: string;
+  email: string;
+  role: "student"|"teacher";
+  company: string;
+  studentCode: string;
+  year: string;
+  passActivities: number;
+  student: Record<string, any> | null;
+  teacherName: string;
+};
+
+const noSession = {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
+export async function rotcActor(request: NextRequest): Promise<RotcActor> {
+  const match=/^Bearer\s+([^\s]+)$/i.exec(request.headers.get("authorization")??"");
+  if(!match)throw new RotcError("กรุณาเข้าสู่ระบบกิจกรรมของโรงเรียนก่อน",401);
+  const url=process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const anon=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const secret=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if(!url||!anon||!secret)throw new RotcError("เซิร์ฟเวอร์ Supabase ยังไม่ได้ตั้งค่า",503);
+  const auth=createClient(url,anon,noSession);
+  const {data:authResult,error:authError}=await auth.auth.getUser(match[1]);
+  const user=authResult?.user;
+  if(authError||!user?.email||!user.id)throw new RotcError("กรุณาเข้าสู่ระบบใหม่",401);
+  const email=clean(user.email).toLowerCase();
+  const google=user.identities?.some(i=>i.provider==="google")===true;
+  if(!google||!user.email_confirmed_at||!email.endsWith("@chiangkham.ac.th"))
+    throw new RotcError("ต้องใช้ Google Workspace ที่ยืนยันแล้วของโรงเรียน",403);
+  const db=createClient(url,secret,noSession);
+  const [configQ,teacherQ,profileQ]=await Promise.all([
+    db.from("sa_rotc_config").select("academic_year,pass_activities").eq("id",1).maybeSingle(),
+    db.from("sa_rotc_instructors").select("email,name,company,is_active").eq("email",email).maybeSingle(),
+    db.from("profiles").select("role").eq("id",user.id).maybeSingle(),
+  ]);
+  if(configQ.error)throw new RotcError("ยังไม่ได้ติดตั้ง SQL SA55 ใน Supabase",503);
+  if(teacherQ.error||profileQ.error)throw new RotcError("ตรวจสอบบัญชี นศท. ไม่สำเร็จ",503);
+  const year=clean(configQ.data?.academic_year);
+  if(!/^25\d{2}$/.test(year))throw new RotcError("กรุณาตั้งค่าปีการศึกษา นศท.",503);
+  const isAdmin=profileQ.data?.role==="admin" && (process.env.STUDENT_ADMIN_EMAILS||"").toLowerCase().split(",").map(s=>s.trim()).includes(email);
+  const teacher=teacherQ.data;
+  if(isAdmin || (teacher?.is_active && profileQ.data?.role!=="student")) {
+    return { db, email, userId:user.id, role:"teacher",year,
+      company:isAdmin?"ทุกกองร้อย":companyId(teacher?.company), studentCode:"",student:null,
+      teacherName:clean(teacher?.name)||email,passActivities:Number(configQ.data?.pass_activities)||5 };
+  }
+  const code=email.split("@")[0];
+  if(!codeOk(code))throw new RotcError("ยังไม่มีสิทธิ์เป็นครูผู้กำกับหรือไม่ใช่บัญชี นศท. 5 หลัก",403);
+  const row=await db.from("sa_rotc_students").select("*").eq("academic_year",year).eq("student_code",code).maybeSingle();
+  if(row.error)throw new RotcError("อ่านทะเบียน นศท. ไม่สำเร็จ",503);
+  const student=row.data;
+  if(!student || (student.email && clean(student.email).toLowerCase()!==email))
+    throw new RotcError("ไม่พบรหัส นศท. ของบัญชีนี้ในทะเบียนปีการศึกษาปัจจุบัน",403);
+  return {db,email,userId:user.id,role:"student",company:clean(student.company),studentCode:code,
+    student,teacherName:"",year,passActivities:Number(configQ.data?.pass_activities)||5};
+}
+export function requireTeacher(actor:RotcActor, company?:unknown) {
+  if(actor.role!=="teacher")throw new RotcError("เฉพาะครูผู้กำกับ นศท.",403);
+  if(company!==undefined && actor.company!=="ทุกกองร้อย" && companyId(company)!==actor.company)
+    throw new RotcError("ไม่มีสิทธิ์จัดการกองร้อยนี้",403);
+}
+export function ensureStudent(actor:RotcActor, code:unknown) {
+  if(actor.role==="student" && actor.studentCode!==clean(code))
+    throw new RotcError("เข้าถึงข้อมูล นศท. ได้เฉพาะของตนเอง",403);
+}
+export function dbResult<T>(data:T,error:{message:string}|null):T {
+  if(error)throw new RotcError("ฐานข้อมูลไม่พร้อมหรือคำสั่งไม่สำเร็จ: "+error.message,500);
+  return data;
+}
