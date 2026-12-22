@@ -19,43 +19,58 @@ export default function ClubAdmissionCatalog({
   disabled = false,
   testMode = false,
   profileId,
+  source,
 }: {
+  source?: {
+    rows: AdmissionCatalogRow[];
+    error: string;
+    loading: boolean;
+    reload: () => void;
+  };
   profileId?: string;
   testMode?: boolean;
   onChoose?: (choice: ClubChoice, items: ClubChoice[]) => void;
   disabled?: boolean;
 }) {
-  const [rows, setRows] = useState<AdmissionCatalogRow[]>([]),
+  const [localRows, setRows] = useState<AdmissionCatalogRow[]>([]),
     [query, setQuery] = useState(""),
     [filter, setFilter] = useState("all"),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState(""),
+    [localLoading, setLoading] = useState(true),
+    [localError, setError] = useState(""),
     [revision, setRevision] = useState(0);
+  const rows = source?.rows ?? localRows;
+  const error = source?.error ?? localError;
+  const loading = source?.loading ?? localLoading;
+  const controlled = !!source;
   useEffect(() => {
+    if (controlled) return;
     let active = true;
-    setLoading(true);
-    setError("");
-    void requestClub<{ items: AdmissionCatalogRow[] }>(
-      testMode
-        ? "?mode=student-test&profile=" + encodeURIComponent(profileId ?? "")
-        : "?mode=admission-preview",
-    )
-      .then((r) => {
-        if (active) setRows(r.items);
-      })
-      .catch((e) => {
-        if (active) {
-          setRows([]);
-          setError(e instanceof Error ? e.message : "โหลดไม่สำเร็จ");
-        }
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError("");
+      void requestClub<{ items: AdmissionCatalogRow[] }>(
+        testMode
+          ? "?mode=student-test&profile=" + encodeURIComponent(profileId ?? "")
+          : "?mode=admission-preview",
+      )
+        .then((r) => {
+          if (active) setRows(r.items);
+        })
+        .catch((e) => {
+          if (active) {
+            setRows([]);
+            setError(e instanceof Error ? e.message : "โหลดไม่สำเร็จ");
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }, 0);
     return () => {
+      clearTimeout(timer);
       active = false;
     };
-  }, [revision, testMode, profileId]);
+  }, [revision, testMode, profileId, controlled]);
   const eligible = (r: AdmissionCatalogRow) =>
     ["OK", "REVIEW"].includes(r.eligibility) &&
     Number(r.vacancy) > 0 &&
@@ -90,8 +105,8 @@ export default function ClubAdmissionCatalog({
         </h2>
         <button
           type="button"
-          disabled={loading}
-          onClick={() => setRevision((v) => v + 1)}
+          disabled={loading || disabled}
+          onClick={() => (source ? source.reload() : setRevision((v) => v + 1))}
           className="rounded-lg border px-3 py-2 text-sm"
         >
           รีเฟรช

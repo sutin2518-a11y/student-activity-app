@@ -107,19 +107,16 @@ export default function EsportsSessionsPage() {
   }, []);
 
   useEffect(() => {
-    void load();
-
-    const { data: authListener } =
-      supabase.auth.onAuthStateChange(event => {
-        if (
-          ["INITIAL_SESSION", "SIGNED_IN", "SIGNED_OUT"]
-            .includes(event)
-        ) {
-          window.setTimeout(() => void load(), 0);
-        }
-      });
-
-    return () => authListener.subscription.unsubscribe();
+    let owner: string | undefined;
+    let timer: number | undefined;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      const next = session?.user.id ?? "";
+      if (owner === next && event !== "USER_UPDATED") return;
+      owner = next;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void load(), 0);
+    });
+    return () => { window.clearTimeout(timer); data.subscription.unsubscribe(); };
   }, [load]);
 
   return (

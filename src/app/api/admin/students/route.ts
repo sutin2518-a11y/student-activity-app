@@ -1,3 +1,4 @@
+import { invalidateRosters } from "@/lib/ckw-perf/short-ttl-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -135,6 +136,7 @@ async function write(
     if (!Number.isSafeInteger(order) || order < 1 || !source.trim() || source.length > 500) return reply({error:"กรุณาเลือกชุมนุมจากรายการ"},400);
     const {data,error}=await auth.admin.rpc("sa39g_club_action", {p_action:"CREATE",p_actor:auth.userId,p_email:auth.email,p_payload:{student:payload,student_code:payload.student_id_card,order_no:order,source_title:source}});
     if(error){if(error.message.includes("SA39G_"))return reply({error:"เพิ่มนักเรียนพร้อมชุมนุมไม่สำเร็จ กรุณาตรวจสอบทะเบียนและชุมนุมอีกครั้ง (ไม่มีการบันทึกบางส่วน)"},409);return databaseError(error.code,error.message);}
+    invalidateRosters();
     return reply({record:data?.record,clubAssigned:true});
   }
   const { data, error } = await auth.admin.rpc("manage_student_master", {
@@ -145,6 +147,7 @@ async function write(
     p_payload: payload,
   });
   if (error) return databaseError(error.code, error.message);
+  invalidateRosters();
   return reply({ record: data?.record ?? data });
 }
 

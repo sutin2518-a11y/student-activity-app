@@ -133,7 +133,6 @@ export default function FutsalDashboard(){
   finally{setLoading(false);}
  },[]);
  useEffect(()=>{void refresh(); const params=new URLSearchParams(window.location.search); const requested=params.get("code"); if(FUTSAL_CODES.includes(requested as FutsalCode))setCode(requested as FutsalCode);if(params.get("tab")==="registration")setTab("registration");},[refresh]);
- useEffect(()=>{const timer=window.setInterval(()=>{if(!document.hidden && !editMatch && tab!=="registration")void refresh();},45000);return()=>window.clearInterval(timer);},[refresh,editMatch,tab]);
  useEffect(()=>{setMessage("");setError("");setSelectedEntry(null);setPlayers(Array.from({length:10},newPlayer));setCoaches([newCoach()]);setManagerName("");setManagerPhone("");setManagerPhoto(undefined);setControllerName("");setControllerPhone("");setControllerPhoto(undefined);setImportPreview(null);setEditMatch(null);setHistory([]);},[code]);
  useEffect(()=>{if(eligibleSchools.length&&!eligibleSchools.some(s=>s.id===schoolId))setSchoolId(eligibleSchools[0].id);},[schoolId,eligibleSchools]);
  const registrationSearch=useRegistrationEntrySearch(selectedEvent?.id||"",eligibleSchools,tab==="registration"&&!!email,true,true);

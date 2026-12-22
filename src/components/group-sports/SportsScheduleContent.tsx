@@ -209,7 +209,11 @@ export default function SportsScheduleContent({ embedded = false, initialTab = "
      // Supabase auth events must not perform awaited API calls synchronously.
      refreshTimer=setTimeout(()=>{if(mounted)void load();},0);
    };
-   const {data}=supabase.auth.onAuthStateChange((event)=>{
+   let owner: string | undefined;
+   const {data}=supabase.auth.onAuthStateChange((event, session)=>{
+     const next = session?.user.id ?? "";
+     if (event === "SIGNED_IN" && owner === next) return;
+     owner = next;
      if(event==="SIGNED_OUT"){
        setAdmin(false);setEmail("");setAuthStatus("guest");
        setEvents([]);setSessions([]);setSelected([]);

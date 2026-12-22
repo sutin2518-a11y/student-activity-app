@@ -1,9 +1,17 @@
 "use client";
-import {myAccount} from "@/lib/sa-accounts";
-import { useEffect, useRef, useState } from "react";
+import type { Identity } from "@/lib/sa-accounts";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import ClubAdmissionCatalog from "@/components/sa/ClubAdmissionCatalog";
+import ClubAdmissionCatalog, {
+  type AdmissionCatalogRow,
+} from "@/components/sa/ClubAdmissionCatalog";
 import ClubChoicePicker from "@/components/sa/ClubChoicePicker";
 import {
   requestClub,
@@ -36,32 +44,33 @@ function AdminAssign({
     [saving, setSaving] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
-  const lock = useRef(false),
-    seq = useRef(0);
-  useEffect(() => {
-    if (!open) return;
-    const n = ++seq.current;
+  const lock = useRef(false);
+  function beginSearch() {
     setLoading(true);
     setRows([]);
     setError("");
+    setOpen(true);
+  }
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
     const timer = setTimeout(() => {
       void requestClub<{ items: Student[] }>(
         "?" + new URLSearchParams({ mode: "students", q: q.trim() }),
       )
         .then((r) => {
-          if (n === seq.current) setRows(r.items);
+          if (active) setRows(r.items);
         })
         .catch((e) => {
-          if (n === seq.current)
-            setError(e instanceof Error ? e.message : "ค้นหาไม่สำเร็จ");
+          if (active) setError(e instanceof Error ? e.message : "ค้นหาไม่สำเร็จ");
         })
         .finally(() => {
-          if (n === seq.current) setLoading(false);
+          if (active) setLoading(false);
         });
     }, 250);
     return () => {
       clearTimeout(timer);
-      ++seq.current;
+      active = false;
     };
   }, [q, open]);
   async function assign() {
@@ -123,12 +132,12 @@ function AdminAssign({
             }
             disabled={saving || busy}
             onFocus={() => {
-              if (!selected) setOpen(true);
+              if (!selected && !open) beginSearch();
             }}
             onChange={(e) => {
               setSelected(null);
+              if (q !== e.target.value || !open) beginSearch();
               setQ(e.target.value);
-              setOpen(true);
             }}
             onKeyDown={(e) => {
               if (e.key === "Escape") setOpen(false);
@@ -142,7 +151,8 @@ function AdminAssign({
             onClick={() => {
               setSelected(null);
               setQ("");
-              setOpen((v) => !v);
+              if (open) setOpen(false);
+              else beginSearch();
             }}
             className="px-3"
             aria-label="เปิดรายชื่อนักเรียน"
@@ -219,6 +229,9 @@ export default function StudentClubRequest() {
     [reason, setReason] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [catalogRows, setCatalogRows] = useState<AdmissionCatalogRow[]>([]);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogBusy, setCatalogBusy] = useState(false);
   const [classInfo, setClassInfo] = useState("");
   const [admin, setAdmin] = useState(false);
   const seq = useRef(0),
@@ -227,6 +240,9 @@ export default function StudentClubRequest() {
   function clear() {
     ++seq.current;
     setClassInfo("");
+    setCatalogRows([]);
+    setCatalogError("");
+    setCatalogBusy(false);
     setAdmin(false);
     setEmail("");
     setRequest(null);
@@ -252,14 +268,23 @@ export default function StudentClubRequest() {
         setRequest(null);
         return;
       }
+      const includeCatalog =
+        !email || data.session.user.email?.trim().toLowerCase() !== email;
       const r = await requestClub<{
+        catalog?: AdmissionCatalogRow[] | null;
         request: ClubRequest | null;
         email: string;
         admin?: boolean;
-      }>("?mode=mine");
+        student?: Identity;
+      }>(
+        "",
+        { action: "OPEN_CLUB", includeCatalog },
+        data.session.access_token,
+      );
       if (n !== seq.current) return;
       if (!r.admin) {
-        const student = await myAccount();
+        const student = r.student;
+        if (!student) throw Error("ตรวจสอบทะเบียนนักเรียนไม่ได้");
         if (n !== seq.current) return;
         if (student.code + "@chiangkham.ac.th" !== r.email)
           throw new Error("บัญชีเปลี่ยน กรุณาโหลดใหม่");
@@ -274,6 +299,14 @@ export default function StudentClubRequest() {
         );
       }
       if (n === seq.current) {
+        if (includeCatalog) {
+          setCatalogRows(r.catalog ?? []);
+          setCatalogError(
+            r.catalog ? "" : "อ่านรายการชุมนุมไม่สำเร็จ กรุณากดรีเฟรชรายการ",
+          );
+          setChoice(null);
+          setItems(null);
+        }
         setAdmin(r.admin === true);
         setEmail(r.email);
         setRequest(r.request);
@@ -289,8 +322,12 @@ export default function StudentClubRequest() {
       if (n === seq.current) setBusy(false);
     }
   }
+  const openPage = useEffectEvent(() => void refresh());
+  const invalidate = useCallback(() => {
+    seq.current += 1;
+  }, []);
   useEffect(() => {
-    void refresh();
+    let timer = setTimeout(() => openPage(), 0);
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, s) => {
@@ -300,30 +337,63 @@ export default function StudentClubRequest() {
       ) {
         clear();
         account.current = s?.user.id ?? null;
-        if (s) setTimeout(() => void refresh(), 0);
+        clearTimeout(timer);
+        if (s) timer = setTimeout(() => openPage(), 0);
       }
     });
     return () => {
-      ++seq.current;
+      clearTimeout(timer);
+      invalidate();
       subscription.unsubscribe();
     };
-  }, []);
-  function login() {
-    window.location.assign("/login?activity=student.club");
+  }, [invalidate]);
+  function eligibleChoices(rows: AdmissionCatalogRow[]) {
+    return rows
+      .filter(
+        (row) =>
+          ["OK", "REVIEW"].includes(row.eligibility) && Number(row.vacancy) > 0,
+      )
+      .flatMap((row) => row.choices);
   }
-  async function catalog() {
+  async function reloadCatalog(openPicker = false) {
+    if (busy) return;
     const n = seq.current;
+    setCatalogBusy(true);
     setBusy(true);
-    setError("");
+    setCatalogError("");
     try {
-      const r = await requestClub<{ items: ClubChoice[] }>("?mode=catalog");
-      if (n === seq.current) setItems(r.items);
+      const r = await requestClub<{ items: AdmissionCatalogRow[] }>(
+        "?mode=admission-preview",
+      );
+      if (n !== seq.current) return;
+      setCatalogRows(r.items);
+      const choices = eligibleChoices(r.items);
+      if (openPicker || items !== null) setItems(choices);
+      setChoice((old) =>
+        old
+          ? (choices.find(
+              (c) =>
+                c.order_no === old.order_no &&
+                c.source_title === old.source_title,
+            ) ?? null)
+          : null,
+      );
     } catch (e) {
-      if (n === seq.current)
-        setError(e instanceof Error ? e.message : "โหลดไม่สำเร็จ");
+      if (n !== seq.current) return;
+      setCatalogRows([]);
+      setItems(null);
+      setChoice(null);
+      setCatalogError(e instanceof Error ? e.message : "อ่านรายการชุมนุมไม่สำเร็จ");
     } finally {
-      if (n === seq.current) setBusy(false);
+      if (n === seq.current) {
+        setCatalogBusy(false);
+        setBusy(false);
+      }
     }
+  }
+  function catalog() {
+    if (catalogError) void reloadCatalog(true);
+    else setItems(eligibleChoices(catalogRows));
   }
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -389,14 +459,15 @@ export default function StudentClubRequest() {
               สำหรับนักเรียนย้ายมาใหม่ หรือยังไม่มีชุมนุม เข้าสู่ระบบด้วยบัญชี Google
               ของโรงเรียนเพื่อส่งคำขอ
             </p>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void login()}
-              className="rounded-lg bg-red-700 px-4 py-2 font-bold text-white disabled:opacity-50"
-            >
-              เข้าสู่ระบบ Google / เปลี่ยนบัญชี
-            </button>
+            {!busy && (
+              <Link
+                prefetch={false}
+                href="/login?activity=student.club"
+                className="inline-block rounded-lg bg-red-700 px-4 py-2 font-bold text-white"
+              >
+                เข้าสู่ระบบ Google / เปลี่ยนบัญชี
+              </Link>
+            )}
             {busy && <p className="text-sm">กำลังตรวจสอบบัญชี...</p>}
           </div>
         ) : (
@@ -422,6 +493,12 @@ export default function StudentClubRequest() {
             )}
             <ClubAdmissionCatalog
               key={email}
+              source={{
+                rows: catalogRows,
+                error: catalogError,
+                loading: catalogBusy,
+                reload: () => void reloadCatalog(),
+              }}
               disabled={busy}
               onChoose={
                 admin || !request || request.status === "REJECTED"

@@ -121,20 +121,7 @@ export default function SchoolInformationHub({ competitionId, section, canManage
     }
   }, [competitionId,section,customMenuId,isNavigation,canManage]);
 
-  // Refresh when another administrator edits content in another tab/device.
-  // The public view checks periodically and when the tab becomes active again.
-  useEffect(() => {
-    void refresh();
-    const refreshVisible = () => { if (document.visibilityState === "visible") void refresh(true); };
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(true); }, 30000);
-    document.addEventListener("visibilitychange", refreshVisible);
-    window.addEventListener("focus", refreshVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshVisible);
-      window.removeEventListener("focus", refreshVisible);
-    };
-  }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
     if (!editor?.file || !editor.file.type.startsWith("image/")) { setDraftPreview(""); return; }
@@ -212,7 +199,7 @@ export default function SchoolInformationHub({ competitionId, section, canManage
       const updated = await updateQuery.select("id,is_published").single();
       if (updated.error) throw updated.error;
       setSuccess(editor.isPrimary || updated.data.is_published
-        ? "บันทึกแล้ว ข้อมูลที่เผยแพร่ได้รับการอัปเดตทันที (ผู้ชมที่เปิดค้างไว้จะรีเฟรชอัตโนมัติ)"
+        ? "บันทึกแล้ว ข้อมูลที่เผยแพร่ได้รับการอัปเดตทันที (ผู้ชมที่เปิดค้างไว้ต้องรีเฟรชหน้า)"
         : "บันทึกฉบับร่างแล้ว กดเผยแพร่เมื่อพร้อมให้โรงเรียนเห็น");
       setEditor(null);
       await refresh(true);

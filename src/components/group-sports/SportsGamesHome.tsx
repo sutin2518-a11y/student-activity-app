@@ -187,15 +187,14 @@ function SportsGamesHome({
   const [boardError,setBoardError]=useState(false);
   const requestRef=useRef(0);
   const boardInFlight=useRef(false);
-  const lastBoardAttempt=useRef(0);
   const refreshBoard=useCallback(async()=>{
-    if(document.hidden || boardInFlight.current)return;
-    lastBoardAttempt.current=Date.now();
+    if(boardInFlight.current)return;
+    setClockNow(Date.now());
     const revision=++requestRef.current;
     boardInFlight.current=true;
     try {
       // The pulse RPC hashes the entire board, so a separate pulse doubles
-      // server work when data changes. Read the board directly once per minute.
+      // server work when data changes. Read the board directly on demand.
       const {data:localSession,error:sessionError}=await supabase.auth.getSession();
       const cached=sharedSportsCacheEnabled && !localSession.session && !sessionError
         ? await readPublicLiveBoard() : null;
@@ -206,31 +205,18 @@ function SportsGamesHome({
     } catch {if(revision===requestRef.current)setBoardError(true);}
     finally {if(revision===requestRef.current)boardInFlight.current=false;}
   },[]);
-  // Recalculate schedule labels locally, even if referees never touch LIVE.
-  // Polling the official board stays independent; this interval does not hit Supabase.
-  useEffect(()=>{
-    const clock=()=>setClockNow(Date.now());
-    clock();
-    const tick=window.setInterval(clock,30_000);
-    const visible=()=>{if(!document.hidden)clock();};
-    document.addEventListener("visibilitychange",visible);
-    return()=>{window.clearInterval(tick);document.removeEventListener("visibilitychange",visible);};
-  },[]);
   useEffect(()=>{
     void refreshBoard();
-    const timer=window.setInterval(()=>void refreshBoard(),60_000);
-    const visible=()=>{if(!document.hidden && Date.now()-lastBoardAttempt.current>=60_000)void refreshBoard();};
-    document.addEventListener("visibilitychange",visible);
     let authTimer:number|undefined;
     let lastUser:string|undefined;
     const {data:{subscription}}=supabase.auth.onAuthStateChange((event,session)=>{
       const uid=session?.user?.id||"";
       if(event==="INITIAL_SESSION" && lastUser===undefined){lastUser=uid;return;}
       if(lastUser===uid)return;
-      lastUser=uid;setBoard(null);requestRef.current++;boardInFlight.current=false;lastBoardAttempt.current=0;
+      lastUser=uid;setBoard(null);requestRef.current++;boardInFlight.current=false;
       window.clearTimeout(authTimer);authTimer=window.setTimeout(()=>void refreshBoard(),0);
     });
-    return()=>{requestRef.current++;boardInFlight.current=false;lastBoardAttempt.current=0;window.clearInterval(timer);document.removeEventListener("visibilitychange",visible);window.clearTimeout(authTimer);subscription.unsubscribe();};
+    return()=>{requestRef.current++;boardInFlight.current=false;window.clearTimeout(authTimer);subscription.unsubscribe();};
   },[refreshBoard]);
   const schoolById = useMemo(() => new Map(schools.map(s => [s.id, s.name])), [schools]);
   const eventById = useMemo(() => new Map(events.map(e => [e.id, e])), [events]);

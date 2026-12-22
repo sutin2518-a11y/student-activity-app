@@ -15,11 +15,16 @@ export default function StudentDashboardPage() {
       try{const student=await myAccount();if(active&&current===n){setInfo(student);setError("")}}
       catch(e){if(active&&current===n){setInfo(null);setError(e instanceof Error?e.message:"ตรวจสอบบัญชีไม่ได้")}}
     }
-    void load();
-    const sub=supabase.auth.onAuthStateChange((event)=>{
-      if(event==="SIGNED_OUT"||event==="SIGNED_IN"){++n;setInfo(null);if(event==="SIGNED_OUT")setError("กรุณาเข้าสู่ระบบ");else setTimeout(()=>{if(active)void load()},0)}
+    let owner:string|null|undefined;
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const sub=supabase.auth.onAuthStateChange((event,session)=>{
+      const id=session?.user.id??null;
+      if(id===owner && event!=="USER_UPDATED")return;
+      owner=id; ++n; clearTimeout(timer); setInfo(null);setError("");
+      if(!id){setError("กรุณาเข้าสู่ระบบ");return;}
+      timer=setTimeout(()=>{if(active)void load()},0);
     });
-    return()=>{active=false;sub.data.subscription.unsubscribe()};
+    return()=>{active=false;++n;clearTimeout(timer);sub.data.subscription.unsubscribe()};
   },[]);
   if(!info)return <main className="p-8 text-center">{error||"กำลังตรวจสอบทะเบียนนักเรียน…"}{error&&<a className="block p-4 text-red-800 underline" href="/login">เข้าสู่ระบบอีกครั้ง</a>}</main>;
   return (

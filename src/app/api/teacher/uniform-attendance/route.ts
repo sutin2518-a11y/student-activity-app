@@ -1,7 +1,8 @@
+import { readAll as all, teacherConfig, timed, contextReady, countCalls, fastReads, readRpc, rows } from "@/lib/ckw-perf/sa50-server";
 import { cachedRead } from "@/lib/ckw-perf/short-ttl-cache";
-import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
+import { validateActivityYear } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import { clean, gradeKey } from "@/lib/sa-activity-match";
 import { clubActor } from "@/lib/sa-club-access";
 
@@ -18,19 +19,6 @@ const reply = (body: unknown, status = 200) => NextResponse.json(body, {
 });
 class Denied extends Error { constructor(message: string, readonly status = 403) { super(message); } }
 const authOptions = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
-
-async function all(db: SupabaseClient, table: string, fields: string, order: string, filter?: (q: any) => any): Promise<Row[]> {
-  const rows: Row[] = [];
-  for (let start = 0; start < 50000; start += 500) {
-    let query = db.from(table).select(fields).order(order, { ascending: true });
-    if (filter) query = filter(query);
-    const { data, error } = await query.range(start, start + 499);
-    if (error || !Array.isArray(data)) throw new Error(`Unable to read ${table}`);
-    rows.push(...(data as unknown as Row[]));
-    if (data.length < 500) return rows;
-  }
-  throw new Error(`Too many rows from ${table}`);
-}
 
 function schoolToday() {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
@@ -56,7 +44,7 @@ async function context(req: NextRequest) {
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   const service = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !anon || !service) throw new Denied("ยังไม่ได้ตั้งค่า Supabase ฝั่งเซิร์ฟเวอร์", 503);
-  const caller = createClient(url, anon, { auth: authOptions });
+  const caller = createClient(url, anon, { auth: authOptions, global:countCalls(req) });
   const { data, error } = await caller.auth.getUser(token);
   const user = data.user;
   if (error || !user) throw new Denied("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่", 401);
@@ -65,29 +53,27 @@ async function context(req: NextRequest) {
       !user.identities?.some(identity => identity.provider === "google")) {
     throw new Denied("ต้องใช้ Google Workspace โรงเรียนที่ยืนยันแล้ว");
   }
-  const db = createClient(url, service, { auth: authOptions });
-  const [profileResult, settings] = await Promise.all([
-    db.from("profiles").select("role,full_name").eq("id", user.id).maybeSingle(),
-    all(db, "system_settings", "academic_year", "academic_year"),
-  ]);
-  if (profileResult.error) throw new Error("profile lookup failed");
-  const role = clean(profileResult.data?.role).toLowerCase();
+  const db = createClient(url, service, { auth: authOptions, global:countCalls(req) });
+  const {profile,settings,central}=await teacherConfig(db,user.id,()=>all(db,"system_settings","academic_year","academic_year"));
+  const role = clean(profile?.role).toLowerCase();
   const allowlist = (process.env.STUDENT_ADMIN_EMAILS || "").split(",").map(e => e.trim().toLowerCase());
   const admin = role === "admin" && allowlist.includes(email);
   if (role === "admin" && !admin) throw new Denied("บัญชีแอดมินไม่ได้อยู่ใน STUDENT_ADMIN_EMAILS");
-  if (!admin && profileResult.data && role !== "teacher") throw new Denied("บัญชีนี้ไม่มีสิทธิ์เช็คชื่อกิจกรรมในเครื่องแบบ");
+  if (!admin && profile && role !== "teacher") throw new Denied("บัญชีนี้ไม่มีสิทธิ์เช็คชื่อกิจกรรมในเครื่องแบบ");
   const years = [...new Set(settings.map(r => clean(r.academic_year)).filter(Boolean))];
   if (years.length !== 1 || !/^25\d{2}$/.test(years[0])) throw new Denied("ไม่สามารถยืนยันปีการศึกษาปัจจุบัน", 409);
   const year = years[0];
-  const sa49Year = await activityYearCheck(db, year);
+  const sa49Year = validateActivityYear(central,year);
   if (!sa49Year.ok) throw new Denied(sa49Year.message, sa49Year.status);
 
   let teacherId: string | null = null;
-  let teacherName = clean(profileResult.data?.full_name) || "ผู้ดูแลระบบ";
+  let teacherName = clean(profile?.full_name) || "ผู้ดูแลระบบ";
   let assignments: Row[] = [];
   let reviewCount = 0;
   if (!admin) {
-    const [directory, teachers] = await Promise.all([
+    const scope = fastReads()
+      ? await readRpc(db,"sa50_teacher_scope_v1",{p_year:year,p_email:email,p_kind:"uniform"}) : null;
+    const [directory, teachers] = scope ? [rows(scope,"directory"),rows(scope,"teachers")] : await Promise.all([
       all(db, "sa_teacher_directory_22b", "teacher_id,directory_email", "teacher_id"),
       all(db, "teachers", "id,full_name", "id"),
     ]);
@@ -95,13 +81,14 @@ async function context(req: NextRequest) {
     if (!actor) throw new Denied("ยังไม่เชื่อมบัญชี Google กับทะเบียนครูกลาง กรุณาติดต่อแอดมิน");
     teacherId = actor.id;
     teacherName = actor.name;
-    assignments = await all(db, "sa_uniform_teacher_registry_24b",
+    assignments = scope ? rows(scope,"assignments").filter(a=>String(a.master_teacher_id)===teacherId && a.is_active===true && String(a.academic_year)===year) : await all(db, "sa_uniform_teacher_registry_24b",
       "source_key,source_name,activity_name,grade,assignment_role,level_1,level_2,level_3,is_active",
       "source_key", q => q.eq("academic_year", year).eq("master_teacher_id", Number(teacherId)).eq("is_active", true));
   }
   const items: Entry[] = [];
   if (admin) {
-    const [roster, registry] = await Promise.all([
+    const combosData = fastReads() ? await readRpc(db,"sa50_uniform_groups_v1",{p_year:year}) : null;
+    const [roster, registry] = combosData ? [rows(combosData,"groups"),[] as Row[]] : await Promise.all([
       all(db, "uniform_activities", "id,activity_name,grade_level", "id", q => q.eq("academic_year", year)),
       all(db, "sa_uniform_teacher_registry_24b", "source_key,activity_name,grade", "source_key", q => q.eq("academic_year", year)),
     ]);
@@ -131,6 +118,7 @@ async function context(req: NextRequest) {
     }
   }
   items.sort((a, b) => a.activity_name.localeCompare(b.activity_name, "th") || Number(a.grade) - Number(b.grade));
+  contextReady(req);
   return { db, userId: user.id, year, admin, teacherId, teacherName, items, reviewCount };
 }
 
@@ -141,12 +129,14 @@ function selectItem(ctx: Ctx, id: unknown): Entry {
   return item;
 }
 async function uncachedRoster(ctx: Ctx, item: Entry) {
-  const activity = await all(ctx.db, "uniform_activities", "id,student_id_card,full_name,grade_level,classroom,no,activity_name,level_1,level_2,level_3", "id",
+  const data=fastReads()?await readRpc(ctx.db,"sa50_roster_v1",{
+    p_kind:"uniform",p_year:ctx.year,p_name:item.activity_name,p_grade:item.grade}):null;
+  const activity = data ? rows(data,"roster") : await all(ctx.db, "uniform_activities", "id,student_id_card,grade_level,classroom,no,activity_name,level_1,level_2,level_3", "id",
     q => q.eq("academic_year", ctx.year).eq("activity_name", item.activity_name));
   const group = activity.filter(r => gradeKey(r.grade_level) === item.grade);
-  const keys = [...new Set(group.map(r => clean(r.student_id_card)).filter(Boolean))];
-  const master: Row[] = [];
-  const scopes: Row[] = [];
+  const keys = data ? [] : [...new Set(group.map(r => clean(r.student_id_card)).filter(Boolean))];
+  const master: Row[] = data ? rows(data,"master") : [];
+  const scopes: Row[] = data ? rows(data,"scopes") : [];
   // Bounded concurrency: no more than 4 batches at once, while preserving each registry check.
   for (let offset = 0; offset < keys.length; offset += 320) {
     const chunks = Array.from({length:4}, (_,i)=>keys.slice(offset+i*80, offset+(i+1)*80)).filter(a=>a.length);
@@ -187,7 +177,7 @@ async function uncachedRoster(ctx: Ctx, item: Entry) {
 // CKW-PERF-v1: cache only stable read-only roster data, after authorization.
 // Do not cache attendance marks or bypass fresh roster validation on POST.
 async function roster(ctx: Ctx, item: Entry, allowCached = false) {
-  if (!allowCached) return uncachedRoster(ctx, item);
+  if (!allowCached || fastReads()) return uncachedRoster(ctx, item);
   return cachedRead(JSON.stringify(["uniform-roster",ctx.year,item.activity_name,item.grade]),120_000,()=>uncachedRoster(ctx,item));
 }
 function statusMarks(value: unknown): Record<string, string> {
@@ -199,13 +189,25 @@ function statusMarks(value: unknown): Record<string, string> {
   }
   return result;
 }
-async function currentSession(ctx: Ctx, item: Entry, day: string) {
-  const { data, error } = await ctx.db.from(TABLE).select("marks,revision,updated_at").eq("academic_year", ctx.year)
-    .eq("activity_name", item.activity_name).eq("grade", item.grade).eq("attendance_date", day).maybeSingle();
-  if (error) throw new Error("uniform attendance session read failed");
-  return data;
-}
 async function detail(ctx: Ctx, item: Entry, day: string, allowCached = false) {
+  if(fastReads()){
+    const [{students,unmatched,duplicateCollapsed}, summary] = await Promise.all([
+      roster(ctx,item,allowCached),
+      readRpc(ctx.db,"sa50_uniform_summary_v1",{p_year:ctx.year,p_name:item.activity_name,p_grade:item.grade,p_day:day})
+    ]);
+    if(summary.valid!==true || !Number.isSafeInteger(summary.revision) ||
+       !summary.past || typeof summary.past!=="object")throw Error("invalid attendance summary");
+    const past=summary.past as Record<string,number>;
+    const raw=statusMarks(summary.marks);
+    const historyPresentMap: Record<string,number>={}, marks: Record<string,string>={};
+    for(const student of students){
+      const id=clean(student.id);
+      historyPresentMap[id]=past[id]??0;
+      if(Object.hasOwn(raw,id))marks[id]=raw[id];
+    }
+    return {item,year:ctx.year,day,rows:students,unmatched,duplicateCollapsed,marks,revision:summary.revision,
+      updatedAt:summary.updatedAt,historyPresentMap,sessionCount:summary.sessionCount,canEdit:true};
+  }
   const [{ students, unmatched, duplicateCollapsed }, sessions] = await Promise.all([
     roster(ctx, item, allowCached),
     all(ctx.db, TABLE, "attendance_date,marks,revision,updated_at", "attendance_date",
@@ -232,43 +234,34 @@ function fail(e: unknown) {
   return reply({ error: "ระบบเช็คชื่อเครื่องแบบขัดข้อง กรุณาตรวจสอบการติดตั้ง SA-42 หรือสิทธิ์ฐานข้อมูล" }, 500);
 }
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
-    // CKW-V1.2-SERVER-TIMING: วัดเวลาแยกส่วนสิทธิ์และข้อมูล โดยไม่แก้ Query หรือสิทธิ์
-    const started = performance.now();
     const ctx = await context(req);
-    const contextMs = performance.now() - started;
-    const timedReply = (body: unknown) => {
-      const response = reply(body);
-      const dataMs = Math.max(0, performance.now() - started - contextMs);
-      response.headers.set("Server-Timing", `context;dur=${contextMs.toFixed(1)}, data;dur=${dataMs.toFixed(1)}`);
-      return response;
-    };
     const id = req.nextUrl.searchParams.get("id");
     const base = { year: ctx.year, teacherName: ctx.teacherName, admin: ctx.admin, items: ctx.items, review: ctx.reviewCount };
     if (!id) {
       if (req.nextUrl.searchParams.get("initial") === "1" && ctx.items.length) {
         const day = checkedDate(req.nextUrl.searchParams.get("date") || undefined, ctx.year);
-        return timedReply({ ...base, initial: await detail(ctx, ctx.items[0], day, req.nextUrl.searchParams.get("fresh") !== "1") });
+        return reply({ ...base, initial: await detail(ctx, ctx.items[0], day, req.nextUrl.searchParams.get("fresh") !== "1") });
       }
-      return timedReply(base);
+      return reply(base);
     }
     const selected = selectItem(ctx, id);
     const day = checkedDate(req.nextUrl.searchParams.get("date") || undefined, ctx.year);
-    return timedReply(await detail(ctx, selected, day, req.nextUrl.searchParams.get("fresh") !== "1"));
+    return reply(await detail(ctx, selected, day, req.nextUrl.searchParams.get("fresh") !== "1"));
   } catch (e) { return fail(e); }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePOST(req: NextRequest) {
   try {
     const ctx = await context(req);
     const raw = await req.text();
     if (raw.length > 100000) throw new Denied("ข้อมูลมากเกินกำหนด", 400);
-    let body: any;
+    let body: Row;
     try { body = JSON.parse(raw); } catch { throw new Denied("ข้อมูลบันทึกไม่ถูกต้อง", 400); }
     const item = selectItem(ctx, body?.id);
     const day = checkedDate(body?.date, ctx.year);
-    if (!Number.isSafeInteger(body?.revision) || body.revision < 0 || !Array.isArray(body?.marks)) {
+    if (typeof body?.revision!=="number" || !Number.isSafeInteger(body.revision) || body.revision < 0 || !Array.isArray(body?.marks)) {
       throw new Denied("ข้อมูลบันทึกไม่ถูกต้อง", 400);
     }
     const { students, unmatched } = await roster(ctx, item);
@@ -295,6 +288,10 @@ export async function POST(req: NextRequest) {
       if (error.message.includes("SA42_INVALID")) throw new Denied("รูปแบบข้อมูลเช็คชื่อไม่ถูกต้อง", 400);
       throw new Error(`RPC save failed ${error.code}: ${error.message}`);
     }
-    return reply({ status: "SAVED", revision: Number(data), saved: body.marks.length, year: ctx.year, date: day });
+    return reply({ status: "SAVED", acknowledgedAt:new Date().toISOString(), revision: Number(data), saved: body.marks.length, year: ctx.year, date: day });
   } catch (e) { return fail(e); }
 }
+
+export async function GET(req:NextRequest){ return timed(req,()=>handleGET(req)); }
+
+export async function POST(req:NextRequest){ return timed(req,()=>handlePOST(req)); }

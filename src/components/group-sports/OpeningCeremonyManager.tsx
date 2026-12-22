@@ -36,7 +36,6 @@ export default function OpeningCeremonyManager(){
   return r;
  },[]);
  const requestSeq=useRef(0);
- const pollPending=useRef(false);
  const load=useCallback(async(silent=false)=>{
   const seq=++requestSeq.current;
   if(!silent){setLoading(true);setError('');}
@@ -45,12 +44,6 @@ export default function OpeningCeremonyManager(){
   finally{if(seq===requestSeq.current)setLoading(false);}
  },[authFetch]);
  useEffect(()=>{void load();},[load]);
- useEffect(()=>{
-  if(busy||loading||downloading)return;
-  const tick=()=>{if(document.visibilityState!== 'visible'||pollPending.current)return;pollPending.current=true;void load(true).finally(()=>{pollPending.current=false;});};
-  const timer=window.setInterval(tick,60_000);window.addEventListener('focus',tick);
-  return()=>{window.clearInterval(timer);window.removeEventListener('focus',tick);};
- },[busy,loading,downloading,load]);
  const shown=useMemo(()=>data?.rows.filter(r=>(filter==='all'||(filter==='sent'?(r.status==='submitted'||r.status==='accepted'):r.status===filter))&&r.school_name.toLowerCase().includes(search.trim().toLowerCase()))||[],[data,filter,search]);
  const count=(s:Status)=>data?.rows.filter(r=>r.status===s).length||0;
  async function refreshNow(){

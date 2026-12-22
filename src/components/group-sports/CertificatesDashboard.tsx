@@ -154,28 +154,6 @@ export default function CertificatesDashboard({mode="print"}:{mode?:"print"|"man
   const printable=eligibleDocs.filter(doc=>selectedIds.includes(doc.id));
   const eventNames=context?.events.filter(e=>`${e.sport_name} ${e.event_code||""}`.toLowerCase().includes(search.toLowerCase()))||[];
   const recordEventNames=eventNames.filter(e=>e.can_record);
-  // Refresh only the currently selected school-print event; do not reset selections
-  // or interrupt a print dialog. RLS/RPC continues to enforce the school's scope.
-  useEffect(()=>{
-    if(mode!=="print"||!eventReady||!eventId||busy)return;
-    let active=true; let running=false;
-    async function refreshDocuments(){
-      if(!active||running||printRequest.current||document.visibilityState!=="visible")return;
-      running=true;
-      try {
-        const response=await supabase.rpc("sports_cert_auto_my_documents_594l",{p_event:eventId});
-        if(!active||printRequest.current)return;
-        if(response.error)throw response.error;
-        const fresh=(response.data||[]) as CertificateDocument[];
-        setDocuments(fresh);
-        setSelectedIds(previous=>previous.filter(id=>fresh.some(doc=>doc.id===id)));
-      } catch(err){if(active&&!printRequest.current){setDocuments([]);setSelectedIds([]);setError(errorText(err));}}
-      finally{running=false;}
-    }
-    const timer=window.setInterval(()=>void refreshDocuments(),45_000);
-    const focus=()=>void refreshDocuments();window.addEventListener("focus",focus);
-    return()=>{active=false;window.clearInterval(timer);window.removeEventListener("focus",focus);};
-  },[mode,eventReady,eventId,busy]);
 
   async function startPrint(ids:number[]) {
     if(busy||printRequest.current||!eventReady||!eventId)return;

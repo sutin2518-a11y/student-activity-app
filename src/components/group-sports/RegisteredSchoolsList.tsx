@@ -51,10 +51,7 @@ export default function RegisteredSchoolsList({ eventId, title, events, busy = f
       } finally { running = false; }
     }
     void load();
-    const timer = window.setInterval(() => { if (!document.hidden) void load(); }, 60_000);
-    const onVisible = () => { if (!document.hidden) void load(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { active = false; controller.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+    return () => { active = false; controller.abort(); };
   }, [activeId, key, busy]);
 
   const current = result?.key === key ? result : null;

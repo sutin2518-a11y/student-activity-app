@@ -20,3 +20,7 @@ export async function cachedRead<T>(key: string, ttlMs: number, loader: () => Pr
   cache.set(key, entry);
   try { return await promise; } catch (e) { if (cache.get(key) === entry) cache.delete(key); throw e; }
 }
+
+// A write may affect several groups. Entries already handed out cannot be reinserted.
+export function invalidateRosters() { cache.clear(); }
+export function forgetRead(key:string) { cache.delete(key); }

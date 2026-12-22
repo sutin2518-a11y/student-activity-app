@@ -1,3 +1,4 @@
+import { invalidateRosters } from "@/lib/ckw-perf/short-ttl-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 
@@ -219,6 +220,7 @@ export async function POST(req: NextRequest) {
       }
       return reply({ error: code ? known[code] : "บันทึกทะเบียนไม่สำเร็จ กรุณาตรวจสอบและลองอีกครั้ง" }, 409);
     }
+    invalidateRosters();
     return reply({ result: data });
   } catch (error) {
     console.error("Club registry admin mutation failed", error instanceof Error ? error.message : "unknown");

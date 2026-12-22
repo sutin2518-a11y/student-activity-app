@@ -17,8 +17,16 @@ export async function activityYearCheck(db: SupabaseClient, legacyYear?: string)
       ? db.from("system_settings").select("academic_year").limit(100)
       : Promise.resolve(null),
   ]);
+  return validateActivityYear(central,legacyYear,legacy);
+}
+
+export function validateActivityYear(
+  central: {error:unknown;data:{academic_year:unknown;revision:unknown}|null},
+  legacyYear?:string,
+  legacy?:{error:unknown;data:{academic_year:unknown}[]|null}|null
+):ActivityYearCheck {
   if (central.error || !central.data || !Number.isSafeInteger(central.data.academic_year) ||
-      !Number.isSafeInteger(central.data.revision) || central.data.revision < 1) {
+      !Number.isSafeInteger(central.data.revision) || Number(central.data.revision) < 1) {
     return { ok: false, status: 503, message: "อ่านปีการศึกษากลางไม่สำเร็จ กรุณาตรวจสอบ SA-49.4 Foundation" };
   }
   if (legacy && legacy.error) {

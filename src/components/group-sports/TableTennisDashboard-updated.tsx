@@ -37,7 +37,6 @@ export default function TableTennisDashboard(){
   if(m.error)throw m.error;setMatches((m.data||[]) as Match[]);setAdmin(!a.error&&a.data===true);setAssigned(r.error?[]:((r.data||[]) as {id:string}[]).map(x=>x.id));setError('');
  }catch(e){setError(err(e)+' · ตรวจสอบ Migration 045');}finally{setLoading(false);}},[]);
  useEffect(()=>{const params=new URLSearchParams(window.location.search);if(params.get('tab')==='registration')setTab('registration');const c=params.get('code') as TTCode;if(TT_CODES.includes(c))setCode(c);void refresh();},[refresh]);
- useEffect(()=>{if(edit||tab==='registration')return;const timer=window.setInterval(()=>{if(!document.hidden)void refresh();},45000);const channel=supabase.channel('tabletennis-page').on('postgres_changes',{event:'*',schema:'public',table:'sports_football_matches'},()=>{if(!document.hidden)void refresh();}).subscribe();return()=>{window.clearInterval(timer);void supabase.removeChannel(channel);};},[refresh,edit,tab]);
  function selectCode(c:TTCode){setCode(c);setEdit(null);setNotice('');}
  function openMatch(m:Match){setEdit(m);setError('');setGames(Array.from({length:((m.tt_best_of||3)+1)/2},()=>['','']));}
  async function publish(){if(!admin||!event||!window.confirm('ยืนยันเผยแพร่โปรแกรมที่ตรวจสอบแล้ว?'))return;setBusy(true);try{const r=await supabase.rpc('sports_tt_publish',{p_event:event.id});if(r.error)throw r.error;await refresh();setNotice('เผยแพร่สำเร็จ');}catch(e){setError(err(e));}finally{setBusy(false);}}

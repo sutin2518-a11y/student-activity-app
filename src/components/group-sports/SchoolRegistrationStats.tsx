@@ -48,7 +48,7 @@ export function useSchoolRegistrationStats(competitionId:string,enabled:boolean)
     let running=false;
     const controller=new AbortController();
     async function load(){
-      if(!active||running||document.hidden)return;
+      if(!active||running)return;
       running=true;
       setResult(previous=>({competitionId,phase:'loading',rows:previous?.competitionId===competitionId?previous.rows:new Map(),updated:previous?.competitionId===competitionId?previous.updated:null}));
       try{
@@ -61,10 +61,7 @@ export function useSchoolRegistrationStats(competitionId:string,enabled:boolean)
       }finally{running=false;}
     }
     void load();
-    const timer=window.setInterval(()=>void load(),90_000);
-    const visible=()=>{if(!document.hidden)void load();};
-    document.addEventListener('visibilitychange',visible);
-    return()=>{active=false;controller.abort();window.clearInterval(timer);document.removeEventListener('visibilitychange',visible);};
+    return()=>{active=false;controller.abort();};
   },[competitionId,enabled,revision]);
   const current=enabled&&result?.competitionId===competitionId?result:null;
   return {current,enabled,refresh:()=>setRevision(n=>n+1)};

@@ -17,8 +17,6 @@ const sportIcon:Partial<Record<GallerySport,string>>={
   takraw:"🏐",petanque:"🎯","table-tennis":"🏓",boxing:"🥊",athletics:"🏃",
   opening:"🎉",awards:"🏆",general:"📸",
 };
-const SLIDE_INTERVAL=5500;
-const REFRESH_INTERVAL=120000;
 // Keep published photo lists in memory across homepage navigations.
 // Cards are still loaded only when near the viewport; no mass preload is added.
 const PHOTO_METADATA_TTL=75000;
@@ -29,8 +27,6 @@ function SportGalleryCard({sport,label}:{sport:GallerySport;label:string}){
   const [nearView,setNearView]=useState(false);
   const [photos,setPhotos]=useState<GalleryPhoto[]|null>(()=>photoCache.get(sport)?.photos??null);
   const [active,setActive]=useState(0);
-  const [hovered,setHovered]=useState(false);
-  const [focused,setFocused]=useState(false);
   const [failedIds,setFailedIds]=useState<Set<string>>(()=>new Set());
   const [error,setError]=useState(false);
   useEffect(()=>{
@@ -46,7 +42,6 @@ function SportGalleryCard({sport,label}:{sport:GallerySport;label:string}){
     if(!nearView)return;
     const ctrl=new AbortController();
     const load=async()=>{
-      if(document.hidden)return;
       const cached=photoCache.get(sport);
       if(cached && Date.now()-cached.savedAt<PHOTO_METADATA_TTL){
         if(!ctrl.signal.aborted)setPhotos(cached.photos);
@@ -72,23 +67,13 @@ function SportGalleryCard({sport,label}:{sport:GallerySport;label:string}){
       }
     };
     void load();
-    const refresh=setInterval(()=>void load(),REFRESH_INTERVAL);
-    return ()=>{ctrl.abort();clearInterval(refresh);};
+    return ()=>ctrl.abort();
   },[nearView,sport]);
 
   const validPhotos=useMemo(()=>photos?.filter(p=>!failedIds.has(p.id))??[],[photos,failedIds]);
   const current=validPhotos.length?validPhotos[active%validPhotos.length]:null;
-  const pause=hovered||focused;
-  useEffect(()=>{
-    if(!nearView||pause||validPhotos.length<2)return;
-    if(window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
-    const timer=setInterval(()=>{if(!document.hidden)setActive(i=>(i+1)%validPhotos.length);},SLIDE_INTERVAL);
-    return ()=>clearInterval(timer);
-  },[nearView,pause,validPhotos.length]);
   const move=(delta:number)=>setActive(i=>(i+delta+validPhotos.length)%validPhotos.length);
-  return <article ref={card} className="phg-gallery-sport-card" aria-label={`ภาพกิจกรรม${label}`}
-    onMouseEnter={()=>setHovered(true)} onMouseLeave={()=>setHovered(false)}
-    onFocusCapture={()=>setFocused(true)} onBlurCapture={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false);}}>
+  return <article ref={card} className="phg-gallery-sport-card" aria-label={`ภาพกิจกรรม${label}`}>
     <div className="phg-gallery-card-head">
       <h3><span aria-hidden="true">{sportIcon[sport]||"🏅"}</span> {label}</h3>
       <Link href="/group-sports/gallery" prefetch={false} aria-label={`เปิดคลังภาพ ${label}`}>ดูทั้งหมด →</Link>
@@ -136,8 +121,7 @@ export default function GalleryPreview(){
       }catch{if(!ctrl.signal.aborted){setError(true);setHomeVisible(null);}}
     };
     void check();
-    const timer=setInterval(()=>void check(),REFRESH_INTERVAL);
-    return ()=>{clearInterval(timer);ctrl.abort();};
+    return ()=>ctrl.abort();
   },[]);
   if(homeVisible===false)return null;
   return <section className="phg-panel phg-gallery-panel" aria-label="สไลด์ภาพกิจกรรมแยกตามประเภทกีฬา">

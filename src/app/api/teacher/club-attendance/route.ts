@@ -1,11 +1,12 @@
+import { type PageQuery, readAll, teacherConfig, timed, contextReady, countCalls, fastReads, readRpc, rows } from "@/lib/ckw-perf/sa50-server";
 import { cachedRead } from "@/lib/ckw-perf/short-ttl-cache";
-import { activityYearCheck } from "@/lib/sa49/activity-year-bridge";
+import { validateActivityYear } from "@/lib/sa49/activity-year-bridge";
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
 import { clubActor, clubScopes, clubRoster } from "@/lib/sa-club-access";
 
 import { clubCalendar } from "@/lib/sa-club-calendar";
-import { activeSchoolPeriod,initialCalendar,loadSchoolCalendars,periodForYear } from "@/lib/sa49-academic-calendar";
+import { resolveAcademicPeriod,bangkokToday,activeSchoolPeriod,initialCalendar,loadSchoolCalendars,periodForYear } from "@/lib/sa49-academic-calendar";
 
 
 
@@ -15,44 +16,18 @@ const validStatuses=new Set(["PRESENT","ABSENT","LEAVE","LATE"]);
 const clean=(v:unknown)=>String(v??"").trim();
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{"Cache-Control":"private, no-store","Vary":"Authorization","X-Content-Type-Options":"nosniff"}});
 class Denied extends Error{constructor(message:string,readonly status=403){super(message);}}
-async function readAll(client:SupabaseClient,table:string,fields:string,order:string,filter?:(q:any)=>any):Promise<Row[]>{
-  async function page(start:number,size:number,withCount=false){
-    let q=client.from(table).select(fields,withCount?{count:"exact"}:undefined).order(order,{ascending:true});if(filter)q=filter(q);
-    const {data,error,count}=await q.range(start,start+size-1);if(error||!Array.isArray(data))throw new Error(`read ${table}`);
-    return {rows:data as unknown as Row[],count};
-  }
-  const first=await page(0,1000,true),out=[...first.rows];
-  if(!out.length||typeof first.count==="number"&&out.length>=first.count)return out;
-  if(typeof first.count==="number"&&first.count>50000)throw new Error("read limit");
-  const size=first.rows.length;
-  // Only fan out when the total is known. Actual first-page size respects a lower API row cap.
-  if(typeof first.count==="number"){
-    for(let start=size;start<first.count;start+=size*3){
-      const offsets=Array.from({length:3},(_,i)=>start+i*size).filter(i=>i<first.count!);
-      const batch=await Promise.all(offsets.map(i=>page(i,size)));
-      for(let i=0;i<batch.length;i++){
-        if(batch[i].rows.length!==Math.min(size,first.count-offsets[i]))throw new Error("roster changed during read; retry");
-        out.push(...batch[i].rows);
-      }
-    }
-    return out;
-  }
-  for(let start=out.length;start<50000;){const next=await page(start,1000);if(!next.rows.length)return out;out.push(...next.rows);start+=next.rows.length;}
-  throw new Error("read limit");
-}
 async function context(req:NextRequest,monitorOnly=false){
   const token=/^Bearer\s+([^\s]+)$/i.exec(req.headers.get("authorization")||"")?.[1];
   if(!token)throw new Denied("กรุณาเข้าสู่ระบบด้วย Google โรงเรียน",401);
   const url=process.env.NEXT_PUBLIC_SUPABASE_URL,anon=process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,secret=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY;
   if(!url||!anon||!secret)throw new Denied("ยังไม่ได้ตั้งค่า Server",503);
   const auth={persistSession:false,autoRefreshToken:false,detectSessionInUrl:false};
-  const {data,error}=await createClient(url,anon,{auth}).auth.getUser(token);const user=data.user;
+  const {data,error}=await createClient(url,anon,{auth,global:countCalls(req)}).auth.getUser(token);const user=data.user;
   if(error||!user)throw new Denied("กรุณาเข้าสู่ระบบใหม่",401);
   const email=clean(user.email).toLowerCase();
   if(!/^[a-z0-9._%+\-]+@chiangkham\.ac\.th$/.test(email)||!user.email_confirmed_at||!user.identities?.some(i=>i.provider==="google"))throw new Denied("ต้องใช้ Google Workspace โรงเรียนที่ยืนยันแล้ว");
-  const client=createClient(url,secret,{auth});
-  const [{data:profile,error:pe},settings]=await Promise.all([client.from("profiles").select("role,full_name").eq("id",user.id).maybeSingle(),readAll(client,"system_settings","academic_year","academic_year")]);
-  if(pe)throw new Error("profile read");
+  const client=createClient(url,secret,{auth,global:countCalls(req)});
+  const {profile,settings,central}=await teacherConfig(client,user.id,()=>readAll(client,"system_settings","academic_year","academic_year"));
   const role=clean(profile?.role).toLowerCase(),admin=role==="admin"&&(process.env.STUDENT_ADMIN_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).includes(email);
   const monitor=monitorOnly&&(admin||(process.env.STUDENT_CLUB_MONITOR_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()).includes(email));
   if(monitorOnly&&!monitor)throw new Denied("รายงานนี้สำหรับผู้ได้รับสิทธิ์ติดตามเท่านั้น");
@@ -60,11 +35,15 @@ async function context(req:NextRequest,monitorOnly=false){
     if(profile&&!allScopes&&role!=="teacher")throw new Denied("บัญชีนี้ไม่มีสิทธิ์เช็กชื่อชุมนุม");
   const years=[...new Set(settings.map(x=>clean(x.academic_year)).filter(Boolean))];if(years.length!==1||!/^25\d{2}$/.test(years[0]))throw new Denied("ไม่สามารถยืนยันปีทะเบียนกิจกรรม",409);
   const year=years[0];
-  const sa49Year = await activityYearCheck(client, year);
+  const sa49Year = validateActivityYear(central,year);
   if (!sa49Year.ok) throw new Denied(sa49Year.message, sa49Year.status);
   let teacherId:string|null=null,teacherName=clean(profile?.full_name)||"แอดมิน";
 
-  const [directory,teachers,clubs,advisers,groups]=await Promise.all([
+  const scope = !allScopes && fastReads()
+    ? await readRpc(client,"sa50_teacher_scope_v1",{p_year:year,p_email:email,p_kind:"club"}) : null;
+  const [directory,teachers,clubs,advisers,groups]=scope
+    ? ["directory","teachers","clubs","advisers","groups"].map(key=>rows(scope,key))
+    : await Promise.all([
     allScopes?Promise.resolve([] as Row[]):readAll(client,"sa_teacher_directory_22b","teacher_id,directory_email","teacher_id"),
     admin&&!monitorOnly?Promise.resolve([] as Row[]):readAll(client,"teachers","id,full_name","id"),
     readAll(client,"sa_club_order_registry_24b","academic_year,order_no,title,transcription_reviewed,is_active","order_no",q=>q.eq("academic_year",year)),
@@ -77,6 +56,7 @@ async function context(req:NextRequest,monitorOnly=false){
   const teacherNames=new Map(teachers.map(t=>[clean(t.id),clean(t.full_name)]));
   const adviserNames=new Map<string,string[]>();
   if(monitorOnly)for(const a of advisers){if(a.approved!==true||a.is_active!==true)continue;const name=teacherNames.get(clean(a.candidate_master_teacher_id));if(!name)continue;const key=clean(a.order_no),names=adviserNames.get(key)??[];if(!names.includes(name))names.push(name);adviserNames.set(key,names);}
+  contextReady(req);
   return {client,userId:user.id,year,teacherName,admin,monitor,adviserNames,items,review:scopes.review,excludedGroups:scopes.items.length-items.length,excludedItems:allScopes?scopes.items.filter(x=>!items.includes(x)):[]};
 }
 function today(){return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());}
@@ -94,6 +74,10 @@ function selection(ctx:Context,id:unknown){
   return {selected,order:Number(selected.orderNo),source:selected.sourceTitle};
 }
 async function uncachedRoster(ctx:Context,source:string){
+  if(fastReads()){
+    const data=await readRpc(ctx.client,"sa50_roster_v1",{p_year:ctx.year,p_kind:"club",p_name:source,p_grade:""});
+    return clubRoster(ctx.year,source,rows(data,"roster"),rows(data,"master"));
+  }
   // Complete year is retained server-side for cross-group conflict checks.
   const roster=await readAll(ctx.client,"club_activities","id,academic_year,student_id,grade_level,classroom,club_name","id",q=>q.eq("academic_year",ctx.year));
   const keys=[...new Set(roster.filter(r=>clean(r.club_name)===source).map(r=>clean(r.student_id)).filter(Boolean))];
@@ -109,7 +93,7 @@ async function uncachedRoster(ctx:Context,source:string){
 // CKW-PERF-v1: only verified GET reads may reuse a short-lived student roster.
 // A POST always reloads the roster; identity/scopes and saved marks are never cached.
 async function readRoster(ctx:Context,source:string,allowCached=false){
-  if(!allowCached)return uncachedRoster(ctx,source);
+  if(!allowCached || fastReads())return uncachedRoster(ctx,source);
   return cachedRead(JSON.stringify(["club-roster",ctx.year,source]),120_000,()=>uncachedRoster(ctx,source));
 }
 async function detail(ctx:Context,id:unknown,date:unknown,allowCached=false){
@@ -302,7 +286,7 @@ async function monitorDetail(ctx:Context,id:unknown,date:unknown){
 }
 async function registryHealth(ctx:Context){
   if(!ctx.admin)throw new Denied("สำหรับแอดมินเท่านั้น");
-  const qYear=(q:any)=>q.eq("academic_year",ctx.year);
+  const qYear=(q:PageQuery)=>q.eq("academic_year",ctx.year);
   const [clubs,groups,advisers,roster]=await Promise.all([
     readAll(ctx.client,"sa_club_order_registry_24b","order_no,title,transcription_reviewed,is_active","order_no",qYear),
     readAll(ctx.client,"sa_club_group_review_24b","source_title,suggested_order_no,approved","source_title",qYear),
@@ -329,7 +313,7 @@ async function registryHealth(ctx:Context){
   return {year:ctx.year,rows};
 }
 
-export async function GET(req:NextRequest){try{
+async function handleGET(req:NextRequest){try{
   const mode=req.nextUrl.searchParams.get("mode");
   if(mode==="monitor-report"||mode==="monitor-detail"){const m=await context(req,true),p=req.nextUrl.searchParams;return reply(mode==="monitor-report"?await monitorReport(m,p.get("from"),p.get("to"),p.get("weekday"),p.get("calendar")==="1",p.get("makeups")??""):await monitorDetail(m,p.get("id"),p.get("date")));}
   if(mode==="registry-health"){const ctx=await context(req,true);return reply(await registryHealth(ctx));}
@@ -339,7 +323,14 @@ export async function GET(req:NextRequest){try{
   if(req.nextUrl.searchParams.get("mode")==="evaluation")return reply(await evaluationReport(ctx,id,req.nextUrl.searchParams.get("semester"),req.nextUrl.searchParams.get("from"),req.nextUrl.searchParams.get("to")));
   if(req.nextUrl.searchParams.get("mode")==="student-summary")return reply(await studentSummary(ctx,id,req.nextUrl.searchParams.get("from"),req.nextUrl.searchParams.get("to")));
     if(id)return reply(detailPayload(await detail(ctx,id,req.nextUrl.searchParams.get("date"),req.nextUrl.searchParams.get("fresh")!=="1")));
-  const day=today(),[period,calendarRows]=await Promise.all([activeSchoolPeriod(ctx.client),loadSchoolCalendars(ctx.client)]);
+  const day=today();
+  const [calendarRows, initial] = await Promise.all([
+    loadSchoolCalendars(ctx.client),
+    req.nextUrl.searchParams.get("initial")==="1" && ctx.items.length===1
+      ? detail(ctx,ctx.items[0].id,day,req.nextUrl.searchParams.get("fresh")!=="1")
+      : Promise.resolve(null)
+  ]);
+  const period=resolveAcademicPeriod(bangkokToday(),calendarRows);
   const cal=calendarRows.find(r=>r.academic_year===ctx.year)??initialCalendar(ctx.year);
   const defaultSemester=ctx.year===period.academicYear?period.semester:2;
   const bounds=periodForYear(cal,defaultSemester);
@@ -347,20 +338,17 @@ export async function GET(req:NextRequest){try{
     defaultSemester,termStart:bounds.startsOn,termEnd:bounds.endsOn,
     termWindows:{"1":periodForYear(cal,1),"2":periodForYear(cal,2)},
     registryReady:ctx.year===period.academicYear};
-  if(req.nextUrl.searchParams.get("initial")==="1"&&ctx.items.length===1){
-
-    const selected=ctx.items[0];return reply({...identity,initial:detailPayload(await detail(ctx,selected.id,day,req.nextUrl.searchParams.get("fresh")!=="1"))});
-  }
+  if(initial)return reply({...identity,initial:detailPayload(initial)});
   return reply(identity);
 }catch(e){return fail(e);}}
-export async function POST(req:NextRequest){try{
-    const ctx=await context(req);const raw=await req.text();if(raw.length>100000)throw new Denied("ข้อมูลมากเกินไป",400);let body:any;try{body=JSON.parse(raw);}catch{throw new Denied("ข้อมูลไม่ถูกต้อง",400);}
+async function handlePOST(req:NextRequest){try{
+    const ctx=await context(req);const raw=await req.text();if(raw.length>100000)throw new Denied("ข้อมูลมากเกินไป",400);let body:Row;try{body=JSON.parse(raw);}catch{throw new Denied("ข้อมูลไม่ถูกต้อง",400);}
   if(body&&typeof body==="object"&&body.mode==="evaluation"){
     const current=await activeSchoolPeriod(ctx.client);
     if(ctx.year!==current.academicYear)throw new Denied("ปีทะเบียนชุมนุมยังไม่ตรงปฏิทินกลาง กรุณาเตรียมทะเบียนปีใหม่ก่อนบันทึก",409);
     return reply(await saveEvaluation(ctx,body));
   }
-  if(!body||typeof body!=="object"||!Number.isSafeInteger(body.revision)||body.revision<0||!Array.isArray(body.marks))throw new Denied("ข้อมูลไม่ถูกต้อง",400);
+  if(!body||typeof body!=="object"||typeof body.revision!=="number"||!Number.isSafeInteger(body.revision)||body.revision<0||!Array.isArray(body.marks))throw new Denied("ข้อมูลไม่ถูกต้อง",400);
 
   const d=await detail(ctx,body.id,body.date);const allowed=new Set(d.data.rows.map(r=>clean(r.student_id)));
   if(!allowed.size||body.marks.length!==allowed.size)throw new Denied("ต้องเช็กชื่อครบทุกคนในทะเบียนที่พร้อมใช้งาน",409);
@@ -377,3 +365,7 @@ export async function POST(req:NextRequest){try{
   if(!data)throw new Denied("มีการบันทึกพร้อมกัน กรุณาโหลดข้อมูลใหม่",409);
   return reply({status:"SAVED",revision:data.revision,updatedAt:data.updated_at,count:incoming.size});
 }catch(e){return fail(e);}}
+
+export async function GET(req:NextRequest){ return timed(req,()=>handleGET(req)); }
+
+export async function POST(req:NextRequest){ return timed(req,()=>handlePOST(req)); }

@@ -483,7 +483,6 @@ export default function GroupSportsDashboard() {
   const [resultMatchId, setResultMatchId] = useState("");
   const [resultScoreA, setResultScoreA] = useState("0");
   const [resultScoreB, setResultScoreB] = useState("0");
-  const liveResultsRefreshTimer = useRef<number | null>(null);
 
   const [coaches,setCoaches] = useState<Coach[]>([{name:"",phone:""}]);
   const [players,setPlayers] = useState<AthleteInput[]>([blankPlayer()]);
@@ -519,7 +518,6 @@ export default function GroupSportsDashboard() {
   const [entryLoadError,setEntryLoadError]=useState("");
   const [entryReload,setEntryReload]=useState(0);
   const publicLoadInFlight=useRef(false);
-  const lastPublicLoad=useRef(0);
   const [rosterUserId,setRosterUserId]=useState("");
   const activeRegistrationSport = registrationSport(registrationScope);
   const chosenEvent = events.find(e => e.id === eventChoice);
@@ -556,7 +554,6 @@ export default function GroupSportsDashboard() {
   const loadData = useCallback(async (silent = false) => {
     if (publicLoadInFlight.current) return;
     publicLoadInFlight.current=true;
-    lastPublicLoad.current=Date.now();
     if (!silent) setLoading(true);
     if (!silent) setError("");
     let identityTask: Promise<void> | undefined;
@@ -769,7 +766,6 @@ export default function GroupSportsDashboard() {
   }, [systemMenuOpen, rosterUserId, isDemo]);
 
   // Refresh the public menu list independently from the larger sports data load.
-  // Realtime updates are supplemented by a short polling fallback.
   const needsInformationMenus = schoolInfoMenuOpen || tab === "school_info";
   useEffect(() => {
     const competitionId = competition?.id;
@@ -781,7 +777,7 @@ export default function GroupSportsDashboard() {
     let active = true;
     let running = false;
     const refreshMenus = async () => {
-      if (!active || running || document.hidden) return;
+      if (!active || running) return;
       running = true;
       try {
         const result = await supabase.from("sports_school_information_menus")
@@ -804,18 +800,7 @@ export default function GroupSportsDashboard() {
       } finally { running = false; }
     };
     void refreshMenus();
-    const channel = supabase.channel(`sports-school-information-menus-${competitionId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_school_information_menus", filter: `competition_id=eq.${competitionId}` }, () => void refreshMenus())
-      .subscribe();
-    const timer = window.setInterval(() => void refreshMenus(), 30000);
-    const onVisible = () => { if (!document.hidden) void refreshMenus(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisible);
-      active = false;
-      window.clearInterval(timer);
-      void supabase.removeChannel(channel);
-    };
+    return () => { active = false; };
   }, [competition?.id, isDemo, needsInformationMenus]);
 
   // Only load identifiable registration data on the registration screen or
@@ -876,44 +861,6 @@ export default function GroupSportsDashboard() {
   const entryLoadPanel = <section className="rounded-xl border border-blue-200 bg-white p-5 text-sm" role="status">{entryLoadError ? <><p className="text-red-800">{entryLoadError}</p><button type="button" className="mt-2 rounded-lg bg-blue-700 px-3 py-2 font-bold text-white" onClick={()=>{setEntryLoadError("");setEntryReload(v=>v+1);}}>ลองโหลดอีกครั้ง</button></> : "กำลังโหลดใบสมัครและจำนวนรายชื่อนักกีฬา..."}</section>;
   const refreshEntryButton = !isDemo && canReadEntryData && <button type="button" disabled={busy||formOpen||entryWaiting||Boolean(detail)} onClick={()=>{setEntryLoadError("");setEntryReload(v=>v+1);}} className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-bold text-blue-800 disabled:opacity-50">โหลดใบสมัครล่าสุด</button>;
 
-  // Keep the public results/medal board fresh after an official publishes placements.
-  // The database transaction writes both tables together; debounce the resulting row events.
-  const needsPublicRefresh = !busy && !(tab === "entries" && formOpen) && ["overview", "schedule", "schools", "events", "entries", "matches", "standings", "medals"].includes(tab);
-  useEffect(() => {
-    if (!needsPublicRefresh) return;
-    const refreshPublicResults = () => {
-      if (document.hidden || liveResultsRefreshTimer.current !== null) return;
-      // Coalesce bursts; never restart the full query for every changed row.
-      const delay=Math.max(800, 5000-(Date.now()-lastPublicLoad.current));
-      liveResultsRefreshTimer.current = window.setTimeout(() => {
-        liveResultsRefreshTimer.current = null;
-        if(!document.hidden) void loadData(true);
-      }, delay);
-    };
-    const channel = (!sharedSportsCacheEnabled || rosterUserId) ? supabase.channel("sports-public-results-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_event_results" }, refreshPublicResults)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_medals" }, refreshPublicResults)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_match_results" }, refreshPublicResults)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_matches" }, refreshPublicResults)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_football_matches" }, refreshPublicResults)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_esports_matches" }, refreshPublicResults)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_ath_rounds" }, refreshPublicResults)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_schedule_sessions" }, refreshPublicResults)
-      .on("postgres_changes", { event: "*", schema: "public", table: "sports_school_information" }, refreshPublicResults)
-      .subscribe() : null;
-    // Polling fallback: Supabase Realtime may not be enabled for every public table.
-    const pollId = window.setInterval(refreshPublicResults, 90_000);
-    if (Date.now()-lastPublicLoad.current >= 90_000) refreshPublicResults();
-    const onVisible=()=>{if(!document.hidden && Date.now()-lastPublicLoad.current>=90_000)refreshPublicResults();};
-    document.addEventListener("visibilitychange",onVisible);
-    return () => {
-      window.clearInterval(pollId);
-      document.removeEventListener("visibilitychange",onVisible);
-      if (liveResultsRefreshTimer.current !== null) window.clearTimeout(liveResultsRefreshTimer.current);
-      liveResultsRefreshTimer.current = null;
-      if (channel) void supabase.removeChannel(channel);
-    };
-  }, [loadData, needsPublicRefresh, rosterUserId]);
 
   // Deep link for committees returning from specialist sport pages.
   useEffect(() => {

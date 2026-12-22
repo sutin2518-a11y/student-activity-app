@@ -1,3 +1,5 @@
+import { invalidateRosters } from "@/lib/ckw-perf/short-ttl-cache";
+import { timed, contextReady, countCalls } from "@/lib/ckw-perf/sa50-server";
 import { testProfiles } from "@/lib/sa-student-test";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -41,9 +43,10 @@ async function context(req: NextRequest) {
     autoRefreshToken: false,
     detectSessionInUrl: false,
   };
-  const { data, error } = await createClient(url, anon, { auth }).auth.getUser(
-      token,
-    ),
+  const { data, error } = await createClient(url, anon, {
+      auth,
+      global: countCalls(req),
+    }).auth.getUser(token),
     user = data.user;
   if (error || !user) throw new Denied("กรุณาเข้าสู่ระบบใหม่", 401);
   const email = clean(user.email).toLowerCase();
@@ -53,7 +56,7 @@ async function context(req: NextRequest) {
     !user.identities?.some((i) => i.provider === "google")
   )
     throw new Denied("ใช้บัญชี Google Workspace โรงเรียนที่ยืนยันแล้วเท่านั้น");
-  const client = createClient(url, secret, { auth });
+  const client = createClient(url, secret, { auth, global: countCalls(req) });
   const [profile, years] = await Promise.all([
     client.from("profiles").select("role").eq("id", user.id).maybeSingle(),
     client.from("system_settings").select("academic_year").limit(2),
@@ -84,6 +87,7 @@ async function context(req: NextRequest) {
     if (d.error) throw new Error("directory");
     if (d.data?.length) throw new Denied("หน้านี้สำหรับนักเรียนหรือแอดมิน");
   }
+  contextReady(req);
   return { client, userId: user.id, email, admin };
 }
 type Context = Awaited<ReturnType<typeof context>>;
@@ -117,7 +121,7 @@ function fail(e: unknown) {
   );
   return reply({ error: "เชื่อมต่อระบบคำขอไม่สำเร็จ กรุณาลองใหม่" }, 500);
 }
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   try {
     const ctx = await context(req),
       p = req.nextUrl.searchParams,
@@ -251,20 +255,23 @@ export async function GET(req: NextRequest) {
     if (mode === "mine") {
       if (ctx.admin)
         return reply({ request: null, email: ctx.email, admin: true });
-      const { data, error } = await ctx.client
-        .from(TABLE)
-        .select(fields)
-        .eq("academic_year", "2569")
-        .eq("requester", ctx.userId)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (error) throw new Error("mine");
-      return reply({ request: data?.[0] ?? null, email: ctx.email });
+      return reply(await latestRequest(ctx));
     }
     throw new Denied("คำขอไม่ถูกต้อง", 400);
   } catch (e) {
     return fail(e);
   }
+}
+async function latestRequest(ctx: Context) {
+  const { data, error } = await ctx.client
+    .from(TABLE)
+    .select(fields)
+    .eq("academic_year", "2569")
+    .eq("requester", ctx.userId)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) throw new Error("mine");
+  return { request: data?.[0] ?? null, email: ctx.email };
 }
 async function studentIdentity(ctx: Context) {
   if (
@@ -298,7 +305,21 @@ async function studentIdentity(ctx: Context) {
     throw new Denied("บัญชีไม่ตรงทะเบียน", 409);
   return data;
 }
-export async function POST(req: NextRequest) {
+// Match admission-preview. Failure of the catalog must not hide a pending request.
+async function openCatalog(ctx: Context) {
+  try {
+    const { data, error } = await ctx.client.rpc("sa40e4_catalog", {
+      actor_id: ctx.userId,
+      demo_grade: null,
+      demo_room: null,
+      demo_special: null,
+    });
+    return !error && Array.isArray(data) ? data : null;
+  } catch {
+    return null;
+  }
+}
+async function handlePOST(req: NextRequest) {
   try {
     const ctx = await context(req);
     if (req.nextUrl.searchParams.get("mode") === "student-test")
@@ -314,6 +335,34 @@ export async function POST(req: NextRequest) {
     if (!body || typeof body !== "object" || Array.isArray(body))
       throw new Denied("ข้อมูลไม่ถูกต้อง", 400);
     const action = body.action;
+    // SELF can link an account, so keep this a POST. Admin never calls the student link RPC.
+    if (action === "OPEN_CLUB") {
+      const include = body.includeCatalog === true;
+      if (ctx.admin)
+        return reply({
+          request: null,
+          email: ctx.email,
+          admin: true,
+          catalog: include ? await openCatalog(ctx) : undefined,
+        });
+      const student = await studentIdentity(ctx);
+      // The catalog may depend on the student link. Both reads can now run concurrently.
+      const [result, catalog] = await Promise.all([
+        latestRequest(ctx),
+        include ? openCatalog(ctx) : undefined,
+      ]);
+      return reply({
+        ...result,
+        catalog,
+        student: {
+          code: student.code,
+          name: student.name,
+          grade: student.grade,
+          room: student.room,
+          number: student.number,
+        },
+      });
+    }
     if (action === "LINK_STUDENT") return reply(await studentIdentity(ctx));
     let payload: Record<string, unknown>;
     if (action === "SUBMIT") {
@@ -395,8 +444,17 @@ export async function POST(req: NextRequest) {
       if (message) throw new Denied(message, 409);
       throw new Error("mutation " + error.code);
     }
+    invalidateRosters();
     return reply(data);
   } catch (e) {
     return fail(e);
   }
+}
+
+export async function GET(req: NextRequest) {
+  return timed(req, () => handleGET(req));
+}
+
+export async function POST(req: NextRequest) {
+  return timed(req, () => handlePOST(req));
 }

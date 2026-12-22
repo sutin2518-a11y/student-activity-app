@@ -52,7 +52,7 @@ export default function CentralSportsStandings({competitionId,events,selectedEve
   if(!id||!groupSport)return;
   let cancelled=false,inFlight=false;
   async function load(){
-   if(inFlight||cancelled||document.hidden)return;inFlight=true;setLoading(true);
+   if(inFlight||cancelled)return;inFlight=true;setLoading(true);
    try{
     let result:StandingGroup[];
     const {data:session,error:sessionError}=await supabase.auth.getSession();
@@ -73,9 +73,8 @@ export default function CentralSportsStandings({competitionId,events,selectedEve
     if(!cancelled){setState({key:requestKey,groups:result,at:new Date(cached?.generatedAt||Date.now()).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'})});setFailure(null);}
    }catch(e){if(!cancelled)setFailure({key:requestKey,text:errText(e)});}finally{inFlight=false;if(!cancelled)setLoading(false);}
   }
-  void load();const timer=window.setInterval(()=>{if(!document.hidden)void load();},60_000);
-  const visible=()=>{if(!document.hidden)void load();};document.addEventListener('visibilitychange',visible);
-  return()=>{cancelled=true;window.clearInterval(timer);document.removeEventListener('visibilitychange',visible);};
+  void load();
+  return()=>{cancelled=true;};
  },[competitionId,id,groupSport,requestKey,revision]);
  const data=state?.key===requestKey?state:null;
  const groups=data?.groups||[];
@@ -89,7 +88,7 @@ export default function CentralSportsStandings({competitionId,events,selectedEve
   <div className="grid gap-3 rounded-xl border border-blue-100 bg-slate-50 p-3 sm:grid-cols-[2fr_1fr_auto] sm:items-end"><label className="text-sm font-bold">รุ่น / รายการแข่งขัน<select className={selectClass} value={id} onChange={e=>{setGroup('all');onSelect(e.target.value);}}>{!divisions.length&&<option value="">ยังไม่มีรายการที่เปิดแสดง</option>}{divisions.map(e=><option key={e.id} value={e.id}>{e.sport_name}</option>)}</select></label><label className="text-sm font-bold">สายการแข่งขัน<select className={selectClass} value={group} disabled={!groupSport||!groups.length} onChange={e=>setGroup(e.target.value)}><option value="all">ทุกสาย</option>{groups.map(g=><option key={g.id} value={g.id}>สาย {g.label}</option>)}</select></label><button type="button" disabled={!groupSport||!id||loading} onClick={()=>setRevision(r=>r+1)} className="min-h-11 rounded-xl border border-blue-200 bg-white px-4 text-sm font-bold text-blue-900 disabled:opacity-50">{loading?'กำลังโหลด…':'↻ โหลดล่าสุด'}</button></div>
   {!event?<p className="rounded-xl bg-slate-50 p-5 text-center text-slate-600">ยังไม่มีรายการที่เปิดแสดงในกีฬานี้</p>:!groupSport?<div className="rounded-xl border border-blue-100 bg-blue-50 p-5"><h4 className="font-black">{cfg.label} · {event.sport_name}</h4><p className="my-2 text-sm text-slate-700">{cfg.code==='PT'?'ใช้ระบบสายผู้ชนะ–ผู้แพ้และทีมเข้ารอบ ไม่ใช่ตารางคะแนนพบกันหมด':cfg.code==='AT'?'ใช้ผลการวิ่ง เวลา ระยะทาง และอันดับตามรายการ':'ใช้สายการแข่งขันแบบแพ้คัดออกและผลอันดับ ไม่ใช่ตารางสะสมคะแนน'}</p><Link className="inline-block rounded-xl bg-[#0755ce] px-4 py-2 text-sm font-bold !text-white" href={`/group-sports/${cfg.path}${cfg.code==='ES'?'':`?code=${encodeURIComponent(event.event_code||'')}`}`} prefetch={false}>ดูโปรแกรม / ผลการแข่งขัน →</Link></div>:<>
   <div className="grid grid-cols-3 gap-2">{[{name:'จำนวนสาย',value:data?groups.length:'—',color:'text-blue-700'},{name:'ทีมในสาย',value:data?total:'—',color:'text-emerald-700'},{name:'คู่ที่นับผลแล้ว',value:data?done:'—',color:'text-violet-700'}].map(s=><div key={s.name} className="rounded-xl border border-slate-200 bg-white p-3 text-center"><b className={`block text-2xl font-black ${s.color}`}>{s.value}</b><span className="text-xs font-semibold text-slate-600">{s.name}</span></div>)}</div>
-  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600"><span>{'rule'in cfg?cfg.rule:''} · อันดับระหว่างการแข่งขันเป็นข้อมูลเบื้องต้น</span><span>{data?`อัปเดต ${data.at} น. · ทุก 60 วินาทีเมื่อเปิดดู`:'รอข้อมูล'}</span></div>
+  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600"><span>{'rule'in cfg?cfg.rule:''} · อันดับระหว่างการแข่งขันเป็นข้อมูลเบื้องต้น</span><span>{data?`อัปเดต ${data.at} น. · รีเฟรชหน้าเพื่ออัปเดต`:'รอข้อมูล'}</span></div>
   {error&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">โหลดตารางคะแนนไม่สำเร็จ: {error}{data?' · แสดงข้อมูลเดิม กรุณาโหลดใหม่':''}</p>}
   {issues>0&&<p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">มีผล {issues} คู่ที่ข้อมูลไม่สมบูรณ์หรือจับคู่โรงเรียนไม่ได้ จึงไม่นำมาคำนวณ · ตรวจสอบในหน้ากีฬา</p>}
   {!data&&!error&&<p role="status" className="rounded-xl bg-slate-50 p-6 text-center text-slate-600">กำลังโหลดข้อมูลการแบ่งสาย…</p>}

@@ -137,32 +137,6 @@ export default function SchoolSubmissionsContent({ embedded = false }: { embedde
     return () => data.subscription.unsubscribe();
   }, [load]);
   useEffect(() => { setFile(null); setFileKey((key) => key + 1); }, [selected]);
-  useEffect(() => {
-    if (!competition || !email || busy || loading || downloading) return;
-    let active = true;
-    let pending = false;
-    const refreshProgress = async () => {
-      if (!active || pending || document.visibilityState !== "visible") return;
-      pending = true;
-      try {
-        const result = await supabase.rpc("sports_school_submission_progress_v2", { p_comp: competition.id });
-        if (active && !result.error) {
-          const latest = (result.data || []) as Progress[];
-          setProgress(latest);
-          // Refresh the selected school only when the visible database state changed; do not clear the chosen file.
-          const own = latest.find(p => p.school_id === selected);
-          if (own && (own.submission_status !== row?.status || own.revision !== row?.revision) && own.submission_status !== "not_submitted") {
-            const detail = await supabase.from("sports_school_submissions").select("*").eq("competition_id", competition.id).eq("school_id", selected).maybeSingle();
-            if (active && !detail.error && detail.data) setSubmissions(old => [...old.filter(x => x.school_id !== selected), detail.data as Submission]);
-          }
-        }
-      } finally { pending = false; }
-    };
-    const tick = () => { void refreshProgress().catch(() => {}); };
-    const timer = window.setInterval(tick, 60_000);
-    window.addEventListener("focus", tick);
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", tick); };
-  }, [competition, email, busy, loading, downloading, selected, row?.status, row?.revision]);
 
   const counts = useMemo(() => ({
     all: progress.length,
