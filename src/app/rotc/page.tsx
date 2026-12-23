@@ -53,37 +53,51 @@ const defaultVolunteer={activity_name:"",activity_type:"INTERNAL",location:"",ac
 const defaultInstructor={email:"",name:"",company:"1",training_years:[] as number[],is_active:true};
 
 function RotcTermProgress({book}:{book:Row}){
+  const [semester,setSemester]=useState<1|2>(1);
   const progress=book.termProgress||{};
   const entries=termHistory(book.volunteers||[]);
   const extraEntries=entries.filter(item=>item.extra);
   const extraMinutes=extraEntries.reduce((sum,item)=>sum+Number(item.row.minutes_awarded??item.row.minutes_requested??0),0);
+  const counted=Number(semester===1?progress.term1_counted:progress.term2_counted)||0;
+  const passed=Boolean(semester===1?progress.term1_passed:progress.term2_passed);
+  const awardedMinutes=Number(semester===1?progress.term1_minutes:progress.term2_minutes)||0;
+  const currentEntries=entries.filter(item=>item.term===semester);
   return <div className="space-y-3">
     <p className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm font-semibold text-blue-950">
-      เกณฑ์ตามลำดับกิจกรรมที่ได้รับอนุมัติและตรวจหลักฐานผ่านแล้ว: ลำดับ 1–5 = เทอม 1 · ลำดับ 6–10 = เทอม 2
-      แม้กิจกรรมลำดับ 6–10 จะทำในช่วงเทอม 1 ก็ถือเป็นคะแนนเทอม 2 · ลำดับ 11 เป็นต้นไปเป็นกิจกรรมเพิ่มเติม
+      ประเมินรายภาคเรียนแยกจากกัน · ภาคเรียนที่ 1 ใช้กิจกรรมที่ตรวจผ่านลำดับ 1–5 · ภาคเรียนที่ 2 ใช้ลำดับ 6–10
+      โดยไม่ยึดวันที่ทำกิจกรรม · ลำดับ 11 เป็นต้นไปเป็นกิจกรรมเพิ่มเติม ไม่จำกัดจำนวน
     </p>
-    <div className="grid gap-3 sm:grid-cols-2">{([1,2] as const).map(term=>{
-      const total=Number(term===1?progress.term1_total:progress.term2_total)||0;
-      const passed=term===1?progress.term1_passed:progress.term2_passed;
-      return <div key={term} className={`rounded-xl border p-4 ${passed?"border-emerald-300 bg-emerald-50":"border-amber-300 bg-amber-50"}`}>
-        <p className="text-sm font-black text-slate-900">ภาคเรียนที่ {term} · กิจกรรมลำดับที่ {term===1?"1–5":"6–10"}</p>
-        <p className="mt-1 text-2xl font-black text-slate-900">{Math.min(5,total)} / 5 <span className="text-sm">กิจกรรมที่นับผ่าน</span></p>
-        <p className="text-sm font-bold text-slate-800">{passed?"✓ ผ่านเกณฑ์":"ยังไม่ครบ 5 กิจกรรม"}</p>
-        <p className="mt-1 text-xs text-slate-700">ชั่วโมงที่รับรองสำหรับลำดับนี้ {minutesText(term===1?progress.term1_minutes:progress.term2_minutes)}</p>
-      </div>;
-    })}</div>
-    {extraEntries.length>0&&<div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm font-semibold text-sky-950">
-      กิจกรรมเพิ่มเติม (ลำดับ 11 เป็นต้นไป): {Number(progress.term2_extra)||extraEntries.length} กิจกรรม ·
-      ชั่วโมงรับรองเพิ่มเติม {minutesText(extraMinutes)} · เก็บประวัติและชั่วโมงทั้งหมดไว้ตามจริง
-    </div>}
+    <div role="group" aria-label="เลือกดูผลประเมินรายภาคเรียน" className="grid grid-cols-2 gap-2">
+      {([1,2] as const).map(term=>{
+        const isActive=semester===term;
+        const termCount=Number(term===1?progress.term1_counted:progress.term2_counted)||0;
+        const termPassed=Boolean(term===1?progress.term1_passed:progress.term2_passed);
+        return <button key={term} type="button" aria-pressed={isActive} onClick={()=>setSemester(term)}
+          className={`rounded-xl border-2 p-3 text-left transition-colors ${isActive?"border-green-800 bg-emerald-50":"border-slate-200 bg-white hover:border-green-400"}`}>
+          <span className="block text-sm font-black text-slate-900">ภาคเรียนที่ {term}</span>
+          <span className="block text-lg font-black text-green-950">{termCount}/5 กิจกรรม</span>
+          <span className={`block text-xs font-bold ${termPassed?"text-emerald-800":"text-amber-800"}`}>{termPassed?"ผ่านเกณฑ์":"ยังไม่ครบเกณฑ์"}</span>
+        </button>;
+      })}
+    </div>
+    <section aria-label={`ผลประเมินภาคเรียนที่ ${semester}`} className={`rounded-xl border p-4 ${passed?"border-emerald-300 bg-emerald-50":"border-amber-300 bg-amber-50"}`}>
+      <h3 className="text-base font-black text-slate-900">ผลประเมินภาคเรียนที่ {semester} · ลำดับ {semester===1?"1–5":"6–10"}</h3>
+      <p className="mt-1 text-2xl font-black text-slate-900">{counted} / 5 <span className="text-sm">กิจกรรมผ่าน</span></p>
+      <p className="text-sm font-bold text-slate-800">{passed?"✓ ผ่านเกณฑ์ภาคเรียนนี้":"ยังไม่ครบเกณฑ์ภาคเรียนนี้"}</p>
+      <p className="mt-1 text-xs text-slate-700">ชั่วโมงที่รับรองสำหรับภาคเรียนนี้: {minutesText(awardedMinutes)}</p>
+    </section>
     <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <h3 className="mb-2 font-black text-slate-900">กิจกรรมที่ตรวจผ่าน เรียงตามลำดับจริง</h3>
-      {entries.length?entries.map(({term,row,ordinal,extra})=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-2 text-sm">
-        <span><b>ลำดับที่ {ordinal}{extra?" · กิจกรรมเพิ่มเติม":` · นับเทอม ${term}`}</b> · {row.activity_name}
+      <h3 className="mb-2 font-black text-slate-900">รายการที่นับในภาคเรียนที่ {semester}</h3>
+      {currentEntries.length?currentEntries.map(({row,ordinal})=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-2 text-sm">
+        <span><b>กิจกรรมลำดับที่ {ordinal}</b> · {row.activity_name}
         <span className="block text-xs text-slate-600">วันที่ทำ {row.activity_date||"ไม่ระบุ"}</span></span>
         <span className="font-semibold text-green-950">{minutesText(row.minutes_awarded??row.minutes_requested)}</span>
-      </div>):<p className="text-sm text-slate-600">ยังไม่มีกิจกรรมที่อนุมัติและตรวจหลักฐานผ่าน</p>}
+      </div>):<p className="text-sm text-slate-600">ยังไม่มีกิจกรรมที่ตรวจผ่านสำหรับภาคเรียนนี้</p>}
     </div>
+    {extraEntries.length>0&&<div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm font-semibold text-sky-950">
+      กิจกรรมเพิ่มเติม (ลำดับ 11 เป็นต้นไป): {Number(progress.term2_extra)||extraEntries.length} กิจกรรม ·
+      ชั่วโมงเพิ่มเติม {minutesText(extraMinutes)} · เก็บประวัติทั้งหมด ไม่ยกมานับแทนกิจกรรม 1–10
+    </div>}
   </div>;
 }
 
@@ -251,10 +265,9 @@ function RotcStudentDashboard({book,navigate,preview=false}:{book:Row|null;navig
         <p className="text-sm text-green-900">รหัส {book.student.student_code} · ม.{book.student.grade_level}/{book.student.classroom} · กองร้อย {book.student.company} หมวด {book.student.platoon} หมู่ {book.student.squad}</p>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">{tiles.map(tile=><div key={tile.title} className="rounded-xl border border-emerald-200 bg-white p-4"><p className="text-sm font-semibold text-slate-700">{tile.title}</p><p className="mt-2 text-2xl font-black tabular-nums text-green-950">{num(tile.value)}</p><p className="text-xs text-slate-600">{tile.unit}</p></div>)}</div>
-      <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
-        <p className="font-black text-slate-900">ผลทั้งปี: {evaluation.passed?"ผ่านครบ 2 ภาคเรียน":"ยังไม่ครบ 2 ภาคเรียน"}</p>
-        <p className="text-sm text-slate-700">ต้องผ่านเทอม 1 จำนวน 5 กิจกรรม และเทอม 2 อีก 5 กิจกรรม · ลา {num(summary.LEAVE)} ครั้ง · ป่วย {num(summary.SICK)} ครั้ง</p>
-      </div>
+      <p className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-semibold text-slate-800">
+        ผลกิจกรรมประเมินแยกภาคเรียน สามารถเลือกภาคเรียนด้านล่างเพื่อตรวจสอบกิจกรรมและชั่วโมงของแต่ละเทอม · ลา {num(summary.LEAVE)} ครั้ง · ป่วย {num(summary.SICK)} ครั้ง
+      </p>
       <div className="mt-3"><RotcTermProgress book={book}/></div>
       {!preview&&<div className="mt-4 flex flex-wrap gap-2">
         <button className={btn} type="button" onClick={()=>navigate("book")}>📘 ดูประวัติและผลกิจกรรม</button>
@@ -275,6 +288,7 @@ export default function RotcPage(){
   const [error,setError]=useState("");
   const [page,setPage]=useState(0);
   const [evaluationYear,setEvaluationYear]=useState("");
+  const [evaluationSemester,setEvaluationSemester]=useState<1|2>(1);
   const [query,setQuery]=useState("");
   const [search,setSearch]=useState("");
   const [rosterFilters,setRosterFilters]=useState({grade:"",company:"",platoon:"",squad:""});
@@ -377,6 +391,7 @@ export default function RotcPage(){
     const index=++seqRef.current;
     if(force)clearCache();
     if(view==="volunteers")setChosen([]); // selections never survive refetch/filter/page changes
+    if(view==="evaluations")setData(null); // never show previous semester's results while changing term
     setError("");setLoading(true);
     try{
       let result:any=null;
@@ -386,7 +401,7 @@ export default function RotcPage(){
         case "attendance":return; // user requests a specific date/group before any database work
         case "activities":result=await api("activities");break;
         case "volunteers":result=await api("volunteers",{page,...(current.role==="teacher"&&volunteerFilter?{status:volunteerFilter}:{})});break;
-        case "evaluations":result=await api("evaluations",{page,...(evaluationYear?{trainingYear:evaluationYear}:{})});break;
+        case "evaluations":result=await api("evaluations",{page,semester:evaluationSemester,...(evaluationYear?{trainingYear:evaluationYear}:{})});break;
         case "reports":result=await api("activities");setActivityOptions(result);break;
         case "instructors":if(!current.isAdmin)throw new Error("เฉพาะแอดมิน นศท.");result=await api("instructors");break;
         case "book":result=await api("book",current.role==="teacher"?{code:bookCode}:{});break;
@@ -394,7 +409,7 @@ export default function RotcPage(){
       if(index===seqRef.current)setData(result);
     }catch(e){if(index===seqRef.current)setError(friendly(e));}
     finally{if(index===seqRef.current)setLoading(false);}
-  },[api,page,search,rosterFilters,bookCode,volunteerFilter,evaluationYear,clearCache]);
+  },[api,page,search,rosterFilters,bookCode,volunteerFilter,evaluationYear,evaluationSemester,clearCache]);
 
   useEffect(()=>{
     if(!boot)return;
@@ -1028,25 +1043,42 @@ export default function RotcPage(){
           </Panel>
         </div>}
 
-        {tab==="evaluations"&&boot.role==="teacher"&&<Panel title="ผลประเมิน นศท. แยกภาคเรียน (5+5 กิจกรรม)">
-          <p className="mb-3 text-sm font-semibold text-slate-700">ภาคเรียนที่ 1 นับลำดับ 1–5 · ภาคเรียนที่ 2 นับลำดับ 6–10 · นับตามลำดับที่ตรวจผ่าน ไม่ยึดวันที่ทำ: แม้ทำทั้ง 10 ครั้งในเทอม 1 ก็ผ่านทั้งสองเทอม · กิจกรรมลำดับ 11 เป็นต้นไปเก็บเพิ่มเติม</p>
-          <div className="mb-4 flex flex-wrap items-end gap-3"><Field title="เลือกชั้นปี นศท."><select className={inputCls} value={evaluationYear} onChange={e=>{setPage(0);setEvaluationYear(e.target.value)}}>
-            <option value="">{boot.evaluationAll?"ทุกชั้นปี":"ทุกชั้นปีที่ได้รับมอบหมาย"}</option>
-            {(boot.evaluationAll?[1,2,3]:(boot.evaluationYears||[])).map(year=><option key={year} value={year}>ชั้นปีที่ {year}</option>)}
-          </select></Field>
-          <span className="text-xs font-bold text-slate-600">{boot.evaluationAll?"มีสิทธิ์อ่านผลทุกชั้นปี":"เห็นเฉพาะชั้นปีที่แอดมินมอบหมาย"}</span>
+        {tab==="evaluations"&&boot.role==="teacher"&&<Panel title={`ผลประเมิน นศท. ภาคเรียนที่ ${evaluationSemester}`}>
+          <p className="mb-3 text-sm font-semibold text-slate-700">
+            ประเมินเป็นรายภาคเรียน เทอม 1 นับกิจกรรมที่ตรวจผ่านลำดับ 1–5 และเทอม 2 นับลำดับ 6–10
+            แม้จะทำกิจกรรมทั้งหมดในช่วงเทอม 1 ก็แบ่งตามลำดับที่ตรวจผ่าน · รายการที่ 11 เป็นต้นไปเก็บเป็นกิจกรรมเพิ่มเติม
+          </p>
+          <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="เลือกภาคเรียนสำหรับประเมินผล">
+            {([1,2] as const).map(term=><button key={term} type="button" aria-pressed={evaluationSemester===term}
+              className={`rounded-xl border-2 px-5 py-3 text-sm font-black transition-colors ${evaluationSemester===term?"border-green-900 bg-green-800 text-white":"border-slate-300 bg-white text-slate-800 hover:border-green-500"}`}
+              onClick={()=>{setPage(0);setData(null);setEvaluationSemester(term);}}>
+              ภาคเรียนที่ {term} {term===1?"(กิจกรรม 1–5)":"(กิจกรรม 6–10)"}
+            </button>)}
           </div>
+          <div className="mb-4 flex flex-wrap items-end gap-3">
+            <Field title="เลือกชั้นปี นศท."><select className={inputCls} value={evaluationYear} onChange={e=>{setPage(0);setData(null);setEvaluationYear(e.target.value)}}>
+              <option value="">{boot.evaluationAll?"ทุกชั้นปี":"ทุกชั้นปีที่ได้รับมอบหมาย"}</option>
+              {(boot.evaluationAll?[1,2,3]:(boot.evaluationYears||[])).map(year=><option key={year} value={year}>ชั้นปีที่ {year}</option>)}
+            </select></Field>
+            <span className="text-xs font-bold text-slate-600">{boot.evaluationAll?"มีสิทธิ์อ่านผลทุกชั้นปี":"เห็นเฉพาะชั้นปีที่แอดมินมอบหมาย"}</span>
+          </div>
+          <div className="mb-3 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm font-semibold text-emerald-950" role="status">
+            กำลังดูผลประเมิน <strong>ภาคเรียนที่ {evaluationSemester}</strong> เท่านั้น · ผ่านเมื่อครบ 5 กิจกรรมที่ตรวจรับรองแล้ว
+          </div>
+          {loading&&<p role="status" className="mb-3 text-sm text-slate-600">กำลังโหลดผลประเมินภาคเรียนที่ {evaluationSemester}…</p>}
           {data?.warning&&<p role="alert" className="mb-3 rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm font-bold text-amber-950">{data.warning}</p>}
-          <div className="overflow-x-auto"><table className="w-full min-w-[710px] text-sm"><thead className="bg-emerald-100 text-slate-900"><tr>
-            <th className="p-3 text-left">รหัส</th><th className="p-3 text-left">ชื่อ-สกุล</th><th className="p-3">ชั้นปี</th><th className="p-3">เทอม 1 (1–5)</th><th className="p-3">เทอม 2 (6–10)</th><th className="p-3">กิจกรรมเพิ่มเติม</th><th className="p-3">ผลรวม</th></tr></thead>
-            <tbody>{(data?.rows||[]).map((r:Row)=><tr key={r.student_code} className="border-b border-slate-200">
-              <td className="p-3">{r.student_code}</td><td className="p-3 font-semibold">{r.full_name}</td><td className="p-3 text-center">{r.training_year||"รอตรวจ"}</td>
-              <td className="p-3 text-center"><span className={r.term1_passed?"font-black text-emerald-800":"font-bold text-amber-800"}>{r.term1_counted||0}/5</span></td>
-              <td className="p-3 text-center"><span className={r.term2_passed?"font-black text-emerald-800":"font-bold text-amber-800"}>{r.term2_counted||0}/5</span></td>
-              <td className="p-3 text-center">{(r.term1_extra||0)+(r.term2_extra||0)}</td>
-              <td className="p-3 text-center"><span className={`rounded-lg px-2 py-1 text-xs font-black ${r.year_passed?"bg-emerald-100 text-emerald-950":"bg-amber-100 text-amber-950"}`}>{r.result}</span></td>
-            </tr>)}</tbody></table></div>
-          <div className="mt-4 flex items-center justify-between"><span className="text-sm">{data?.total??0} คน</span><div className="flex gap-2"><button className={altBtn} disabled={page===0} onClick={()=>setPage(page-1)}>ก่อนหน้า</button><span className="p-2 text-sm">{page+1}</span><button className={altBtn} disabled={(page+1)*50>=(data?.total||0)} onClick={()=>setPage(page+1)}>ถัดไป</button></div></div>
+          <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="bg-emerald-100 text-slate-900"><tr>
+            <th className="p-3 text-left">รหัส</th><th className="p-3 text-left">ชื่อ-สกุล</th><th className="p-3">ชั้นปี</th>
+            <th className="p-3">กิจกรรมผ่าน ({evaluationSemester===1?"1–5":"6–10"})</th>
+            <th className="p-3">ชั่วโมงรับรองในเทอม</th><th className="p-3">ผลภาคเรียนที่ {evaluationSemester}</th>
+          </tr></thead><tbody>{(data?.rows||[]).map((r:Row)=><tr key={r.student_code} className="border-b border-slate-200">
+            <td className="p-3">{r.student_code}</td><td className="p-3 font-semibold">{r.full_name}</td><td className="p-3 text-center">{r.training_year||"รอตรวจ"}</td>
+            <td className="p-3 text-center"><span className={r.term_passed?"font-black text-emerald-800":"font-bold text-amber-800"}>{r.term_counted??0}/5</span></td>
+            <td className="p-3 text-center">{minutesText(r.term_minutes)}</td>
+            <td className="p-3 text-center"><span className={`rounded-lg px-2 py-1 text-xs font-black ${r.term_passed?"bg-emerald-100 text-emerald-950":"bg-amber-100 text-amber-950"}`}>{r.term_result}</span></td>
+          </tr>)}</tbody></table></div>
+          {!loading&&!error&&data?.rows?.length===0&&<p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">ไม่มีรายชื่อในชั้นปีที่เลือก หรือยังไม่ได้กำหนดสิทธิ์ดูชั้นปีนี้</p>}
+          <div className="mt-4 flex items-center justify-between"><span className="text-sm">{data?.total??0} คน · ประเมินภาคเรียนที่ {evaluationSemester}</span><div className="flex gap-2"><button className={altBtn} disabled={page===0||loading} onClick={()=>setPage(page-1)}>ก่อนหน้า</button><span className="p-2 text-sm">หน้า {page+1}</span><button className={altBtn} disabled={loading||(page+1)*50>=(data?.total||0)} onClick={()=>setPage(page+1)}>ถัดไป</button></div></div>
         </Panel>}
 
         {tab==="reports"&&boot.role==="teacher"&&<Panel title="รายงานการเข้าร่วมกิจกรรมจิตอาสา (Excel / CSV)">
@@ -1096,7 +1128,7 @@ export default function RotcPage(){
           </div>}
           {data?.student&&<div className="mt-4 space-y-4">
             <div className="rounded-xl bg-green-100 p-4"><h3 className="text-xl font-black text-green-950">{data.student.full_name}</h3><p className="text-sm text-green-950">รหัส {data.student.student_code} · ม.{data.student.grade_level}/{data.student.classroom} · กองร้อย {data.student.company} หมวด {data.student.platoon} หมู่ {data.student.squad}</p></div>
-            <div className="rounded-xl border border-green-300 bg-green-50 p-4"><h3 className="font-black text-green-950">ผลทั้งปี: {data.evaluation?.passed?"ผ่านทั้งสองเทอม":"ยังไม่ครบทั้งสองเทอม"}</h3><p className="mt-1 text-sm text-green-950">เทอมละ 5 กิจกรรมที่ผ่านการตรวจ · ชั่วโมงที่รับรอง {minutesText(data.evaluation?.awardedMinutes||0)}</p></div>
+            <div className="rounded-xl border border-green-300 bg-green-50 p-4"><h3 className="font-black text-green-950">ผลประเมินรายภาคเรียน</h3><p className="mt-1 text-sm text-green-950">เลือกภาคเรียนด้านล่างเพื่อดูผลเฉพาะเทอมนั้น · ชั่วโมงรับรองรวมทุกกิจกรรม {minutesText(data.evaluation?.awardedMinutes||0)}</p></div>
             <RotcTermProgress book={data}/>
             <div><h3 className="mb-2 font-black text-slate-900">สถิติการมาเรียน</h3><div className="grid grid-cols-2 gap-2 md:grid-cols-4">{["PRESENT","ABSENT","LEAVE","SICK"].map(status=><div key={status} className="rounded-xl border border-slate-200 p-3 text-center"><p className="text-xs text-slate-600">{label(status)}</p><strong className="text-2xl text-green-900">{data.attendanceSummary?.[status]||0}</strong></div>)}</div></div>
             <div><h3 className="mb-2 font-black text-slate-900">ประวัติเช็กชื่อ</h3>{(data.attendance||[]).length>0?<div className="max-h-60 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-100"><tr><th className="p-3 text-left">วันที่</th><th className="p-3 text-left">สถานะ</th></tr></thead><tbody>{data.attendance.map((a:Row,i:number)=><tr key={i} className="border-b"><td className="p-3">{Array.isArray(a.sa_rotc_sessions)?a.sa_rotc_sessions[0]?.session_date:a.sa_rotc_sessions?.session_date}</td><td className="p-3"><Pill status={a.status}/></td></tr>)}</tbody></table></div>:<p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">ยังไม่มีประวัติเช็กชื่อในปีการศึกษานี้</p>}</div>

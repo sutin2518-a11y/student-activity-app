@@ -10,7 +10,8 @@ const nonempty=(value:unknown,max=200)=>clean(value).length>0&&clean(value).leng
 type StudentFilter={grade?:string;company?:string;platoon?:string;squad?:string;search?:string};
 // The term RPC is untyped in supabase-js; declare its known fields so Map.get()
 // retains its result type under strict TypeScript checking (Next.js build).
-type RotcTermProgress={student_code:string;year_passed:boolean;[key:string]:unknown};
+type RotcTermProgress={student_code:string;term1_counted:number;term2_counted:number;
+  term1_minutes:number;term2_minutes:number;term1_passed:boolean;term2_passed:boolean;year_passed:boolean};
 type RotcEvaluationOwner={student_code:string;company:string;training_year:number|null};
 const studentColumns="academic_year,student_code,full_name,grade_level,classroom,class_no,company,platoon,squad,training_year,email,created_at";
 function scopedStudentQuery(actor:RotcActor,filters:StudentFilter={},withCount=false){
@@ -226,8 +227,11 @@ export async function GET(request:NextRequest){
     }
     if(view==="evaluations"){
       requireTeacher(actor);
+      const semesterParam=clean(params.get("semester")||"1");
+      if(!["1","2"].includes(semesterParam))throw new RotcError("กรุณาเลือกภาคเรียนที่ 1 หรือ 2");
+      const semester=Number(semesterParam) as 1|2;
       const allowed=actor.evaluationAll? [1,2,3]:actor.evaluationYears;
-      if(!allowed.length)return send({rows:[],total:0,page:0,threshold:5,
+      if(!allowed.length)return send({rows:[],total:0,page:0,semester,threshold:5,
         warning:"ยังไม่ได้กำหนดชั้นปีที่รับผิดชอบ กรุณาให้แอดมินตั้งค่าสิทธิ์ครูผู้กำกับ"});
       const filter=clean(params.get("trainingYear"));
       if(filter && !["1","2","3"].includes(filter))throw new RotcError("กรุณาเลือกชั้นปี 1–3");
@@ -243,9 +247,14 @@ export async function GET(request:NextRequest){
       const result=codes.length?await actor.db.rpc("sa_rotc_term_progress",{p_year:year,p_codes:codes}):{data:[],error:null};
       const progressRows=(dbResult(result.data,result.error)||[]) as RotcTermProgress[];
       const byCode=new Map<string,RotcTermProgress>(progressRows.map(r=>[r.student_code,r] as const));
-      return send({total:roster.count||0,page,threshold:5,
-        rows:students.map((s:any)=>({...s,...(byCode.get(s.student_code)||{}),
-          result:byCode.get(s.student_code)?.year_passed?"ผ่านครบสองภาคเรียน":"ยังไม่ครบเกณฑ์"}))});
+      return send({total:roster.count||0,page,semester,threshold:5,
+        rows:students.map((s:any)=>{
+          const progress=byCode.get(s.student_code);
+          const termPassed=Boolean(semester===1?progress?.term1_passed:progress?.term2_passed);
+          return {...s,term_counted:Number(semester===1?progress?.term1_counted:progress?.term2_counted)||0,
+            term_minutes:Number(semester===1?progress?.term1_minutes:progress?.term2_minutes)||0,
+            term_passed:termPassed,term_result:termPassed?"ผ่านเกณฑ์":"ยังไม่ครบเกณฑ์"};
+        })});
     }
     if(view==="dashboard"){
       requireTeacher(actor);
