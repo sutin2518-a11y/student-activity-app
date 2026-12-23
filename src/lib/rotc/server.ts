@@ -35,6 +35,14 @@ export type RotcActor = { isAdmin?:boolean;
 };
 
 const noSession = {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
+/** Only SA55.10 optional instructor columns may be absent on older schemas. */
+function isOptionalInstructorColumnMissing(error:{code?:string;message?:string}):boolean {
+  const code=clean(error.code);
+  const message=clean(error.message).toLowerCase();
+  return (code==="42703" || code==="PGRST204") &&
+    /training_years|can_view_all_evaluations/.test(message);
+}
+
 export async function rotcActor(request: NextRequest): Promise<RotcActor> {
   const match=/^Bearer\s+([^\s]+)$/i.exec(request.headers.get("authorization")??"");
   if(!match)throw new RotcError("กรุณาเข้าสู่ระบบกิจกรรมของโรงเรียนก่อน",401);
@@ -69,18 +77,29 @@ export async function rotcActor(request: NextRequest): Promise<RotcActor> {
       teacherName:"ผู้ดูแลระบบหลัก",passActivities:Number(configQ.data?.pass_activities)||5,
       evaluationYears:[1,2,3],evaluationAll:true};
   }
-  // Non-admins still require an active instructor or their own ROTC roster row.
-  // Do not grant teacher permissions just because a user has a non-student role.
+  // SA55.10.4: use columns present since SA55 first for the identity/role
+  // decision. The two SA55.10 evaluation columns are OPTIONAL at login time:
+  // a database whose migration is pending must not lock out teachers/students.
+  // Never fall back on errors from the CORE instructor lookup.
   const teacherQ=await db.from("sa_rotc_instructors")
-    .select("email,name,company,is_active,training_years,can_view_all_evaluations")
+    .select("email,name,company,is_active")
     .eq("email",email).maybeSingle();
-  if(teacherQ.error)throw new RotcError("ตรวจสอบสิทธิ์ครูผู้กำกับ นศท. ไม่สำเร็จ กรุณาตรวจ SQL SA55.10",503);
+  if(teacherQ.error)throw new RotcError("ตรวจสอบทะเบียนครูผู้กำกับ นศท. ไม่สำเร็จ กรุณาตรวจฐานข้อมูล",503);
   const teacher=teacherQ.data;
-  const evaluationYears=Array.isArray(teacher?.training_years)
-    ? [...new Set(teacher.training_years.map(Number))].filter(y=>[1,2,3].includes(y)) : [];
-  const evaluationAll=Boolean(teacher?.is_active && email==="pacharapol@chiangkham.ac.th" &&
-    clean(teacher?.name)==="นายพชรพล บุญประเสริฐ" && teacher?.can_view_all_evaluations);
   if(teacher?.is_active && profileQ.data?.role!=="student"){
+    // A failed optional-column lookup may mean migration SA55.10 was not run.
+    // Only a verified missing-column error gets a compatibility fallback.
+    // Any other database failure remains an error (fail closed).
+    const extraQ=await db.from("sa_rotc_instructors")
+      .select("training_years,can_view_all_evaluations")
+      .eq("email",email).maybeSingle();
+    if(extraQ.error && !isOptionalInstructorColumnMissing(extraQ.error))
+      throw new RotcError("ตรวจสอบสิทธิ์ประเมิน นศท. ไม่สำเร็จ กรุณาตรวจฐานข้อมูล",503);
+    const extra=extraQ.error?null:extraQ.data;
+    const evaluationYears:number[]=Array.isArray(extra?.training_years)
+      ? [...new Set((extra.training_years as unknown[]).map(Number))].filter(y=>[1,2,3].includes(y)) : [];
+    const evaluationAll=Boolean(email==="pacharapol@chiangkham.ac.th" &&
+      clean(teacher.name)==="นายพชรพล บุญประเสริฐ" && extra?.can_view_all_evaluations===true);
     return {isAdmin:false,db,email,userId:user.id,role:"teacher",year,
       company:companyId(teacher.company),studentCode:"",student:null,
       teacherName:clean(teacher.name)||email,passActivities:Number(configQ.data?.pass_activities)||5,
