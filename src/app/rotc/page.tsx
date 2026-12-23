@@ -27,7 +27,7 @@ type DashboardStats={
   riskStudents:{student_code:string;full_name:string;company:string;total:number;present:number;present_rate:number}[];
 };
 
-type Boot={isAdmin?:boolean;role:"teacher"|"student";year:string;company:string;teacherName:string;student?:Row;passActivities:number;
+type Boot={isAdmin?:boolean;adminScope?:"school"|"rotc";role:"teacher"|"student";year:string;company:string;teacherName:string;student?:Row;passActivities:number;
   email:string;evaluationYears:number[];evaluationAll:boolean};
 const teacherTabs:{key:Tab;title:string;icon:string}[]=[
   {key:"dashboard",title:"สารสนเทศ",icon:"📊"},{key:"attendance",title:"เช็กชื่อ",icon:"✅"},
@@ -318,6 +318,7 @@ export default function RotcPage(){
   const [audienceLoading,setAudienceLoading]=useState(false);
   const [audienceError,setAudienceError]=useState("");
   const [showActivityHistory,setShowActivityHistory]=useState(false);
+  const [selectedAnnouncements,setSelectedAnnouncements]=useState<string[]>([]);
   const [volForm,setVolForm]=useState<Row>(defaultVolunteer);
   const [chosen,setChosen]=useState<string[]>([]);
   const selectAllRef=useRef<HTMLInputElement>(null);
@@ -641,19 +642,28 @@ export default function RotcPage(){
     const result=await mutate({...editingActivity,action:"saveActivity"});
     if(result){setEditingActivity(null);void reload("activities",true);}
   };
-  const assignActivityOwner=async(activity:Row)=>{
+  const assignActivityOwner=async(activity?:Row)=>{
+    const ids=activity?[String(activity.id)]:selectedAnnouncements;
+    if(!ids.length || ids.length>100){
+      await Swal.fire({icon:"warning",title:"เลือกรายการประกาศ 1–100 รายการก่อน"});return;
+    }
     try{
       const staff=await api("instructors");
       const options:Record<string,string>={};
       for(const teacher of staff?.rows||[]){if(teacher.is_active)options[teacher.email]=`${teacher.name} (${teacher.company})`;}
       if(!Object.keys(options).length)throw new Error("ยังไม่มีครูผู้กำกับที่เปิดสิทธิ์");
-      const confirm=await Swal.fire({title:"มอบหมายเจ้าของประกาศ",text:`${activity.title} — ผู้สร้างเดิม ${activity.created_by||"ไม่ทราบ"}`,
-        input:"select",inputOptions:options,inputPlaceholder:"เลือกครูผู้รับผิดชอบ",showCancelButton:true,
-        confirmButtonText:"มอบหมาย",cancelButtonText:"ยกเลิก",inputValidator:(value)=>value?undefined:"กรุณาเลือกครู"});
+      const confirm=await Swal.fire({
+        title:"แก้ผู้ประกาศ",text:activity?`${activity.title} — ผู้ประกาศที่แสดงอยู่ ${activity.announced_by||activity.created_by||"ไม่ทราบ"}`:
+          `เลือกไว้ ${ids.length} ประกาศ — ตรวจสอบให้แน่ใจว่าเป็นของครูคนเดียวกัน`,
+        input:"select",inputOptions:options,inputPlaceholder:"เลือกผู้ประกาศตัวจริง",
+        showCancelButton:true,confirmButtonText:"ตรวจสอบก่อนบันทึก",cancelButtonText:"ยกเลิก",
+        inputValidator:(value)=>value?undefined:"กรุณาเลือกครู",
+      });
       if(!confirm.isConfirmed)return;
-      const result=await mutate({action:"assignActivityOwner",id:activity.id,ownerEmail:confirm.value});
-      if(result)void reload("activities",true);
-    }catch(e){await Swal.fire({icon:"error",title:"มอบหมายไม่สำเร็จ",text:friendly(e)});}
+      if(!await saConfirm(`ยืนยันแก้ผู้ประกาศ ${ids.length} รายการ เป็น ${confirm.value} หรือไม่? ผู้บันทึกข้อมูลเดิมจะถูกเก็บไว้เพื่อการตรวจสอบ`))return;
+      const result=await mutate({action:"assignActivityOwner",ids,ownerEmail:confirm.value});
+      if(result){setSelectedAnnouncements([]);void reload("activities",true);}
+    }catch(e){await Swal.fire({icon:"error",title:"แก้ผู้ประกาศไม่สำเร็จ",text:friendly(e)});}
   };
   const bulkApprove=async(status:string,ids:string[]=chosen)=>{
     if(!ids.length||busyAction)return;
@@ -934,7 +944,7 @@ export default function RotcPage(){
           <h1 className="text-2xl font-black">🛡️ ระบบนักศึกษาวิชาทหาร (นศท.)</h1>
           <p className="text-sm text-green-100">ทะเบียน · เช็กชื่อ · จิตอาสา · ประวัติและผลกิจกรรม</p></div>
         {boot&&<div className="rounded-xl border border-green-500 bg-green-900 px-3 py-2 text-sm font-semibold">
-          {boot.isAdmin?"ผู้ดูแลระบบหลัก · ทุกกองร้อย":boot.role==="teacher"?`ครูผู้กำกับ ${boot.teacherName}`:`นศท. ${boot.student?.full_name||""}`}<span className="block text-xs text-green-100">ปีการศึกษา {boot.year}</span></div>}
+          {boot.isAdmin?(boot.adminScope==="rotc"?"แอดมินหลัก นศท. · ทุกกองร้อย":"ผู้ดูแลระบบหลัก · ทุกกองร้อย"):boot.role==="teacher"?`ครูผู้กำกับ ${boot.teacherName}`:`นศท. ${boot.student?.full_name||""}`}<span className="block text-xs text-green-100">ปีการศึกษา {boot.year}</span></div>}
       </div>
     </header>
     <div className="mx-auto max-w-6xl space-y-4 px-3 py-5 sm:px-5">
@@ -1045,10 +1055,25 @@ export default function RotcPage(){
             audience_type:boot.company==="ทุกกองร้อย"?"ALL":"COMPANY",
             audience_company:boot.company==="ทุกกองร้อย"?"":boot.company});}}>+ ประกาศกิจกรรม</button>
         </div>:undefined}>
+          {boot.isAdmin&&<div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <span className="text-sm font-bold text-amber-950">แก้ชื่อผู้ประกาศที่แสดงไม่ถูกต้อง: เลือกเฉพาะรายการที่ตรวจสอบแล้ว</span>
+            <span className="text-sm text-amber-950">เลือกแล้ว {selectedAnnouncements.length} รายการ</span>
+            <button type="button" className={altBtn} disabled={!selectedAnnouncements.length||busyAction} onClick={()=>void assignActivityOwner()}>
+              👤 แก้ผู้ประกาศรายการที่เลือก ({selectedAnnouncements.length})</button>
+            <button type="button" className={altBtn} disabled={!selectedAnnouncements.length||busyAction} onClick={()=>setSelectedAnnouncements([])}>ล้างการเลือก</button>
+          </div>}
           {boot.role==="teacher"&&<p className="mb-4 text-sm text-slate-700">{showActivityHistory?"แสดงทั้งกิจกรรมปัจจุบันและประวัติที่ซ่อนไว้ สามารถนำกลับมาแสดงได้โดยไม่ต้องสร้างประกาศใหม่":"กิจกรรมที่ซ่อนจะไม่อยู่ในรายการหลัก แต่ยังเก็บประวัติ ผลการสมัคร และรายงานทั้งหมดไว้"} · เรียงเวลาโพสต์ล่าสุดก่อน</p>}
           <div className="grid gap-3 md:grid-cols-2">{(Array.isArray(data)?data:[])
             .filter((act:Row)=>boot.role!=="teacher"||showActivityHistory||!act.archived_at)
             .map((act:Row)=><div key={act.id} className={`rounded-2xl border p-4 transition-colors ${act.archived_at?"border-slate-200 bg-slate-50 opacity-70":act.status==="OPEN"?"border-emerald-900 bg-emerald-900 shadow-md":"border-slate-200 bg-slate-100 opacity-80"}`}>
+            {boot.isAdmin&&<label className={`mb-2 flex items-center gap-2 rounded-lg px-2 py-1 text-xs font-bold ${act.status==="OPEN"&&!act.archived_at?"text-white":"text-slate-900"}`}>
+              <input type="checkbox" className="size-5 accent-amber-400" aria-label={`เลือกแก้ผู้ประกาศกิจกรรม ${act.title}`}
+                checked={selectedAnnouncements.includes(String(act.id))}
+                onChange={e=>setSelectedAnnouncements(prev=>e.target.checked
+                  ? (prev.length<100?[...prev,String(act.id)]:prev)
+                  : prev.filter(id=>id!==String(act.id)))}/>
+              เลือกแก้ผู้ประกาศ
+            </label>}
             <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><Pill status={act.status}/>{act.archived_at&&<span className="rounded-lg bg-slate-200 px-2 py-1 text-xs font-bold text-slate-800">ซ่อนจากรายการหลัก</span>}</div><span className={`text-xs font-semibold ${act.status==="OPEN"&&!act.archived_at?"text-white":"text-green-900"}`}>{minutesText(act.minutes)}</span></div>
             <h3 className={`mt-2 font-black ${act.status==="OPEN"&&!act.archived_at?"text-white":"text-slate-900"}`}>{act.title}</h3><p className={`mt-1 text-sm ${act.status==="OPEN"&&!act.archived_at?"text-emerald-50":"text-slate-700"}`}>{act.activity_date} · {act.location}</p>
             <p className={`mt-1 text-xs ${act.status==="OPEN"&&!act.archived_at?"text-emerald-50":"text-slate-700"}`}>
@@ -1057,17 +1082,17 @@ export default function RotcPage(){
                 act.audience_type==="PLATOON"?`กองร้อย ${act.audience_company} หมวด ${act.audience_platoon}`:
                 act.audience_type==="COMPANY"?`กองร้อย ${act.audience_company}`:
                 act.company==="ทุกกองร้อย"?"รับสมัครทั่วไป (ทุกกองร้อย)":`กองร้อย ${act.company}`}
-              {` · รับ ${act.capacity} · ลงทะเบียนแล้ว ${act.registered||0} · ผู้สร้าง ${act.created_by||"–"}`}
+              {` · รับ ${act.capacity} · ลงทะเบียนแล้ว ${act.registered||0} · ผู้ประกาศ ${act.announced_by||act.created_by||"–"}`}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">{boot.role==="teacher"?<>
-              <button type="button" className={altBtn} disabled={busyAction||(!boot.isAdmin&&String(act.created_by||"").toLowerCase()!==boot.email)}
-                title={!boot.isAdmin&&String(act.created_by||"").toLowerCase()!==boot.email?"ประกาศของผู้อื่น ต้องให้แอดมินมอบหมายเจ้าของก่อน":"แก้ไขประกาศกิจกรรม"}
+              <button type="button" className={altBtn} disabled={busyAction||(!boot.isAdmin&&String(act.announced_by||act.created_by||"").toLowerCase()!==boot.email)}
+                title={!boot.isAdmin&&String(act.announced_by||act.created_by||"").toLowerCase()!==boot.email?"ประกาศของผู้อื่น ต้องให้แอดมินมอบหมายเจ้าของก่อน":"แก้ไขประกาศกิจกรรม"}
                 onClick={()=>{setAudienceSearch("");setEditingActivity({...act,
                   audience_type:act.audience_type|| (act.company==="ทุกกองร้อย"?"ALL":"COMPANY"),
                   audience_company:act.audience_company|| (act.company==="ทุกกองร้อย"?"":act.company),
                   audience_platoon:act.audience_platoon||"",audience_squad:act.audience_squad||"",
                   audience_student_codes:Array.isArray(act.audience_student_codes)?act.audience_student_codes:[]});}}>แก้ไข</button>
-              {boot.isAdmin&&<button type="button" className={altBtn} disabled={busyAction} onClick={()=>void assignActivityOwner(act)}>👤 มอบหมายเจ้าของ</button>}
+              {boot.isAdmin&&<button type="button" className={altBtn} disabled={busyAction} onClick={()=>void assignActivityOwner(act)}>👤 แก้ผู้ประกาศ</button>}
               <button type="button" disabled={busyAction} className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-50 disabled:opacity-50" onClick={async()=>{
                 if(!act.archived_at&&act.status!=="CLOSED")return void Swal.fire({icon:"warning",title:"กรุณาปิดรับสมัครก่อน",text:"แก้ไขกิจกรรมเป็น 'ปิดรับสมัคร' ก่อนซ่อน เพื่อไม่ให้นักเรียนสมัครกิจกรรมที่จบแล้ว"});
                 if(!await saConfirm(act.archived_at?`นำกิจกรรม “${act.title}” กลับมาแสดงในรายการหลักหรือไม่?`:`ซ่อนกิจกรรม “${act.title}” จากรายการหลักหรือไม่? (ประวัติและผลการสมัครจะไม่ถูกลบ)`))return;

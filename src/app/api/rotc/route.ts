@@ -115,7 +115,7 @@ export async function GET(request:NextRequest){
     const params=request.nextUrl.searchParams;
     const view=params.get("view")||"bootstrap";
     const year=actor.year;
-    if(view==="bootstrap")return send({isAdmin:actor.isAdmin,role:actor.role,year,company:actor.company,teacherName:actor.teacherName,
+    if(view==="bootstrap")return send({isAdmin:actor.isAdmin,adminScope:actor.adminScope,role:actor.role,year,company:actor.company,teacherName:actor.teacherName,
       student:actor.student,passActivities:5,email:actor.email,evaluationYears:actor.evaluationYears,evaluationAll:actor.evaluationAll});
     if(view==="students"){
       return send(await studentList(actor,limitPage(params.get("page")),readRosterFilter(params)));
@@ -238,7 +238,7 @@ export async function GET(request:NextRequest){
         ...a,
         // Other instructors may view announcement metadata, not the private selection of student IDs.
         audience_student_codes:actor.role==="student" ||
-          (!actor.isAdmin&&clean(a.created_by).toLowerCase()!==actor.email)?[]:a.audience_student_codes,
+          (!actor.isAdmin&&clean(a.announced_by||a.created_by).toLowerCase()!==actor.email)?[]:a.audience_student_codes,
         registered:counts[a.id]||0,
       })));
     }
@@ -453,11 +453,11 @@ export async function POST(request:NextRequest){
         updated_at:new Date().toISOString()};
       if(id){
         if(!uuid(id))throw new RotcError("รหัสกิจกรรมไม่ถูกต้อง");
-        const old=await actor.db.from("sa_rotc_activities").select("created_by,company,archived_at,title,activity_date,activity_type,minutes,start_time,end_time,location").eq("id",id).eq("academic_year",year).maybeSingle();
+        const old=await actor.db.from("sa_rotc_activities").select("created_by,announced_by,company,archived_at,title,activity_date,activity_type,minutes,start_time,end_time,location").eq("id",id).eq("academic_year",year).maybeSingle();
         const prev=dbResult(old.data,old.error);
         if(!prev)throw new RotcError("ไม่พบกิจกรรม",404);
         if(prev.company!=="ทุกกองร้อย")requireTeacher(actor,prev.company);
-        if(clean(prev.created_by).toLowerCase()!==actor.email && !actor.isAdmin)
+        if(clean(prev.announced_by||prev.created_by).toLowerCase()!==actor.email && !actor.isAdmin)
           throw new RotcError("ประกาศเก่านี้เป็นของบัญชีอื่น/บัญชีนำเข้าข้อมูล กรุณาให้แอดมินแก้ไขหรือมอบหมายเจ้าของประกาศ",403);
         if(!selectedTerm&&prev.activity_date!==payload.activity_date)
           throw new RotcError("วันที่กิจกรรมใหม่อยู่นอกช่วงภาคเรียนของปีนี้");
@@ -467,39 +467,42 @@ export async function POST(request:NextRequest){
         });
         dbResult(saved.data,saved.error);
       }else{
-        const r=await actor.db.from("sa_rotc_activities").insert({...payload,created_by:actor.email});
+        const r=await actor.db.from("sa_rotc_activities").insert({...payload,created_by:actor.email,announced_by:actor.email});
         dbResult(r.data,r.error);
       }
       return send({ok:true});
     }
     if(action==="assignActivityOwner"){
+      // Only a ROTC/school administrator can correct the public announcer.
+      // The original created_by stays unchanged for provenance; the SQL RPC
+      // atomically updates announced_by and logs each reassignment.
       requireTeacher(actor);
-      if(!actor.isAdmin)throw new RotcError("เฉพาะแอดมินสามารถมอบหมายเจ้าของประกาศ",403);
-      const id=clean(body.id),newOwner=clean(body.ownerEmail).toLowerCase();
-      if(!uuid(id)||!/^[a-z0-9._%+\-]+@chiangkham\.ac\.th$/.test(newOwner))throw new RotcError("ข้อมูลมอบหมายไม่ถูกต้อง");
-      const [existing,target]=await Promise.all([
-        actor.db.from("sa_rotc_activities").select("company").eq("academic_year",year).eq("id",id).maybeSingle(),
-        actor.db.from("sa_rotc_instructors").select("company,is_active").eq("email",newOwner).maybeSingle(),
-      ]);
-      const row=dbResult(existing.data,existing.error),to=dbResult(target.data,target.error);
-      if(!row||!to||!to.is_active)throw new RotcError("ไม่พบประกาศหรือบัญชีครูที่เปิดสิทธิ์",404);
-      if(row.company!=="ทุกกองร้อย"&&companyId(to.company)!==row.company&&companyId(to.company)!=="ทุกกองร้อย")
-        throw new RotcError("ครูใหม่ไม่ได้รับผิดชอบกองร้อยของประกาศนี้",403);
-      const result=await actor.db.from("sa_rotc_activities").update({created_by:newOwner,updated_at:new Date().toISOString()})
-        .eq("id",id).eq("academic_year",year);
-      dbResult(result.data,result.error);
-      return send({ok:true});
+      if(!actor.isAdmin)throw new RotcError("เฉพาะแอดมิน นศท. สามารถแก้ผู้ประกาศ",403);
+      const ids=Array.isArray(body.ids)?body.ids.map(clean):[clean(body.id)];
+      const newOwner=clean(body.ownerEmail).toLowerCase();
+      if(ids.length<1||ids.length>100||new Set(ids).size!==ids.length||ids.some((id:string)=>!uuid(id)))
+        throw new RotcError("กรุณาเลือกประกาศ 1–100 รายการ โดยไม่ซ้ำกัน");
+      if(!/^[a-z0-9._%+\-]+@chiangkham\.ac\.th$/.test(newOwner))
+        throw new RotcError("อีเมลผู้ประกาศไม่ถูกต้อง");
+      const owner=await actor.db.from("sa_rotc_instructors")
+        .select("email,is_active").eq("email",newOwner).maybeSingle();
+      const teacher=dbResult(owner.data,owner.error);
+      if(!teacher?.is_active)throw new RotcError("ผู้ประกาศที่เลือกไม่มีในทะเบียนครู นศท. ที่เปิดใช้งาน",404);
+      const saved=await actor.db.rpc("sa_rotc_assign_activity_announcer",{
+        p_year:year,p_ids:ids,p_owner:newOwner,p_actor:actor.email,
+      });
+      return send({ok:true,updated:dbResult(saved.data,saved.error)});
     }
     if(action==="setActivityArchived"){
       requireTeacher(actor);
       const id=clean(body.id);
       if(!uuid(id)||typeof body.archived!=="boolean")throw new RotcError("คำขอซ่อนประกาศไม่ถูกต้อง");
       const old=await actor.db.from("sa_rotc_activities")
-        .select("created_by,company,status,archived_at").eq("id",id).eq("academic_year",year).maybeSingle();
+        .select("created_by,announced_by,company,status,archived_at").eq("id",id).eq("academic_year",year).maybeSingle();
       const prev=dbResult(old.data,old.error);
       if(!prev)throw new RotcError("ไม่พบประกาศกิจกรรม",404);
       if(prev.company!=="ทุกกองร้อย")requireTeacher(actor,prev.company);
-      if(clean(prev.created_by).toLowerCase()!==actor.email&&!actor.isAdmin)throw new RotcError("จัดการได้เฉพาะประกาศที่ตนเองสร้าง",403);
+      if(clean(prev.announced_by||prev.created_by).toLowerCase()!==actor.email&&!actor.isAdmin)throw new RotcError("จัดการได้เฉพาะประกาศที่ตนเองสร้าง",403);
       if(body.archived&&prev.status!=="CLOSED")throw new RotcError("กรุณาปิดรับสมัครกิจกรรมก่อนซ่อน");
       const r=await actor.db.from("sa_rotc_activities")
         .update({archived_at:body.archived?new Date().toISOString():null,updated_at:new Date().toISOString()})
@@ -511,11 +514,11 @@ export async function POST(request:NextRequest){
       requireTeacher(actor);
       const id=clean(body.id);
       if(!uuid(id))throw new RotcError("รหัสกิจกรรมไม่ถูกต้อง");
-      const old=await actor.db.from("sa_rotc_activities").select("created_by,company").eq("id",id).eq("academic_year",year).maybeSingle();
+      const old=await actor.db.from("sa_rotc_activities").select("created_by,announced_by,company").eq("id",id).eq("academic_year",year).maybeSingle();
       const prev=dbResult(old.data,old.error);
       if(!prev)throw new RotcError("ไม่พบกิจกรรม",404);
       if(prev.company!=="ทุกกองร้อย")requireTeacher(actor,prev.company);
-      if(clean(prev.created_by).toLowerCase()!==actor.email&&!actor.isAdmin)throw new RotcError("ลบได้เฉพาะกิจกรรมที่ตนเองประกาศ",403);
+      if(clean(prev.announced_by||prev.created_by).toLowerCase()!==actor.email&&!actor.isAdmin)throw new RotcError("ลบได้เฉพาะกิจกรรมที่ตนเองประกาศ",403);
       const r=await actor.db.from("sa_rotc_activities").delete().eq("id",id);
       dbResult(r.data,r.error);
       return send({ok:true});

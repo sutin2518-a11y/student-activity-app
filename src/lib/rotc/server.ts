@@ -19,7 +19,7 @@ export const companyId = (company: unknown) => {
 };
 export const unitId=(value:unknown,kind:"platoon"|"squad")=>
   clean(value).replace(kind==="platoon"?/^หมวด(?:ที่)?\s*/:/^หมู่(?:ที่)?\s*/,"");
-export type RotcActor = { isAdmin?:boolean;
+export type RotcActor = { isAdmin?:boolean; adminScope?:"school"|"rotc";
   db: import("@supabase/supabase-js").SupabaseClient;
   userId: string;
   email: string;
@@ -75,7 +75,25 @@ export async function rotcActor(request: NextRequest): Promise<RotcActor> {
     return {isAdmin:true,db,email,userId:user.id,role:"teacher",year,
       company:"ทุกกองร้อย",studentCode:"",student:null,
       teacherName:"ผู้ดูแลระบบหลัก",passActivities:Number(configQ.data?.pass_activities)||5,
-      evaluationYears:[1,2,3],evaluationAll:true};
+      evaluationYears:[1,2,3],evaluationAll:true,adminScope:"school"};
+  }
+  // SA55.10.11: ROTC administrators are authorized by an isolated server-only
+  // registry. They do NOT gain admin role in profiles or any other school app.
+  // Access is always tied to the Google Workspace identity verified above.
+  const rotcAdminQ=await db.from("sa_rotc_admin_accounts")
+    .select("email,is_active").eq("email",email).maybeSingle();
+  if(rotcAdminQ.error){
+    // Deployment compatibility: older databases without the migration retain
+    // their previous teacher/student permissions, never ROTC admin privileges.
+    const missing=(["42P01","PGRST205"].includes(clean(rotcAdminQ.error.code)) &&
+      /sa_rotc_admin_accounts/.test(clean(rotcAdminQ.error.message)));
+    if(!missing)throw new RotcError("ตรวจสอบสิทธิ์แอดมิน นศท. ไม่สำเร็จ กรุณาตรวจ SQL SA55.10.11",503);
+  }else if(rotcAdminQ.data?.is_active===true){
+    return {isAdmin:true,db,email,userId:user.id,role:"teacher",year,
+      company:"ทุกกองร้อย",studentCode:"",student:null,
+      teacherName:"นายพชรพล บุญประเสริฐ (แอดมิน นศท.)",
+      passActivities:Number(configQ.data?.pass_activities)||5,
+      evaluationYears:[1,2,3],evaluationAll:true,adminScope:"rotc"};
   }
   // SA55.10.4: use columns present since SA55 first for the identity/role
   // decision. The two SA55.10 evaluation columns are OPTIONAL at login time:
