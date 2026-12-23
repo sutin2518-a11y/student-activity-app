@@ -107,6 +107,16 @@ async function getBook(actor:RotcActor,code:string){
   return {student,termProgress,attendance:records,attendanceSummary:totals.attendance||{PRESENT:0,ABSENT:0,LEAVE:0,SICK:0},volunteers:volunteerRows,
     evaluation:{completed,threshold:10,passed:Boolean(termProgress?.year_passed),awardedMinutes:Number(totals.awardedMinutes)||0}};
 }
+// Keep semester-specific display fields in sync with the ROTC term-progress RPC.
+// Semester 1 = approved activities #1-5; semester 2 = #6-10 (regardless of date).
+function semesterEvaluationRow(student:Record<string,unknown>,progress:RotcTermProgress,semester:1|2){
+  const term_counted=Number(semester===1?progress.term1_counted:progress.term2_counted)||0;
+  const term_minutes=Number(semester===1?progress.term1_minutes:progress.term2_minutes)||0;
+  const term_passed=(semester===1?progress.term1_passed:progress.term2_passed)===true;
+  const term_result=term_passed?"ผ่านเกณฑ์":"ยังไม่ครบเกณฑ์";
+  return {...student,...progress,term_counted,term_minutes,term_passed,term_result,result:term_result};
+}
+
 function limitPage(raw:unknown){const n=Number(raw);return Number.isInteger(n)&&n>=0&&n<10000?n:0;}
 
 export async function GET(request:NextRequest){
@@ -268,8 +278,13 @@ export async function GET(request:NextRequest){
     }
     if(view==="evaluations"){
       requireTeacher(actor);
-      const allowed=actor.evaluationAll? [1,2,3]:actor.evaluationYears;
-      if(!allowed.length)return send({rows:[],total:0,page:0,threshold:5,
+      // SA55.10.12: The client requests one semester at a time. Never return
+      // only term1_counted/term2_counted without the term_* fields it renders.
+      const semesterParam=clean(params.get("semester")||"1");
+      if(semesterParam!=="1"&&semesterParam!=="2")throw new RotcError("กรุณาเลือกภาคเรียนที่ 1 หรือ 2",400);
+      const semester=Number(semesterParam) as 1|2;
+      const allowed=actor.evaluationAll?[1,2,3]:actor.evaluationYears;
+      if(!allowed.length)return send({rows:[],total:0,page:0,semester,threshold:5,
         warning:"ยังไม่ได้กำหนดชั้นปีที่รับผิดชอบ กรุณาให้แอดมินตั้งค่าสิทธิ์ครูผู้กำกับ"});
       const filter=clean(params.get("trainingYear"));
       if(filter && !["1","2","3"].includes(filter))throw new RotcError("กรุณาเลือกชั้นปี 1–3");
@@ -285,9 +300,12 @@ export async function GET(request:NextRequest){
       const result=codes.length?await actor.db.rpc("sa_rotc_term_progress",{p_year:year,p_codes:codes}):{data:[],error:null};
       const progressRows=(dbResult(result.data,result.error)||[]) as RotcTermProgress[];
       const byCode=new Map<string,RotcTermProgress>(progressRows.map(r=>[r.student_code,r] as const));
-      return send({total:roster.count||0,page,threshold:5,
-        rows:students.map((s:any)=>({...s,...(byCode.get(s.student_code)||{}),
-          result:byCode.get(s.student_code)?.year_passed?"ผ่านครบสองภาคเรียน":"ยังไม่ครบเกณฑ์"}))});
+      // SQL returns one row for each requested student even for genuinely 0/5.
+      // Missing rows mean an RPC mismatch: never silently show 0/5 for all.
+      if(codes.some((code:string)=>!byCode.has(code)))
+        throw new RotcError("ผลประเมินจากฐานข้อมูลไม่ครบ กรุณาแจ้งผู้ดูแลเพื่อตรวจ RPC sa_rotc_term_progress",503);
+      return send({total:roster.count||0,page,semester,threshold:5,
+        rows:students.map((student:any)=>semesterEvaluationRow(student,byCode.get(student.student_code)!,semester))});
     }
     if(view==="dashboard"){
       requireTeacher(actor);
