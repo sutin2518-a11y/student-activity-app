@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
+import { isSchoolMainAdmin } from "@/lib/sa-main-admin";
 
 export class RotcError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -50,25 +51,40 @@ export async function rotcActor(request: NextRequest): Promise<RotcActor> {
   if(!google||!user.email_confirmed_at||!email.endsWith("@chiangkham.ac.th"))
     throw new RotcError("ต้องใช้ Google Workspace ที่ยืนยันแล้วของโรงเรียน",403);
   const db=createClient(url,secret,noSession);
-  const [configQ,teacherQ,profileQ]=await Promise.all([
+  // Check central admin before touching the ROTC instructor registry. In the
+  // installed SA55.10 schema a missing instructor column must not block a
+  // school main admin from accessing ROTC.
+  const [configQ,profileQ]=await Promise.all([
     db.from("sa_rotc_config").select("academic_year,pass_activities").eq("id",1).maybeSingle(),
-    db.from("sa_rotc_instructors").select("email,name,company,is_active,training_years,can_view_all_evaluations").eq("email",email).maybeSingle(),
     db.from("profiles").select("role").eq("id",user.id).maybeSingle(),
   ]);
   if(configQ.error)throw new RotcError("ยังไม่ได้ติดตั้ง SQL SA55 ใน Supabase",503);
-  if(teacherQ.error||profileQ.error)throw new RotcError("ตรวจสอบบัญชี นศท. ไม่สำเร็จ",503);
+  if(profileQ.error)throw new RotcError("ตรวจสอบสิทธิ์บัญชีโรงเรียนไม่สำเร็จ",503);
   const year=clean(configQ.data?.academic_year);
   if(!/^25\d{2}$/.test(year))throw new RotcError("กรุณาตั้งค่าปีการศึกษา นศท.",503);
-  const isAdmin=profileQ.data?.role==="admin" && (process.env.STUDENT_ADMIN_EMAILS||"").toLowerCase().split(",").map(s=>s.trim()).includes(email);
+  const isAdmin=isSchoolMainAdmin(email,profileQ.data?.role);
+  if(isAdmin){
+    return {isAdmin:true,db,email,userId:user.id,role:"teacher",year,
+      company:"ทุกกองร้อย",studentCode:"",student:null,
+      teacherName:"ผู้ดูแลระบบหลัก",passActivities:Number(configQ.data?.pass_activities)||5,
+      evaluationYears:[1,2,3],evaluationAll:true};
+  }
+  // Non-admins still require an active instructor or their own ROTC roster row.
+  // Do not grant teacher permissions just because a user has a non-student role.
+  const teacherQ=await db.from("sa_rotc_instructors")
+    .select("email,name,company,is_active,training_years,can_view_all_evaluations")
+    .eq("email",email).maybeSingle();
+  if(teacherQ.error)throw new RotcError("ตรวจสอบสิทธิ์ครูผู้กำกับ นศท. ไม่สำเร็จ กรุณาตรวจ SQL SA55.10",503);
   const teacher=teacherQ.data;
-  const evaluationYears=Array.isArray(teacher?.training_years)?[...new Set(teacher.training_years.map(Number))].filter(y=>[1,2,3].includes(y)):[];
-  // School-wide evaluation rights are read-only, require an active instructor AND the explicitly named account.
-  const evaluationAll=Boolean(isAdmin || (teacher?.is_active && email==="pacharapol@chiangkham.ac.th" &&
-    clean(teacher?.name)==="นายพชรพล บุญประเสริฐ" && teacher?.can_view_all_evaluations));
-  if(isAdmin || (teacher?.is_active && profileQ.data?.role!=="student")) {
-    return { isAdmin, db, email, userId:user.id, role:"teacher",year,
-      company:isAdmin?"ทุกกองร้อย":companyId(teacher?.company), studentCode:"",student:null,
-      teacherName:clean(teacher?.name)||email,passActivities:Number(configQ.data?.pass_activities)||5, evaluationYears,evaluationAll };
+  const evaluationYears=Array.isArray(teacher?.training_years)
+    ? [...new Set(teacher.training_years.map(Number))].filter(y=>[1,2,3].includes(y)) : [];
+  const evaluationAll=Boolean(teacher?.is_active && email==="pacharapol@chiangkham.ac.th" &&
+    clean(teacher?.name)==="นายพชรพล บุญประเสริฐ" && teacher?.can_view_all_evaluations);
+  if(teacher?.is_active && profileQ.data?.role!=="student"){
+    return {isAdmin:false,db,email,userId:user.id,role:"teacher",year,
+      company:companyId(teacher.company),studentCode:"",student:null,
+      teacherName:clean(teacher.name)||email,passActivities:Number(configQ.data?.pass_activities)||5,
+      evaluationYears,evaluationAll};
   }
   const code=email.split("@")[0];
   if(!codeOk(code))throw new RotcError("ยังไม่มีสิทธิ์เป็นครูผู้กำกับหรือไม่ใช่บัญชี นศท. 5 หลัก",403);

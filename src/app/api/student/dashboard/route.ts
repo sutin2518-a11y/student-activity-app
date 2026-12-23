@@ -4,6 +4,7 @@ import { validateActivityYear } from "@/lib/sa49/activity-year-bridge";
 import { bangkokToday } from "@/lib/sa49-academic-calendar";
 import { clean, gradeNumber, uniformApplies, verdict, overallVerdict, approvedMinutes } from "@/lib/student-dashboard/normalize";
 import type { StudentDashboardPayload, Verdict } from "@/lib/student-dashboard/types";
+import { isSchoolMainAdmin } from "@/lib/sa-main-admin";
 
 const auth = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
 const reply = (body: unknown, status=200) => NextResponse.json(body, {status,headers:{
@@ -31,9 +32,9 @@ export async function GET(req:NextRequest) {
     const {data:{user},error:authError}=await createClient(url,key,{auth}).auth.getUser(token);
     if(authError || !user)throw new DashboardError(401,"AUTH_EXPIRED","เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
     const email=clean(user.email).toLowerCase();
-    const code=/^(\d{4,12})@chiangkham\.ac\.th$/.exec(email)?.[1];
-    if(!code || !user.email_confirmed_at || !user.identities?.some(i=>i.provider==="google"))
-      throw new DashboardError(403,"STUDENT_ONLY","ใช้บัญชีนักเรียน Google Workspace โรงเรียนเท่านั้น");
+    if(!email.endsWith("@chiangkham.ac.th") || !user.email_confirmed_at ||
+        !user.identities?.some(i=>i.provider==="google"))
+      throw new DashboardError(403,"SCHOOL_GOOGLE_REQUIRED","กรุณาใช้บัญชี Google Workspace โรงเรียนที่ยืนยันแล้ว");
     const db=createClient(url,secret,{auth});
     const [prof,settings,central]=await Promise.all([
       db.from("profiles").select("role,student_id_card,grade_level,classroom").eq("id",user.id).maybeSingle(),
@@ -41,8 +42,30 @@ export async function GET(req:NextRequest) {
       db.from("sa_central_academic_year_config").select("academic_year,revision").eq("id",1).maybeSingle(),
     ]);
     must(!prof.error && !settings.error,"STUDENT_DASHBOARD_IDENTITY_LOOKUP");
-    if(clean(prof.data?.role)!=="student")throw new DashboardError(403,"STUDENT_ONLY","หน้านี้สำหรับบัญชีนักเรียนเท่านั้น");
-    const card=clean(prof.data?.student_id_card);
+    const isMainAdmin=isSchoolMainAdmin(email,prof.data?.role);
+    const mode=clean(req.nextUrl.searchParams.get("mode"));
+    if(mode==="preview-search"){
+      if(!isMainAdmin)throw new DashboardError(403,"ADMIN_ONLY","เฉพาะผู้ดูแลระบบหลักเท่านั้น");
+      const q=clean(req.nextUrl.searchParams.get("q")).replace(/[^\p{L}\p{N}\s]/gu,"").slice(0,48);
+      if(q.length<2)return reply({rows:[]});
+      const matches=await db.from("student_database")
+        .select("student_id_card,full_name,grade_level,classroom,no")
+        .eq("is_active",true).or(`student_id_card.ilike.%${q}%,full_name.ilike.%${q}%`)
+        .order("full_name").limit(20);
+      must(!matches.error,"STUDENT_PREVIEW_SEARCH");
+      return reply({rows:matches.data??[]});
+    }
+    const preview=clean(req.nextUrl.searchParams.get("preview"));
+    const asPreview=preview.length>0;
+    if(asPreview && !isMainAdmin)
+      throw new DashboardError(403,"ADMIN_ONLY","เฉพาะผู้ดูแลระบบหลักที่ได้รับสิทธิ์ดูข้อมูลนักเรียน");
+    if(asPreview && !/^\d{4,20}$/.test(preview))
+      throw new DashboardError(400,"INVALID_STUDENT_CODE","กรุณาระบุรหัสนักเรียนให้ถูกต้อง");
+    const signedStudent=/^(\d{4,20})@chiangkham\.ac\.th$/.exec(email)?.[1];
+    if(!asPreview && (!signedStudent || clean(prof.data?.role)!=="student"))
+      throw new DashboardError(403,"STUDENT_ONLY","หน้านี้สำหรับบัญชีนักเรียน หรือแอดมินหลักในโหมดตรวจสอบเท่านั้น");
+    const code=asPreview?preview:signedStudent!;
+    const card=asPreview?preview:clean(prof.data?.student_id_card);
     if(!card)throw new DashboardError(409,"ACCOUNT_UNLINKED","บัญชียังไม่เชื่อมกับทะเบียนกลาง กรุณาติดต่อผู้ดูแลระบบ");
     const years=[...new Set((settings.data??[]).map(r=>clean(r.academic_year)).filter(Boolean))];
     if(years.length!==1 || !/^25\d{2}$/.test(years[0]))throw new DashboardError(409,"YEAR_UNCONFIRMED","ยังยืนยันปีการศึกษาปัจจุบันไม่ได้");
@@ -56,11 +79,15 @@ export async function GET(req:NextRequest) {
       db.from("profiles").select("id").eq("role","student").eq("student_id_card",card).limit(2),
     ]);
     must(!roster.error && !calendar.error && !linkedProfiles.error,"STUDENT_DASHBOARD_MASTER_LOOKUP");
-    if(linkedProfiles.data?.length!==1 || linkedProfiles.data[0].id!==user.id)
+    if(asPreview){
+      if((linkedProfiles.data?.length??0)>1)
+        throw new DashboardError(409,"ACCOUNT_DUPLICATED","พบบัญชีนักเรียนที่เชื่อมกับทะเบียนนี้ซ้ำ กรุณาตรวจสอบ");
+    } else if(linkedProfiles.data?.length!==1 || linkedProfiles.data[0].id!==user.id){
       throw new DashboardError(409,"ACCOUNT_DUPLICATED","บัญชีผูกกับทะเบียนซ้ำหรือไม่ตรงผู้ใช้งาน กรุณาแจ้งผู้ดูแลระบบ");
+    }
     if(roster.data?.length!==1)throw new DashboardError(409,"ACCOUNT_UNLINKED","ไม่พบทะเบียนนักเรียนเพียงรายการเดียว กรุณาติดต่อผู้ดูแลระบบ");
     const student=roster.data[0], grade=gradeNumber(student.grade_level), room=clean(student.classroom);
-    if(!grade || !room || grade!==gradeNumber(prof.data?.grade_level) || room!==clean(prof.data?.classroom))
+    if(!grade || !room || (!asPreview && (grade!==gradeNumber(prof.data?.grade_level) || room!==clean(prof.data?.classroom))))
       throw new DashboardError(409,"ACCOUNT_MISMATCH","บัญชีไม่ตรงกับระดับชั้นและห้องในทะเบียนกลาง กรุณาติดต่อผู้ดูแลระบบ");
     const day=bangkokToday();
     const c=calendar.data;
@@ -71,7 +98,7 @@ export async function GET(req:NextRequest) {
     const [members,requests,volunteers,volEval,uniformMembership]=await Promise.all([
       db.from("club_activities").select("club_name,student_id,academic_year").eq("academic_year",year).eq("student_id",card).limit(2),
       db.from("sa39g_club_requests").select("status,source_title,created_at").eq("academic_year",year)
-        .eq("requester",user.id).order("created_at",{ascending:false}).limit(1),
+         .eq("requester",asPreview?(linkedProfiles.data?.[0]?.id??"00000000-0000-0000-0000-000000000000"):user.id).order("created_at",{ascending:false}).limit(1),
       db.from("sa43_social_records").select("activity_name,activity_date,created_at,status,participated,approved_minutes,minutes_total,semester")
         .eq("academic_year",year).eq("student_card",card).order("created_at",{ascending:false}).limit(501),
       semester ? db.from("sa49_volunteer_evaluations").select("results").eq("academic_year",year).eq("semester",semester)

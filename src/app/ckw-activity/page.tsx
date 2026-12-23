@@ -46,6 +46,8 @@ const teacherResults: MenuItem[] = [
   { label: "ห้องเรียนของฉัน", detail: "ดูรายชื่อนักเรียนในห้องที่ปรึกษา", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "amber" },
 ];
 const adminResults: MenuItem[] = [
+  { label: "ตรวจสอบมุมมองนักเรียน", detail: "ค้นหานักเรียนและตรวจสอบผลกิจกรรม (อ่านอย่างเดียว)", href: "/admin/student-preview", symbol: "👤", tone: "blue" },
+  { label: "ระบบ นศท. ทุกกองร้อย", detail: "บริหารทะเบียน เช็กชื่อ จิตอาสา และประเมินผล", href: "/rotc", symbol: "🛡️", tone: "green" },
   { label: "ติดตามการประเมินชุมนุม", detail: "รายงานผลการประเมินของชุมนุม", href: "/ckw-activity/work/admin-club-evaluation", symbol: "✅", tone: "rose" },
   { label: "รายงานกิจกรรมเพื่อสังคมฯ", detail: "ติดตามชั่วโมงและผลการดำเนินงาน", href: "/ckw-activity/work/admin-volunteer-reports", symbol: "🤝", tone: "green" },
   { label: "ติดตามการเช็กชื่อชุมนุม", detail: "เปิดรายงานภาพรวมการเช็กชื่อ", href: "/ckw-activity/work/club-monitor", symbol: "📊", tone: "blue" },

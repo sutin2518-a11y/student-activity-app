@@ -78,11 +78,10 @@ async function getBook(actor:RotcActor,code:string){
   const student=await checkOwner(actor,code);
   if(actor.role==="teacher"&&!actor.evaluationAll&&!actor.evaluationYears.includes(Number(student.training_year)))
     throw new RotcError("ไม่มีสิทธิ์ดูผลกิจกรรมของชั้นปีนี้ กรุณาให้แอดมินกำหนดชั้นปีที่รับผิดชอบ",403);
-  const [attendance,vols,summary,terms,termResult]=await Promise.all([
+  const [attendance,vols,summary,termResult]=await Promise.all([
     actor.db.from("sa_rotc_attendance").select("status,sa_rotc_sessions!inner(session_date)").eq("academic_year",actor.year).eq("student_code",code).order("updated_at",{ascending:false}).limit(300),
     actor.db.from("sa_rotc_volunteers").select("id,activity_id,activity_name,activity_date,location,activity_type,minutes_requested,pre_status,post_status,minutes_awarded,evidence_paths,legacy_evidence_urls,created_at").eq("academic_year",actor.year).eq("student_code",code).order("created_at",{ascending:false}).limit(300),
     actor.db.rpc("sa_rotc_student_summary",{p_year:actor.year,p_code:code}),
-    actor.db.from("sa_rotc_semesters").select("semester,start_date,end_date").eq("academic_year",actor.year).order("semester"),
     actor.db.rpc("sa_rotc_term_progress",{p_year:actor.year,p_codes:[code]}),
   ]);
   const records=dbResult(attendance.data,attendance.error)||[];
@@ -90,8 +89,7 @@ async function getBook(actor:RotcActor,code:string){
   const totals=dbResult(summary.data,summary.error)||{};
   const completed=Number(totals.completed)||0;
   const termProgress=(dbResult(termResult.data,termResult.error)||[])[0]||null;
-  const termWindows=dbResult(terms.data,terms.error)||[];
-  return {student,termProgress,termWindows,attendance:records,attendanceSummary:totals.attendance||{PRESENT:0,ABSENT:0,LEAVE:0,SICK:0},volunteers:volunteerRows,
+  return {student,termProgress,attendance:records,attendanceSummary:totals.attendance||{PRESENT:0,ABSENT:0,LEAVE:0,SICK:0},volunteers:volunteerRows,
     evaluation:{completed,threshold:10,passed:Boolean(termProgress?.year_passed),awardedMinutes:Number(totals.awardedMinutes)||0}};
 }
 function limitPage(raw:unknown){const n=Number(raw);return Number.isInteger(n)&&n>=0&&n<10000?n:0;}

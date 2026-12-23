@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { useUserRole } from "@/hooks/useUserRole";
 import AdminOverview from "@/components/admin/AdminOverview";
 
@@ -41,6 +42,10 @@ export default function AdminClientView() {
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-3">
+        <Link href="/rotc" prefetch={false} className="rounded-xl bg-emerald-800 px-5 py-3 font-bold text-white hover:bg-emerald-900">🛡️ จัดการระบบ นศท. ทุกกองร้อย</Link>
+        <Link href="/admin/student-preview" prefetch={false} className="rounded-xl bg-blue-800 px-5 py-3 font-bold text-white hover:bg-blue-900">👤 ตรวจสอบหน้ากิจกรรมของนักเรียน</Link>
+      </div>
       {/* เรียกใช้งาน Dashboard ภาพรวม */}
       <AdminOverview />
     </div>

@@ -6,7 +6,7 @@ import Swal from "sweetalert2";
 import {supabase} from "@/lib/supabase";
 import {saConfirm} from "@/lib/sa-dialog";
 import {pendingIdsOnPage,updateSelectionOnPage} from "@/lib/rotc/bulk-select";
-import {termHistory, type SemesterWindow} from "@/lib/rotc/semester";
+import {termHistory} from "@/lib/rotc/semester";
 
 type Tab="dashboard"|"students"|"attendance"|"activities"|"volunteers"|"evaluations"|"reports"|"book"|"instructors";
 type Row=Record<string,any>;
@@ -54,27 +54,35 @@ const defaultInstructor={email:"",name:"",company:"1",training_years:[] as numbe
 
 function RotcTermProgress({book}:{book:Row}){
   const progress=book.termProgress||{};
-  const windows:SemesterWindow[]=book.termWindows||[];
-  const entries=termHistory(book.volunteers||[],windows);
+  const entries=termHistory(book.volunteers||[]);
+  const extraEntries=entries.filter(item=>item.extra);
+  const extraMinutes=extraEntries.reduce((sum,item)=>sum+Number(item.row.minutes_awarded??item.row.minutes_requested??0),0);
   return <div className="space-y-3">
+    <p className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm font-semibold text-blue-950">
+      เกณฑ์ตามลำดับกิจกรรมที่ได้รับอนุมัติและตรวจหลักฐานผ่านแล้ว: ลำดับ 1–5 = เทอม 1 · ลำดับ 6–10 = เทอม 2
+      แม้กิจกรรมลำดับ 6–10 จะทำในช่วงเทอม 1 ก็ถือเป็นคะแนนเทอม 2 · ลำดับ 11 เป็นต้นไปเป็นกิจกรรมเพิ่มเติม
+    </p>
     <div className="grid gap-3 sm:grid-cols-2">{([1,2] as const).map(term=>{
       const total=Number(term===1?progress.term1_total:progress.term2_total)||0;
-      const extra=Number(term===1?progress.term1_extra:progress.term2_extra)||0;
       const passed=term===1?progress.term1_passed:progress.term2_passed;
       return <div key={term} className={`rounded-xl border p-4 ${passed?"border-emerald-300 bg-emerald-50":"border-amber-300 bg-amber-50"}`}>
         <p className="text-sm font-black text-slate-900">ภาคเรียนที่ {term} · กิจกรรมลำดับที่ {term===1?"1–5":"6–10"}</p>
         <p className="mt-1 text-2xl font-black text-slate-900">{Math.min(5,total)} / 5 <span className="text-sm">กิจกรรมที่นับผ่าน</span></p>
-        <p className="text-sm font-bold text-slate-800">{passed?"✓ ผ่านเกณฑ์":"ยังไม่ครบ 5 กิจกรรม"} · เพิ่มเติม {extra} กิจกรรม</p>
-        <p className="mt-1 text-xs text-slate-700">ชั่วโมงที่รับรองทั้งหมด {minutesText(term===1?progress.term1_minutes:progress.term2_minutes)} (รวมกิจกรรมเพิ่มเติม)</p>
+        <p className="text-sm font-bold text-slate-800">{passed?"✓ ผ่านเกณฑ์":"ยังไม่ครบ 5 กิจกรรม"}</p>
+        <p className="mt-1 text-xs text-slate-700">ชั่วโมงที่รับรองสำหรับลำดับนี้ {minutesText(term===1?progress.term1_minutes:progress.term2_minutes)}</p>
       </div>;
     })}</div>
-    {Number(progress.unassigned_total)>0&&<p role="alert" className="rounded-lg border border-amber-400 bg-amber-50 p-3 text-sm font-bold text-amber-950">มีกิจกรรมผ่าน {progress.unassigned_total} รายการที่วันที่อยู่นอกช่วงภาคเรียน กรุณาให้ครูตรวจวันกิจกรรมก่อนรับรองผล</p>}
+    {extraEntries.length>0&&<div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm font-semibold text-sky-950">
+      กิจกรรมเพิ่มเติม (ลำดับ 11 เป็นต้นไป): {Number(progress.term2_extra)||extraEntries.length} กิจกรรม ·
+      ชั่วโมงรับรองเพิ่มเติม {minutesText(extraMinutes)} · เก็บประวัติและชั่วโมงทั้งหมดไว้ตามจริง
+    </div>}
     <div className="rounded-xl border border-slate-200 bg-white p-3">
-      <h3 className="mb-2 font-black text-slate-900">กิจกรรมที่ผ่าน เรียงตามภาคเรียน</h3>
+      <h3 className="mb-2 font-black text-slate-900">กิจกรรมที่ตรวจผ่าน เรียงตามลำดับจริง</h3>
       {entries.length?entries.map(({term,row,ordinal,extra})=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 py-2 text-sm">
-        <span><b>{extra?`เพิ่มเติมภาคเรียน ${term}`:`ลำดับที่ ${ordinal}`}</b> · {row.activity_name}<span className="block text-xs text-slate-600">{row.activity_date} · ภาคเรียนที่ {term}</span></span>
+        <span><b>ลำดับที่ {ordinal}{extra?" · กิจกรรมเพิ่มเติม":` · นับเทอม ${term}`}</b> · {row.activity_name}
+        <span className="block text-xs text-slate-600">วันที่ทำ {row.activity_date||"ไม่ระบุ"}</span></span>
         <span className="font-semibold text-green-950">{minutesText(row.minutes_awarded??row.minutes_requested)}</span>
-      </div>):<p className="text-sm text-slate-600">ยังไม่มีกิจกรรมที่อนุมัติและตรวจผ่านในภาคเรียนนี้</p>}
+      </div>):<p className="text-sm text-slate-600">ยังไม่มีกิจกรรมที่อนุมัติและตรวจหลักฐานผ่าน</p>}
     </div>
   </div>;
 }
@@ -108,7 +116,7 @@ function BarLine({title,value,max,color="bg-emerald-600",note}:{title:string;val
 const dashboardLinks:Record<SummaryKey,{title:string;target:Tab;filter?:string;description:string}>={
   students:{title:"ทะเบียนนักศึกษาวิชาทหาร",target:"students",description:"จำนวน นศท. ในทะเบียน แยกตามกองร้อย"},
   passed:{title:"นักศึกษาวิชาทหารที่ผ่านครบ 2 ภาคเรียน",target:"evaluations",description:"ต้องผ่านเทอม 1 อย่างน้อย 5 กิจกรรม และเทอม 2 อีก 5 กิจกรรม"},
-  notPassed:{title:"นักศึกษาวิชาทหารที่ยังไม่ครบ 2 ภาคเรียน",target:"evaluations",description:"ตรวจผลแยกเทอมและรายการที่อยู่นอกปฏิทินได้ในหน้าประเมินผล"},
+  notPassed:{title:"นักศึกษาวิชาทหารที่ยังไม่ครบ 2 ภาคเรียน",target:"evaluations",description:"ตรวจผลตามลำดับกิจกรรมที่ผ่าน ไม่ใช้วันที่แบ่งเทอม"},
   hours:{title:"ชั่วโมงจิตอาสาที่รับรองแล้ว",target:"volunteers",description:"นับเฉพาะชั่วโมงกิจกรรมที่ได้รับอนุมัติและตรวจผ่านแล้ว"},
   activities:{title:"ประกาศกิจกรรมจิตอาสา",target:"activities",description:"เปิดหน้าประกาศเพื่อดูวันที่ สถานที่ สถานะ และผู้ลงทะเบียน"},
   volunteers:{title:"บันทึกจิตอาสาทั้งหมด",target:"volunteers",description:"เปิดหน้ารายการจิตอาสาเพื่อดูสถานะและประวัติของแต่ละกิจกรรม"},
@@ -150,7 +158,7 @@ function DashboardDetail({detail,stats,close,navigate}:{detail:SummaryKey;stats:
     </div>
   </div>;
 }
-function RotcDashboard({stats,year,threshold,allCompanies,refresh,loading,onOpenDetail}:{stats:DashboardStats|null;year:string;threshold:number;allCompanies:boolean;refresh:()=>void;loading:boolean;onOpenDetail:(key:SummaryKey)=>void}){
+function RotcDashboard({stats,year,allCompanies,refresh,loading,onOpenDetail}:{stats:DashboardStats|null;year:string;allCompanies:boolean;refresh:()=>void;loading:boolean;onOpenDetail:(key:SummaryKey)=>void}){
   const companies=stats?.byCompany||[], grades=stats?.byGrade||[], types=stats?.byType||[];
   const maxHours=Math.max(1,...companies.map(row=>Number(row.hours)||0));
   const maxGrade=Math.max(1,...grades.map(row=>Number(row.students)||0));
@@ -158,7 +166,7 @@ function RotcDashboard({stats,year,threshold,allCompanies,refresh,loading,onOpen
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-green-950 px-4 py-4 text-white">
       <div><h2 className="text-xl font-black">📊 สารสนเทศนักศึกษาวิชาทหาร</h2>
-        <p className="mt-1 text-sm text-green-100">ปีการศึกษา {year} · {allCompanies?"ภาพรวมทุกกองร้อย":"เฉพาะกองร้อยที่รับผิดชอบ"} · เกณฑ์ผ่าน {threshold} กิจกรรม</p></div>
+        <p className="mt-1 text-sm text-green-100">ปีการศึกษา {year} · {allCompanies?"ภาพรวมทุกกองร้อย":"เฉพาะกองร้อยที่รับผิดชอบ"} · เกณฑ์ผ่าน 10 กิจกรรม (5+5 ตามลำดับ)</p></div>
       <button type="button" className="rounded-xl border border-white/70 bg-white px-4 py-2 text-sm font-black text-green-950 hover:bg-green-100 disabled:opacity-50" disabled={loading} onClick={refresh}>{loading?"กำลังอัปเดต…":"↻ ตรวจข้อมูลล่าสุด"}</button>
     </div>
     {!stats?<div role="status" className="rounded-2xl border border-emerald-100 bg-white p-8 text-center font-semibold text-slate-700">{loading?"กำลังอ่านสถิติจาก Supabase…":"ยังไม่มีข้อมูลสารสนเทศ"}</div>:<>
@@ -220,23 +228,24 @@ function RotcDashboard({stats,year,threshold,allCompanies,refresh,loading,onOpen
           {!stats.riskStudents?.length&&<p className="text-sm text-slate-600">ยังไม่มีบันทึกเช็กชื่อให้ประเมิน</p>}</div>
         </Panel>
       </div>
-      <p className="text-xs text-slate-600">ผ่านทั้งปีเมื่อเทอม 1 และเทอม 2 ผ่านเทอมละ 5 กิจกรรม · กิจกรรมเพิ่มเติมไม่ย้ายข้ามเทอม · โหลดเฉพาะเมื่อเปิดหน้า</p>
+      <p className="text-xs text-slate-600">ผ่านทั้งปีเมื่อมีรายการที่ผ่านการตรวจครบลำดับ 1–10 โดย 1–5 นับเทอม 1 และ 6–10 นับเทอม 2 · รายการที่ 11 เป็นต้นไปเก็บเพิ่มเติม · โหลดเฉพาะเมื่อเปิดหน้า</p>
     </>}
   </div>;
 }
 
-function RotcStudentDashboard({book,navigate}:{book:Row|null;navigate:(tab:Tab)=>void}){
+function RotcStudentDashboard({book,navigate,preview=false}:{book:Row|null;navigate:(tab:Tab)=>void;preview?:boolean}){
   if(!book?.student)return <div role="status" className="rounded-xl border border-slate-200 bg-white p-5 text-slate-700">ยังไม่มีข้อมูลส่วนตัว</div>;
   const summary=book.attendanceSummary||{};
   const evaluation=book.evaluation||{};
   const tiles=[
     {title:"มาปกติ",value:summary.PRESENT||0,unit:"ครั้ง"},
     {title:"ขาด",value:summary.ABSENT||0,unit:"ครั้ง"},
-    {title:"จิตอาสาผ่านแล้ว",value:evaluation.completed||0,unit:"กิจกรรม"},
+    {title:"จิตอาสาผ่านแล้ว",value:book.termProgress?
+      (Number(book.termProgress.term1_total)||0)+(Number(book.termProgress.term2_total)||0)+(Number(book.termProgress.term2_extra)||0):evaluation.completed||0,unit:"กิจกรรม"},
     {title:"ชั่วโมงที่รับรอง",value:Math.round(Number(evaluation.awardedMinutes||0)/6)/10,unit:"ชั่วโมง"},
   ];
   return <div className="space-y-4">
-    <Panel title="ภาพรวมข้อมูล นศท. ของฉัน">
+    <Panel title={preview?"ตัวอย่างมุมมองนักเรียน (อ่านอย่างเดียว)":"ภาพรวมข้อมูล นศท. ของฉัน"}>
       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
         <p className="font-black text-green-950">{book.student.full_name}</p>
         <p className="text-sm text-green-900">รหัส {book.student.student_code} · ม.{book.student.grade_level}/{book.student.classroom} · กองร้อย {book.student.company} หมวด {book.student.platoon} หมู่ {book.student.squad}</p>
@@ -247,11 +256,11 @@ function RotcStudentDashboard({book,navigate}:{book:Row|null;navigate:(tab:Tab)=
         <p className="text-sm text-slate-700">ต้องผ่านเทอม 1 จำนวน 5 กิจกรรม และเทอม 2 อีก 5 กิจกรรม · ลา {num(summary.LEAVE)} ครั้ง · ป่วย {num(summary.SICK)} ครั้ง</p>
       </div>
       <div className="mt-3"><RotcTermProgress book={book}/></div>
-      <div className="mt-4 flex flex-wrap gap-2">
+      {!preview&&<div className="mt-4 flex flex-wrap gap-2">
         <button className={btn} type="button" onClick={()=>navigate("book")}>📘 ดูประวัติและผลกิจกรรม</button>
         <button className={altBtn} type="button" onClick={()=>navigate("volunteers")}>📷 ดูกิจกรรม/ส่งหลักฐาน</button>
-      </div>
-      <p className="mt-3 text-xs text-slate-600">ข้อมูลส่วนตัวจากฐานข้อมูลปีการศึกษาปัจจุบัน ไม่แสดงรายชื่อนักเรียนคนอื่น</p>
+      </div>}
+      <p className="mt-3 text-xs text-slate-600">{preview?"แอดมินกำลังดูข้อมูลนักเรียนเพื่อช่วยตรวจสอบ ไม่สามารถลงชื่อสมัครหรือส่งหลักฐานแทนนักเรียนในโหมดนี้":"ข้อมูลส่วนตัวจากฐานข้อมูลปีการศึกษาปัจจุบัน ไม่แสดงรายชื่อนักเรียนคนอื่น"}</p>
     </Panel>
   </div>;
 }
@@ -838,7 +847,7 @@ export default function RotcPage(){
           <h1 className="text-2xl font-black">🛡️ ระบบนักศึกษาวิชาทหาร (นศท.)</h1>
           <p className="text-sm text-green-100">ทะเบียน · เช็กชื่อ · จิตอาสา · ประวัติและผลกิจกรรม</p></div>
         {boot&&<div className="rounded-xl border border-green-500 bg-green-900 px-3 py-2 text-sm font-semibold">
-          {boot.role==="teacher"?`ครูผู้กำกับ ${boot.teacherName}`:`นศท. ${boot.student?.full_name||""}`}<span className="block text-xs text-green-100">ปีการศึกษา {boot.year}</span></div>}
+          {boot.isAdmin?"ผู้ดูแลระบบหลัก · ทุกกองร้อย":boot.role==="teacher"?`ครูผู้กำกับ ${boot.teacherName}`:`นศท. ${boot.student?.full_name||""}`}<span className="block text-xs text-green-100">ปีการศึกษา {boot.year}</span></div>}
       </div>
     </header>
     <div className="mx-auto max-w-6xl space-y-4 px-3 py-5 sm:px-5">
@@ -855,7 +864,7 @@ export default function RotcPage(){
         {loading&&<div role="status" className="text-xs font-medium text-green-900">กำลังอ่านข้อมูลเฉพาะเมนูนี้…</div>}
 
         {tab==="dashboard"&&boot.role==="student"&&data&&<RotcStudentDashboard book={data} navigate={(next)=>void selectTab(next)}/>}
-        {tab==="dashboard"&&boot.role==="teacher"&&<RotcDashboard stats={data as DashboardStats|null} year={boot.year} threshold={boot.passActivities}
+        {tab==="dashboard"&&boot.role==="teacher"&&<RotcDashboard stats={data as DashboardStats|null} year={boot.year}
           allCompanies={boot.company==="ทุกกองร้อย"} loading={loading} refresh={()=>void reload("dashboard",true)} onOpenDetail={setDetail}/>}
 
         {tab==="attendance"&&boot.role==="teacher"&&<Panel title="เช็กชื่อ นศท. ประจำวัน" side={<button className={altBtn} disabled={loading||busyAction||attendanceDirty||unitsLoading||!unitOptions.length||!filters.day||!filters.company||!filters.platoon||!filters.squad} onClick={()=>void loadAttendance()}>🔍 เรียกรายชื่อ</button>}>
@@ -1020,7 +1029,7 @@ export default function RotcPage(){
         </div>}
 
         {tab==="evaluations"&&boot.role==="teacher"&&<Panel title="ผลประเมิน นศท. แยกภาคเรียน (5+5 กิจกรรม)">
-          <p className="mb-3 text-sm font-semibold text-slate-700">ภาคเรียนที่ 1 นับลำดับ 1–5 · ภาคเรียนที่ 2 นับลำดับ 6–10 · กิจกรรมส่วนเกินยังเก็บประวัติ ไม่ย้ายข้ามภาคเรียน</p>
+          <p className="mb-3 text-sm font-semibold text-slate-700">ภาคเรียนที่ 1 นับลำดับ 1–5 · ภาคเรียนที่ 2 นับลำดับ 6–10 · นับตามลำดับที่ตรวจผ่าน ไม่ยึดวันที่ทำ: แม้ทำทั้ง 10 ครั้งในเทอม 1 ก็ผ่านทั้งสองเทอม · กิจกรรมลำดับ 11 เป็นต้นไปเก็บเพิ่มเติม</p>
           <div className="mb-4 flex flex-wrap items-end gap-3"><Field title="เลือกชั้นปี นศท."><select className={inputCls} value={evaluationYear} onChange={e=>{setPage(0);setEvaluationYear(e.target.value)}}>
             <option value="">{boot.evaluationAll?"ทุกชั้นปี":"ทุกชั้นปีที่ได้รับมอบหมาย"}</option>
             {(boot.evaluationAll?[1,2,3]:(boot.evaluationYears||[])).map(year=><option key={year} value={year}>ชั้นปีที่ {year}</option>)}
@@ -1035,8 +1044,7 @@ export default function RotcPage(){
               <td className="p-3 text-center"><span className={r.term1_passed?"font-black text-emerald-800":"font-bold text-amber-800"}>{r.term1_counted||0}/5</span></td>
               <td className="p-3 text-center"><span className={r.term2_passed?"font-black text-emerald-800":"font-bold text-amber-800"}>{r.term2_counted||0}/5</span></td>
               <td className="p-3 text-center">{(r.term1_extra||0)+(r.term2_extra||0)}</td>
-              <td className="p-3 text-center"><span className={`rounded-lg px-2 py-1 text-xs font-black ${r.year_passed?"bg-emerald-100 text-emerald-950":"bg-amber-100 text-amber-950"}`}>{r.result}</span>
-                {Number(r.unassigned_total)>0&&<p className="text-xs text-rose-800">วันที่ไม่ระบุเทอม {r.unassigned_total}</p>}</td>
+              <td className="p-3 text-center"><span className={`rounded-lg px-2 py-1 text-xs font-black ${r.year_passed?"bg-emerald-100 text-emerald-950":"bg-amber-100 text-amber-950"}`}>{r.result}</span></td>
             </tr>)}</tbody></table></div>
           <div className="mt-4 flex items-center justify-between"><span className="text-sm">{data?.total??0} คน</span><div className="flex gap-2"><button className={altBtn} disabled={page===0} onClick={()=>setPage(page-1)}>ก่อนหน้า</button><span className="p-2 text-sm">{page+1}</span><button className={altBtn} disabled={(page+1)*50>=(data?.total||0)} onClick={()=>setPage(page+1)}>ถัดไป</button></div></div>
         </Panel>}
@@ -1082,6 +1090,10 @@ export default function RotcPage(){
           {boot.role==="teacher"&&bookCode.length!==5&&<div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">เลือกนักเรียนจากรายชื่อด้านบน หรือกรอกรหัส นศท. 5 หลัก เพื่อเปิดข้อมูลรายบุคคล</div>}
           {loading&&<p role="status" className="mt-4 rounded-xl bg-slate-50 p-4 text-sm font-semibold text-green-900">กำลังเปิดประวัติและผลกิจกรรม…</p>}
           {error&&<div role="alert" className="mt-4 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-900">เปิดข้อมูลไม่สำเร็จ: {error}<p className="mt-2 text-xs">ตรวจสอบรหัส นศท. และบัญชีที่เข้าสู่ระบบ หากเป็นครูต้องมีสิทธิ์ในกองร้อยของนักเรียน</p></div>}
+          {boot.role==="teacher"&&boot.isAdmin&&data?.student&&<div className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 p-4">
+            <p className="mb-3 font-black text-emerald-950">🛡️ มุมมองนักเรียน นศท. — สำหรับแอดมินหลัก</p>
+            <RotcStudentDashboard book={data} navigate={()=>{}} preview/>
+          </div>}
           {data?.student&&<div className="mt-4 space-y-4">
             <div className="rounded-xl bg-green-100 p-4"><h3 className="text-xl font-black text-green-950">{data.student.full_name}</h3><p className="text-sm text-green-950">รหัส {data.student.student_code} · ม.{data.student.grade_level}/{data.student.classroom} · กองร้อย {data.student.company} หมวด {data.student.platoon} หมู่ {data.student.squad}</p></div>
             <div className="rounded-xl border border-green-300 bg-green-50 p-4"><h3 className="font-black text-green-950">ผลทั้งปี: {data.evaluation?.passed?"ผ่านทั้งสองเทอม":"ยังไม่ครบทั้งสองเทอม"}</h3><p className="mt-1 text-sm text-green-950">เทอมละ 5 กิจกรรมที่ผ่านการตรวจ · ชั่วโมงที่รับรอง {minutesText(data.evaluation?.awardedMinutes||0)}</p></div>
