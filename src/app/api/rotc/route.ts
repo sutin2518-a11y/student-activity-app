@@ -10,10 +10,24 @@ const nonempty=(value:unknown,max=200)=>clean(value).length>0&&clean(value).leng
 type StudentFilter={grade?:string;company?:string;platoon?:string;squad?:string;search?:string};
 // The term RPC is untyped in supabase-js; declare its known fields so Map.get()
 // retains its result type under strict TypeScript checking (Next.js build).
-type RotcTermProgress={student_code:string;term1_counted:number;term2_counted:number;
-  term1_minutes:number;term2_minutes:number;term1_passed:boolean;term2_passed:boolean;year_passed:boolean};
+type RotcTermProgress={student_code:string;year_passed:boolean;[key:string]:unknown};
 type RotcEvaluationOwner={student_code:string;company:string;training_year:number|null};
 const studentColumns="academic_year,student_code,full_name,grade_level,classroom,class_no,company,platoon,squad,training_year,email,created_at";
+// SA55.10.10: centralized audience rules. Signup is rechecked atomically by SQL.
+type RotcAudience="ALL"|"COMPANY"|"PLATOON"|"SQUAD"|"INDIVIDUAL";
+const audiences:RotcAudience[]=["ALL","COMPANY","PLATOON","SQUAD","INDIVIDUAL"];
+function allowedActivity(a:any,student:any):boolean {
+  if(!student || (a.company!=="ทุกกองร้อย" && a.company!==student.company))return false;
+  const mode=String(a.audience_type|| (a.company==="ทุกกองร้อย"?"ALL":"COMPANY"));
+  const company=String(a.audience_company||(a.company!=="ทุกกองร้อย"?a.company:""));
+  if(mode==="ALL")return true;
+  if(mode==="INDIVIDUAL")return Array.isArray(a.audience_student_codes)&&a.audience_student_codes.includes(student.student_code);
+  if(company!==student.company)return false;
+  if(mode==="COMPANY")return true;
+  if(String(a.audience_platoon||"")!==String(student.platoon||""))return false;
+  return mode==="PLATOON"||(mode==="SQUAD"&&String(a.audience_squad||"")===String(student.squad||""));
+}
+
 function scopedStudentQuery(actor:RotcActor,filters:StudentFilter={},withCount=false){
   requireTeacher(actor,filters.company||undefined);
   let q=actor.db.from("sa_rotc_students")
@@ -189,6 +203,26 @@ export async function GET(request:NextRequest){
       }
       return send({rows:found.map(row=>({...row,status:marks[row.student_code]||""})),existing:Boolean(s)});
     }
+    if(view==="audienceOptions"){
+      requireTeacher(actor);
+      // Teacher-scoped roster: choose recipients only from students instructor may manage.
+      const units=new Map<string,{company:string;platoon:string;squad:string}>();
+      const students:{student_code:string;full_name:string;grade_level:string;company:string;platoon:string;squad:string}[]=[];
+      for(let offset=0;offset<10000;offset+=500){
+        let q=actor.db.from("sa_rotc_students").select("student_code,full_name,grade_level,company,platoon,squad")
+          .eq("academic_year",year);
+        if(actor.company!=="ทุกกองร้อย")q=q.eq("company",actor.company);
+        const r=await q.order("student_code").range(offset,offset+499);
+        const page=dbResult(r.data,r.error)||[];
+        for(const st of page){
+          students.push({...st,grade_level:String(st.grade_level||"")});
+          const key=[st.company,st.platoon,st.squad].join("|");
+          if(!units.has(key))units.set(key,{company:st.company,platoon:st.platoon,squad:st.squad});
+        }
+        if(page.length<500)return send({units:[...units.values()],students});
+      }
+      throw new RotcError("ทะเบียนนักเรียนเกินขนาดที่ระบบรองรับ กรุณาติดต่อผู้ดูแล",413);
+    }
     if(view==="activities"){
       let q=actor.db.from("sa_rotc_activities").select("*").eq("academic_year",year);
       if(actor.role==="student")q=q.eq("status","OPEN").is("archived_at",null).in("company",[actor.company,"ทุกกองร้อย"]);
@@ -199,7 +233,14 @@ export async function GET(request:NextRequest){
       const result=await actor.db.rpc("sa_rotc_activity_counts",{p_year:year});
       const counts:Record<string,number>={};
       for(const c of dbResult(result.data,result.error)||[])counts[c.activity_id]=Number(c.registered)||0;
-      return send(rows.map((a:any)=>({...a,registered:counts[a.id]||0})));
+      const visible=actor.role==="student"?rows.filter((a:any)=>allowedActivity(a,actor.student)):rows;
+      return send(visible.map((a:any)=>({
+        ...a,
+        // Other instructors may view announcement metadata, not the private selection of student IDs.
+        audience_student_codes:actor.role==="student" ||
+          (!actor.isAdmin&&clean(a.created_by).toLowerCase()!==actor.email)?[]:a.audience_student_codes,
+        registered:counts[a.id]||0,
+      })));
     }
     if(view==="volunteers"){
       let q=actor.db.from("sa_rotc_volunteers").select("*").eq("academic_year",year);
@@ -227,11 +268,8 @@ export async function GET(request:NextRequest){
     }
     if(view==="evaluations"){
       requireTeacher(actor);
-      const semesterParam=clean(params.get("semester")||"1");
-      if(!["1","2"].includes(semesterParam))throw new RotcError("กรุณาเลือกภาคเรียนที่ 1 หรือ 2");
-      const semester=Number(semesterParam) as 1|2;
       const allowed=actor.evaluationAll? [1,2,3]:actor.evaluationYears;
-      if(!allowed.length)return send({rows:[],total:0,page:0,semester,threshold:5,
+      if(!allowed.length)return send({rows:[],total:0,page:0,threshold:5,
         warning:"ยังไม่ได้กำหนดชั้นปีที่รับผิดชอบ กรุณาให้แอดมินตั้งค่าสิทธิ์ครูผู้กำกับ"});
       const filter=clean(params.get("trainingYear"));
       if(filter && !["1","2","3"].includes(filter))throw new RotcError("กรุณาเลือกชั้นปี 1–3");
@@ -247,14 +285,9 @@ export async function GET(request:NextRequest){
       const result=codes.length?await actor.db.rpc("sa_rotc_term_progress",{p_year:year,p_codes:codes}):{data:[],error:null};
       const progressRows=(dbResult(result.data,result.error)||[]) as RotcTermProgress[];
       const byCode=new Map<string,RotcTermProgress>(progressRows.map(r=>[r.student_code,r] as const));
-      return send({total:roster.count||0,page,semester,threshold:5,
-        rows:students.map((s:any)=>{
-          const progress=byCode.get(s.student_code);
-          const termPassed=Boolean(semester===1?progress?.term1_passed:progress?.term2_passed);
-          return {...s,term_counted:Number(semester===1?progress?.term1_counted:progress?.term2_counted)||0,
-            term_minutes:Number(semester===1?progress?.term1_minutes:progress?.term2_minutes)||0,
-            term_passed:termPassed,term_result:termPassed?"ผ่านเกณฑ์":"ยังไม่ครบเกณฑ์"};
-        })});
+      return send({total:roster.count||0,page,threshold:5,
+        rows:students.map((s:any)=>({...s,...(byCode.get(s.student_code)||{}),
+          result:byCode.get(s.student_code)?.year_passed?"ผ่านครบสองภาคเรียน":"ยังไม่ครบเกณฑ์"}))});
     }
     if(view==="dashboard"){
       requireTeacher(actor);
@@ -376,9 +409,34 @@ export async function POST(request:NextRequest){
       const title=clean(body.title),id=clean(body.id),status=clean(body.status),type=clean(body.activity_type);
       if(!nonempty(title,200)||!dateOk(body.activity_date)||!validMinutes(body.minutes)||!Number.isInteger(Number(body.capacity))||Number(body.capacity)<1||Number(body.capacity)>10000||
         !["INTERNAL","EXTERNAL"].includes(type)||!["OPEN","CLOSED"].includes(status))throw new RotcError("กรุณากรอกข้อมูลกิจกรรมให้ครบถ้วน");
-      const targetCompany=companyId(body.company);
-      if(!["1","2","3","4","ทุกกองร้อย"].includes(targetCompany))throw new RotcError("กรุณาเลือกกองร้อยที่ถูกต้อง");
-      if(targetCompany!=="ทุกกองร้อย")requireTeacher(actor,targetCompany);
+      const audience=clean(body.audience_type||"ALL") as RotcAudience;
+      if(!audiences.includes(audience))throw new RotcError("กรุณาเลือกประเภทผู้รับประกาศ");
+      const targetCompany=audience==="ALL"?"ทุกกองร้อย":
+        audience==="INDIVIDUAL"?(actor.company==="ทุกกองร้อย"?"ทุกกองร้อย":actor.company):companyId(body.audience_company);
+      if(!["1","2","3","4","ทุกกองร้อย"].includes(targetCompany))throw new RotcError("กองร้อยเป้าหมายไม่ถูกต้อง");
+      if(!["ALL","INDIVIDUAL"].includes(audience))requireTeacher(actor,targetCompany);
+      const targetPlatoon=["PLATOON","SQUAD"].includes(audience)?unitId(body.audience_platoon,"platoon"):"";
+      const targetSquad=audience==="SQUAD"?unitId(body.audience_squad,"squad"):"";
+      if((audience==="PLATOON"||audience==="SQUAD")&&!targetPlatoon || audience==="SQUAD"&&!targetSquad)
+        throw new RotcError("กรุณาเลือกหมวดและหมู่เป้าหมายให้ครบ");
+      const requestedCodes=audience==="INDIVIDUAL"&&Array.isArray(body.audience_student_codes)?
+        [...new Set((body.audience_student_codes as unknown[]).map(clean))]:[];
+      if(audience==="INDIVIDUAL"){
+        if(!requestedCodes.length||requestedCodes.length>1000||requestedCodes.some(code=>!codeOk(code)))
+          throw new RotcError("กรุณาเลือกนักเรียนอย่างน้อยหนึ่งคน (สูงสุด 1,000 คน)");
+        const permitted=await actor.db.from("sa_rotc_students")
+          .select("student_code,company").eq("academic_year",year).in("student_code",requestedCodes);
+        const rows=dbResult(permitted.data,permitted.error)||[];
+        if(rows.length!==requestedCodes.length||rows.some(r=>actor.company!=="ทุกกองร้อย"&&r.company!==actor.company))
+          throw new RotcError("มีรหัสนักเรียนไม่อยู่ในทะเบียนหรืออยู่นอกสิทธิ์ผู้ประกาศ",403);
+      }
+      if(audience==="PLATOON"||audience==="SQUAD"){
+        let q=actor.db.from("sa_rotc_students").select("student_code").eq("academic_year",year)
+          .eq("company",targetCompany).eq("platoon",targetPlatoon);
+        if(audience==="SQUAD")q=q.eq("squad",targetSquad);
+        const scoped=await q.limit(1);
+        if(!(dbResult(scoped.data,scoped.error)||[]).length)throw new RotcError("ไม่พบหมวด/หมู่ที่เลือกในทะเบียนนักเรียนปีการศึกษานี้");
+      }
       const start=clean(body.start_time),end=clean(body.end_time);
       if((start&&!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(start))||
          (end&&!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(end))||
@@ -390,6 +448,8 @@ export async function POST(request:NextRequest){
       const payload={academic_year:year,title,activity_type:type,activity_date:clean(body.activity_date),
         start_time:clean(body.start_time)||null,end_time:clean(body.end_time)||null,minutes:Number(body.minutes),
         location:clean(body.location).slice(0,200),capacity:Number(body.capacity),company:targetCompany,status,
+        audience_type:audience,audience_company:["COMPANY","PLATOON","SQUAD"].includes(audience)?targetCompany:null,
+        audience_platoon:targetPlatoon||null,audience_squad:targetSquad||null,audience_student_codes:requestedCodes,
         updated_at:new Date().toISOString()};
       if(id){
         if(!uuid(id))throw new RotcError("รหัสกิจกรรมไม่ถูกต้อง");
@@ -403,7 +463,7 @@ export async function POST(request:NextRequest){
           throw new RotcError("วันที่กิจกรรมใหม่อยู่นอกช่วงภาคเรียนของปีนี้");
         if(prev.archived_at&&status==="OPEN")throw new RotcError("กรุณานำกิจกรรมกลับมาแสดงก่อนเปิดรับสมัครอีกครั้ง");
         const saved=await actor.db.rpc("sa_rotc_update_published_activity",{
-          p_year:year,p_id:id,p_payload:payload,
+          p_year:year,p_id:id,p_payload:{...payload,actor_email:actor.email},
         });
         dbResult(saved.data,saved.error);
       }else{

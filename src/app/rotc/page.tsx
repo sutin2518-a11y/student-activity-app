@@ -13,6 +13,7 @@ type Row=Record<string,any>;
 type SummaryKey="students"|"passed"|"notPassed"|"hours"|"activities"|"volunteers"|"pending"|"evidence";
 type UnitChoice={company:string;platoon:string;squad:string;students:number};
 type RosterUnit={grade:string;company:string;platoon:string;squad:string};
+type AudienceUnit={company:string;platoon:string;squad:string};
 type DashboardCompany={company:string;students:number;passed:number;notPassed:number;hours:number};
 type DashboardGrade={grade:string;students:number;passed:number;hours:number};
 type DashboardType={type:string;activities:number;hours:number};
@@ -48,7 +49,8 @@ const minutesText=(value:unknown)=>{
 const dayNow=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Bangkok"});
 const defaultStudent={student_code:"",full_name:"",grade_level:"4",classroom:"",class_no:"",training_year:1,company:"1",platoon:"1",squad:"1",email:""};
 const defaultActivity={title:"",activity_type:"INTERNAL",activity_date:"",start_time:"08:00",end_time:"12:00",minutes:240,
-  location:"",capacity:50,company:"ทุกกองร้อย",status:"OPEN"};
+  location:"",capacity:50,company:"ทุกกองร้อย",status:"OPEN",
+  audience_type:"ALL",audience_company:"",audience_platoon:"",audience_squad:"",audience_student_codes:[] as string[]};
 const defaultVolunteer={activity_name:"",activity_type:"INTERNAL",location:"",activity_date:"",minutes:60};
 const defaultInstructor={email:"",name:"",company:"1",training_years:[] as number[],is_active:true};
 
@@ -310,6 +312,11 @@ export default function RotcPage(){
   const [volunteerFilter,setVolunteerFilter]=useState("");
   const [editingStudent,setEditingStudent]=useState<Row|null>(null);
   const [editingActivity,setEditingActivity]=useState<Row|null>(null);
+  const [audienceUnits,setAudienceUnits]=useState<AudienceUnit[]>([]);
+  const [audienceStudents,setAudienceStudents]=useState<Row[]>([]);
+  const [audienceSearch,setAudienceSearch]=useState("");
+  const [audienceLoading,setAudienceLoading]=useState(false);
+  const [audienceError,setAudienceError]=useState("");
   const [showActivityHistory,setShowActivityHistory]=useState(false);
   const [volForm,setVolForm]=useState<Row>(defaultVolunteer);
   const [chosen,setChosen]=useState<string[]>([]);
@@ -366,6 +373,20 @@ export default function RotcPage(){
     try{return await promise;}finally{inFlightRef.current.delete(cacheKey);}
   },[]);
   const clearCache=useCallback(()=>cacheRef.current.clear(),[]);
+
+  // On-demand, server-scoped recipient choices. No need to load the roster on all ROTC tabs.
+  useEffect(()=>{
+    if(!editingActivity || boot?.role!=="teacher")return;
+    let alive=true;
+    setAudienceLoading(true);setAudienceError("");
+    api("audienceOptions").then(result=>{
+      if(!alive)return;
+      setAudienceUnits(Array.isArray(result.units)?result.units:[]);
+      setAudienceStudents(Array.isArray(result.students)?result.students:[]);
+    }).catch(error=>{if(alive)setAudienceError(friendly(error));})
+      .finally(()=>{if(alive)setAudienceLoading(false);});
+    return ()=>{alive=false;};
+  },[Boolean(editingActivity),boot?.role,api]);
 
   useEffect(()=>{
     let alive=true;
@@ -600,6 +621,22 @@ export default function RotcPage(){
     }
     if(editingActivity.start_time&&editingActivity.end_time&&String(editingActivity.end_time)<=String(editingActivity.start_time)){
       await Swal.fire({icon:"warning",title:"กรุณาตรวจช่วงเวลา",text:"เวลาสิ้นสุดต้องหลังเวลาเริ่ม"});return;
+    }
+    const mode=String(editingActivity.audience_type||"ALL");
+    if(["COMPANY","PLATOON","SQUAD"].includes(mode)&&!editingActivity.audience_company){
+      await Swal.fire({icon:"warning",title:"เลือกกองร้อย",text:"กรุณาเลือกกองร้อยเป้าหมาย"});return;
+    }
+    if(["PLATOON","SQUAD"].includes(mode)&&!editingActivity.audience_platoon){
+      await Swal.fire({icon:"warning",title:"เลือกหมวด",text:"กรุณาเลือกหมวดเป้าหมาย"});return;
+    }
+    if(mode==="SQUAD"&&!editingActivity.audience_squad){
+      await Swal.fire({icon:"warning",title:"เลือกหมู่",text:"กรุณาเลือกหมู่เป้าหมาย"});return;
+    }
+    if(mode==="INDIVIDUAL"&&!(editingActivity.audience_student_codes||[]).length){
+      await Swal.fire({icon:"warning",title:"เลือกนักเรียน",text:"กรุณาเลือกนักเรียนที่จะได้รับประกาศอย่างน้อย 1 คน"});return;
+    }
+    if(audienceError&&["PLATOON","SQUAD","INDIVIDUAL"].includes(mode)){
+      await Swal.fire({icon:"warning",title:"ยังโหลดทะเบียนไม่ได้",text:audienceError});return;
     }
     const result=await mutate({...editingActivity,action:"saveActivity"});
     if(result){setEditingActivity(null);void reload("activities",true);}
@@ -1003,7 +1040,10 @@ export default function RotcPage(){
 
         {tab==="activities"&&<Panel title={boot.role==="teacher"?(showActivityHistory?"กิจกรรมจิตอาสาทั้งหมด / ประวัติ":"ประกาศกิจกรรมจิตอาสา — รายการหลัก"):"กิจกรรมจิตอาสาที่เปิดรับสมัคร"} side={boot.role==="teacher"?<div className="flex flex-wrap gap-2">
           <button type="button" className={altBtn} aria-pressed={showActivityHistory} onClick={()=>setShowActivityHistory(v=>!v)}>{showActivityHistory?"← กลับรายการหลัก":`📚 ดูทุกกิจกรรม / ประวัติ (${Array.isArray(data)?data.length:0})`}</button>
-          <button type="button" className={btn} onClick={()=>setEditingActivity({...defaultActivity,activity_date:dayNow(),company:boot.company==="ทุกกองร้อย"?"ทุกกองร้อย":boot.company})}>+ ประกาศกิจกรรม</button>
+          <button type="button" className={btn} onClick={()=>{setAudienceSearch("");setEditingActivity({...defaultActivity,activity_date:dayNow(),
+            company:boot.company==="ทุกกองร้อย"?"ทุกกองร้อย":boot.company,
+            audience_type:boot.company==="ทุกกองร้อย"?"ALL":"COMPANY",
+            audience_company:boot.company==="ทุกกองร้อย"?"":boot.company});}}>+ ประกาศกิจกรรม</button>
         </div>:undefined}>
           {boot.role==="teacher"&&<p className="mb-4 text-sm text-slate-700">{showActivityHistory?"แสดงทั้งกิจกรรมปัจจุบันและประวัติที่ซ่อนไว้ สามารถนำกลับมาแสดงได้โดยไม่ต้องสร้างประกาศใหม่":"กิจกรรมที่ซ่อนจะไม่อยู่ในรายการหลัก แต่ยังเก็บประวัติ ผลการสมัคร และรายงานทั้งหมดไว้"} · เรียงเวลาโพสต์ล่าสุดก่อน</p>}
           <div className="grid gap-3 md:grid-cols-2">{(Array.isArray(data)?data:[])
@@ -1011,11 +1051,22 @@ export default function RotcPage(){
             .map((act:Row)=><div key={act.id} className={`rounded-2xl border p-4 transition-colors ${act.archived_at?"border-slate-200 bg-slate-50 opacity-70":act.status==="OPEN"?"border-emerald-900 bg-emerald-900 shadow-md":"border-slate-200 bg-slate-100 opacity-80"}`}>
             <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><Pill status={act.status}/>{act.archived_at&&<span className="rounded-lg bg-slate-200 px-2 py-1 text-xs font-bold text-slate-800">ซ่อนจากรายการหลัก</span>}</div><span className={`text-xs font-semibold ${act.status==="OPEN"&&!act.archived_at?"text-white":"text-green-900"}`}>{minutesText(act.minutes)}</span></div>
             <h3 className={`mt-2 font-black ${act.status==="OPEN"&&!act.archived_at?"text-white":"text-slate-900"}`}>{act.title}</h3><p className={`mt-1 text-sm ${act.status==="OPEN"&&!act.archived_at?"text-emerald-50":"text-slate-700"}`}>{act.activity_date} · {act.location}</p>
-            <p className={`mt-1 text-xs ${act.status==="OPEN"&&!act.archived_at?"text-emerald-50":"text-slate-700"}`}>กองร้อย {act.company} · รับ {act.capacity} · ลงทะเบียนแล้ว {act.registered||0} · ผู้สร้าง {act.created_by||"–"}</p>
+            <p className={`mt-1 text-xs ${act.status==="OPEN"&&!act.archived_at?"text-emerald-50":"text-slate-700"}`}>
+              {act.audience_type==="INDIVIDUAL"?`เฉพาะรายชื่อที่เลือก ${act.audience_student_codes?.length||0} คน`:
+                act.audience_type==="SQUAD"?`กองร้อย ${act.audience_company} หมวด ${act.audience_platoon} หมู่ ${act.audience_squad}`:
+                act.audience_type==="PLATOON"?`กองร้อย ${act.audience_company} หมวด ${act.audience_platoon}`:
+                act.audience_type==="COMPANY"?`กองร้อย ${act.audience_company}`:
+                act.company==="ทุกกองร้อย"?"รับสมัครทั่วไป (ทุกกองร้อย)":`กองร้อย ${act.company}`}
+              {` · รับ ${act.capacity} · ลงทะเบียนแล้ว ${act.registered||0} · ผู้สร้าง ${act.created_by||"–"}`}
+            </p>
             <div className="mt-3 flex flex-wrap gap-2">{boot.role==="teacher"?<>
               <button type="button" className={altBtn} disabled={busyAction||(!boot.isAdmin&&String(act.created_by||"").toLowerCase()!==boot.email)}
                 title={!boot.isAdmin&&String(act.created_by||"").toLowerCase()!==boot.email?"ประกาศของผู้อื่น ต้องให้แอดมินมอบหมายเจ้าของก่อน":"แก้ไขประกาศกิจกรรม"}
-                onClick={()=>setEditingActivity(act)}>แก้ไข</button>
+                onClick={()=>{setAudienceSearch("");setEditingActivity({...act,
+                  audience_type:act.audience_type|| (act.company==="ทุกกองร้อย"?"ALL":"COMPANY"),
+                  audience_company:act.audience_company|| (act.company==="ทุกกองร้อย"?"":act.company),
+                  audience_platoon:act.audience_platoon||"",audience_squad:act.audience_squad||"",
+                  audience_student_codes:Array.isArray(act.audience_student_codes)?act.audience_student_codes:[]});}}>แก้ไข</button>
               {boot.isAdmin&&<button type="button" className={altBtn} disabled={busyAction} onClick={()=>void assignActivityOwner(act)}>👤 มอบหมายเจ้าของ</button>}
               <button type="button" disabled={busyAction} className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-50 disabled:opacity-50" onClick={async()=>{
                 if(!act.archived_at&&act.status!=="CLOSED")return void Swal.fire({icon:"warning",title:"กรุณาปิดรับสมัครก่อน",text:"แก้ไขกิจกรรมเป็น 'ปิดรับสมัคร' ก่อนซ่อน เพื่อไม่ให้นักเรียนสมัครกิจกรรมที่จบแล้ว"});
@@ -1261,7 +1312,7 @@ export default function RotcPage(){
 
         {editingActivity&&boot.role==="teacher"&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="แก้ไขประกาศจิตอาสา">
           <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-2xl bg-white p-5 shadow-2xl"><h3 className="mb-2 text-xl font-black">ประกาศกิจกรรมจิตอาสา</h3>
-            <p className="mb-3 rounded-lg bg-emerald-50 p-3 text-xs font-bold text-emerald-950">เลือกวันที่ที่อยู่ในภาคเรียนของปีการศึกษาปัจจุบัน · สามารถแก้ประกาศที่เผยแพร่แล้วได้หากเป็นผู้สร้างหรือแอดมิน · รายการที่นำเข้าจาก GAS อาจต้องให้แอดมินจัดการ</p><div className="grid grid-cols-2 gap-3">
+            <p className="mb-3 rounded-lg bg-emerald-50 p-3 text-xs font-bold text-emerald-950">แก้ประกาศที่เผยแพร่แล้วได้สำหรับเจ้าของประกาศหรือแอดมิน · หากมีผู้สมัครที่อนุมัติแล้ว ประวัติเดิมจะไม่ถูกแก้ย้อนหลัง · การเปลี่ยนเป้าหมายต้องไม่ตัดสิทธิ์ผู้สมัครที่มีอยู่</p><div className="grid grid-cols-2 gap-3">
             <div className="col-span-2"><Field title="ชื่อกิจกรรม"><input className={inputCls} required value={editingActivity.title} onChange={e=>setEditingActivity({...editingActivity,title:e.target.value})}/></Field></div>
             <Field title="ประเภท"><select className={inputCls} value={editingActivity.activity_type} onChange={e=>setEditingActivity({...editingActivity,activity_type:e.target.value})}><option value="INTERNAL">ภายในโรงเรียน</option><option value="EXTERNAL">ภายนอกโรงเรียน</option></select></Field>
             <Field title="วันที่จัด"><input className={inputCls} type="date" value={editingActivity.activity_date} onChange={e=>setEditingActivity({...editingActivity,activity_date:e.target.value})}/></Field>
@@ -1270,9 +1321,60 @@ export default function RotcPage(){
             <Field title="ชั่วโมง"><input className={inputCls} type="number" min="0.5" step="0.5" value={Number(editingActivity.minutes)/60} onChange={e=>setEditingActivity({...editingActivity,minutes:Math.round(Number(e.target.value)*60)})}/></Field>
             <Field title="จำนวนรับสมัคร"><input className={inputCls} type="number" min="1" value={editingActivity.capacity} onChange={e=>setEditingActivity({...editingActivity,capacity:Number(e.target.value)})}/></Field>
             <Field title="สถานที่"><input className={inputCls} value={editingActivity.location} onChange={e=>setEditingActivity({...editingActivity,location:e.target.value})}/></Field>
-            <Field title="กองร้อย"><select className={inputCls} value={editingActivity.company||"ทุกกองร้อย"} onChange={e=>setEditingActivity({...editingActivity,company:e.target.value})}>
-              <option value="ทุกกองร้อย">ทุกกองร้อย (ประกาศส่วนกลาง)</option>{(boot.company==="ทุกกองร้อย"?["1","2","3","4"]:[boot.company]).map(co=><option key={co} value={co}>กองร้อย {co}</option>)}
-            </select></Field>
+            <div className="col-span-2 rounded-xl border border-green-200 bg-green-50 p-3 space-y-3">
+              <Field title="ประกาศถึงผู้ใด"><select className={inputCls} value={editingActivity.audience_type||"ALL"} onChange={e=>{
+                const mode=e.target.value,co=boot.company==="ทุกกองร้อย"?"1":boot.company;
+                setEditingActivity({...editingActivity,audience_type:mode,
+                  company:mode==="ALL"?"ทุกกองร้อย":mode==="INDIVIDUAL"?(boot.company==="ทุกกองร้อย"?"ทุกกองร้อย":co):co,
+                  audience_company:["COMPANY","PLATOON","SQUAD"].includes(mode)?co:"",
+                  audience_platoon:"",audience_squad:"",audience_student_codes:mode==="INDIVIDUAL"?editingActivity.audience_student_codes||[]:[]});
+              }}>
+                <option value="ALL">ทั่วไป — ทุกกองร้อย</option>
+                <option value="COMPANY">เฉพาะกองร้อย</option>
+                <option value="PLATOON">เฉพาะกองร้อยและหมวด</option>
+                <option value="SQUAD">เฉพาะกองร้อย หมวด และหมู่</option>
+                <option value="INDIVIDUAL">เลือกรายชื่อนักเรียนเป็นรายคน</option>
+              </select></Field>
+              {["COMPANY","PLATOON","SQUAD"].includes(editingActivity.audience_type)&&<Field title="กองร้อยเป้าหมาย">
+                <select className={inputCls} value={editingActivity.audience_company||""} onChange={e=>setEditingActivity({...editingActivity,
+                  company:e.target.value,audience_company:e.target.value,audience_platoon:"",audience_squad:""})}>
+                  <option value="">เลือกกองร้อย</option>
+                  {(boot.company==="ทุกกองร้อย"?["1","2","3","4"]:[boot.company]).map(co=><option key={co} value={co}>กองร้อย {co}</option>)}
+                </select>
+              </Field>}
+              {["PLATOON","SQUAD"].includes(editingActivity.audience_type)&&<Field title="หมวดเป้าหมาย">
+                <select className={inputCls} value={editingActivity.audience_platoon||""} onChange={e=>setEditingActivity({...editingActivity,audience_platoon:e.target.value,audience_squad:""})}>
+                  <option value="">เลือกหมวด</option>
+                  {[...new Set(audienceUnits.filter(u=>u.company===editingActivity.audience_company).map(u=>u.platoon))].sort((a,b)=>a.localeCompare(b,"th",{numeric:true})).map(v=><option key={v} value={v}>หมวด {v}</option>)}
+                </select>
+              </Field>}
+              {editingActivity.audience_type==="SQUAD"&&<Field title="หมู่เป้าหมาย">
+                <select className={inputCls} value={editingActivity.audience_squad||""} onChange={e=>setEditingActivity({...editingActivity,audience_squad:e.target.value})}>
+                  <option value="">เลือกหมู่</option>
+                  {[...new Set(audienceUnits.filter(u=>u.company===editingActivity.audience_company&&u.platoon===editingActivity.audience_platoon).map(u=>u.squad))].sort((a,b)=>a.localeCompare(b,"th",{numeric:true})).map(v=><option key={v} value={v}>หมู่ {v}</option>)}
+                </select>
+              </Field>}
+              {editingActivity.audience_type==="INDIVIDUAL"&&<div className="space-y-2">
+                <p className="text-sm font-bold text-green-950">เลือกผู้รับประกาศ {(editingActivity.audience_student_codes||[]).length} คน</p>
+                <input className={inputCls} value={audienceSearch} placeholder="ค้นหารหัสหรือชื่อ นศท." aria-label="ค้นหานักเรียนเป้าหมาย"
+                  onChange={e=>setAudienceSearch(e.target.value)}/>
+                <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2" role="group" aria-label="เลือกรายชื่อนักเรียน">
+                  {audienceStudents.filter(s=>!audienceSearch||`${s.student_code} ${s.full_name}`.toLowerCase().includes(audienceSearch.toLowerCase())).slice(0,100).map(st=>
+                    <label key={st.student_code} className="flex min-h-11 items-center gap-2 border-b border-slate-100 px-2 py-2 text-sm text-slate-900">
+                      <input type="checkbox" className="h-5 w-5" checked={(editingActivity.audience_student_codes||[]).includes(st.student_code)}
+                        onChange={e=>setEditingActivity({...editingActivity,audience_student_codes:e.target.checked?
+                          [...(editingActivity.audience_student_codes||[]),st.student_code]:
+                          (editingActivity.audience_student_codes||[]).filter((code:string)=>code!==st.student_code)})}/>
+                      <span>{st.student_code} {st.full_name} · กองร้อย {st.company}/{st.platoon}/{st.squad}</span>
+                    </label>)}
+                  {!audienceStudents.length&&<p className="p-2 text-sm text-slate-600">ไม่พบรายชื่อนักเรียน</p>}
+                </div>
+                <p className="text-xs text-slate-700">แสดงผลค้นหาครั้งละไม่เกิน 100 ชื่อ เปลี่ยนคำค้นเพื่อเลือกเพิ่มเติมได้ รายการที่เลือกไว้จะไม่หาย</p>
+              </div>}
+              {audienceLoading&&<p className="text-xs text-slate-700">กำลังโหลดข้อมูลสังกัดและรายชื่อ…</p>}
+              {audienceError&&<p className="text-sm font-semibold text-red-700">{audienceError}</p>}
+              <p className="text-xs text-green-950">กลุ่มเป้าหมายมีผลทั้งการมองเห็นประกาศและการสมัคร ระบบตรวจสิทธิ์บนเซิร์ฟเวอร์ก่อนอนุมัติการสมัคร</p>
+            </div>
             <Field title="สถานะ"><select className={inputCls} value={editingActivity.status} onChange={e=>setEditingActivity({...editingActivity,status:e.target.value})}><option value="OPEN">เปิดรับสมัคร</option><option value="CLOSED">ปิดรับสมัคร</option></select></Field>
           </div><div className="mt-5 flex justify-end gap-2"><button className={altBtn} onClick={()=>setEditingActivity(null)}>ยกเลิก</button><button className={btn} disabled={busyAction} onClick={()=>void saveActivity()}>บันทึกกิจกรรม</button></div></div></div>}
 
