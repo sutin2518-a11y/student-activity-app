@@ -29,6 +29,8 @@ export type RotcActor = { isAdmin?:boolean;
   passActivities: number;
   student: Record<string, any> | null;
   teacherName: string;
+  evaluationYears: number[];
+  evaluationAll: boolean;
 };
 
 const noSession = {auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}};
@@ -50,7 +52,7 @@ export async function rotcActor(request: NextRequest): Promise<RotcActor> {
   const db=createClient(url,secret,noSession);
   const [configQ,teacherQ,profileQ]=await Promise.all([
     db.from("sa_rotc_config").select("academic_year,pass_activities").eq("id",1).maybeSingle(),
-    db.from("sa_rotc_instructors").select("email,name,company,is_active").eq("email",email).maybeSingle(),
+    db.from("sa_rotc_instructors").select("email,name,company,is_active,training_years,can_view_all_evaluations").eq("email",email).maybeSingle(),
     db.from("profiles").select("role").eq("id",user.id).maybeSingle(),
   ]);
   if(configQ.error)throw new RotcError("ยังไม่ได้ติดตั้ง SQL SA55 ใน Supabase",503);
@@ -59,10 +61,14 @@ export async function rotcActor(request: NextRequest): Promise<RotcActor> {
   if(!/^25\d{2}$/.test(year))throw new RotcError("กรุณาตั้งค่าปีการศึกษา นศท.",503);
   const isAdmin=profileQ.data?.role==="admin" && (process.env.STUDENT_ADMIN_EMAILS||"").toLowerCase().split(",").map(s=>s.trim()).includes(email);
   const teacher=teacherQ.data;
+  const evaluationYears=Array.isArray(teacher?.training_years)?[...new Set(teacher.training_years.map(Number))].filter(y=>[1,2,3].includes(y)):[];
+  // School-wide evaluation rights are read-only, require an active instructor AND the explicitly named account.
+  const evaluationAll=Boolean(isAdmin || (teacher?.is_active && email==="pacharapol@chiangkham.ac.th" &&
+    clean(teacher?.name)==="นายพชรพล บุญประเสริฐ" && teacher?.can_view_all_evaluations));
   if(isAdmin || (teacher?.is_active && profileQ.data?.role!=="student")) {
     return { isAdmin, db, email, userId:user.id, role:"teacher",year,
       company:isAdmin?"ทุกกองร้อย":companyId(teacher?.company), studentCode:"",student:null,
-      teacherName:clean(teacher?.name)||email,passActivities:Number(configQ.data?.pass_activities)||5 };
+      teacherName:clean(teacher?.name)||email,passActivities:Number(configQ.data?.pass_activities)||5, evaluationYears,evaluationAll };
   }
   const code=email.split("@")[0];
   if(!codeOk(code))throw new RotcError("ยังไม่มีสิทธิ์เป็นครูผู้กำกับหรือไม่ใช่บัญชี นศท. 5 หลัก",403);
@@ -72,7 +78,7 @@ export async function rotcActor(request: NextRequest): Promise<RotcActor> {
   if(!student || (student.email && clean(student.email).toLowerCase()!==email))
     throw new RotcError("ไม่พบรหัส นศท. ของบัญชีนี้ในทะเบียนปีการศึกษาปัจจุบัน",403);
   return {db,email,userId:user.id,role:"student",company:clean(student.company),studentCode:code,
-    student,teacherName:"",year,passActivities:Number(configQ.data?.pass_activities)||5};
+    student,teacherName:"",year,passActivities:Number(configQ.data?.pass_activities)||5, evaluationYears:[],evaluationAll:false};
 }
 export function requireTeacher(actor:RotcActor, company?:unknown) {
   if(actor.role!=="teacher")throw new RotcError("เฉพาะครูผู้กำกับ นศท.",403);
