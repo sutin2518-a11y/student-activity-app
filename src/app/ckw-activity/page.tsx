@@ -51,7 +51,7 @@ const adminResults: MenuItem[] = [
   { label: "ติดตามการเช็กชื่อชุมนุม", detail: "เปิดรายงานภาพรวมการเช็กชื่อ", href: "/ckw-activity/work/club-monitor", symbol: "📊", tone: "blue" },
 ];
 const studentResults: MenuItem[] = [
-  { label: "ข้อมูลกิจกรรมของฉัน", detail: "ติดตามการเข้าร่วมกิจกรรมที่เปิดให้ดู", href: "/ckw-activity/work/student-home", symbol: "📊", tone: "blue" },
+  { label: "ภาพรวมกิจกรรมของฉัน", detail: "สรุปชุมนุม จิตอาสา เครื่องแบบ ม.ต้น และผลประเมิน", href: "/ckw-activity/work/student-home", symbol: "📊", tone: "blue" },
   { label: "สถานะกิจกรรมเพื่อสังคมฯ", detail: "ดูบันทึกและชั่วโมงที่ได้รับการรับรอง", href: "/ckw-activity/work/student-volunteer", symbol: "🤝", tone: "green" },
 ];
 

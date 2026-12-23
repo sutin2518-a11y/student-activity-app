@@ -6,6 +6,7 @@ import React,{useState,useEffect} from "react";
 import {myAccount,type Identity} from "@/lib/sa-accounts";
 import {supabase} from "@/lib/supabase";
 import Link from "next/link";
+import {gradeNumber} from "@/lib/student-dashboard/normalize";
 
 export default function StudentDashboardPage() {
   const [info,setInfo]=useState<Identity|null>(null);
@@ -50,6 +51,10 @@ export default function StudentDashboardPage() {
           <button className="rounded-xl border px-4 py-2 text-sm" onClick={async()=>{const {error}=await supabase.auth.signOut({scope:"local"});if(error){await saAlert("ออกจากระบบไม่สำเร็จ กรุณาลองอีกครั้ง");return}window.location.replace("/login")}}>ออกจากระบบ</button>
         </div>
 
+        <Link href="/student/dashboard" prefetch={false} className="flex min-h-20 items-center justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-900 px-5 py-4 text-white shadow-sm hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700">
+          <span><strong className="block text-lg">📊 ภาพรวมกิจกรรมของฉัน</strong><span className="mt-1 block text-sm text-emerald-50">ตรวจสอบชุมนุม จิตอาสา ผลประเมิน และเครื่องแบบเฉพาะ ม.ต้น</span></span><span aria-hidden="true">›</span>
+        </Link>
+
         {/* การ์ดเมนูกิจกรรม 3 หมวด (กดคลิกได้ทั้งกล่อง) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {/* การ์ดที่ 1: ชุมนุม */}
@@ -72,8 +77,8 @@ export default function StudentDashboardPage() {
           </Link>
 
           {/* การ์ดที่ 2: กิจกรรมเครื่องแบบ */}
-          <Link
-            href="/student/uniform"
+          {(() => { const grade=gradeNumber(info.grade); return grade!==null && grade>=1 && grade<=3; })() && <Link
+            href="/student/dashboard#uniform"
             className="bg-blue-600 hover:bg-blue-700 rounded-3xl p-6 text-white shadow-md flex flex-col justify-between h-64 relative overflow-hidden group hover:shadow-xl transition transform hover:-translate-y-1 cursor-pointer"
           >
             <div>
@@ -82,13 +87,13 @@ export default function StudentDashboardPage() {
               </div>
               <h2 className="text-xl font-bold mb-1">กิจกรรมเครื่องแบบ</h2>
               <p className="text-xs text-blue-100 font-normal">
-                บันทึกและจัดการสังกัด กลุ่ม/กอง/หมู่/หมวด
+                ตรวจสอบสังกัด การเช็กชื่อ และผลประเมินเครื่องแบบ (เฉพาะ ม.ต้น)
               </p>
             </div>
             <div className="inline-flex items-center justify-end gap-1 text-xs font-bold text-white group-hover:underline mt-auto">
               เข้าสู่หน้ากิจกรรม ➔
             </div>
-          </Link>
+          </Link>}
 
           {/* การ์ดที่ 3: กิจกรรมเพื่อสังคมฯ */}
           <Link

@@ -24,7 +24,7 @@ const AdminClubEvaluation = dynamic(() => import("@/app/admin/club-evaluation/pa
 const AdminVolunteerReports = dynamic(() => import("@/app/admin/volunteer-reports/page"), { ssr: false, loading });
 const StudentClub = dynamic(() => import("@/app/student/club/page"), { ssr: false, loading });
 const StudentVolunteer = dynamic(() => import("@/app/student/volunteer/page"), { ssr: false, loading });
-const StudentHome = dynamic(() => import("@/app/student/page"), { ssr: false, loading });
+const StudentHome = dynamic(() => import("@/components/student-dashboard/CkwStudentDashboard"), { ssr: false, loading });
 
 type Role = "teacher" | "admin" | "student";
 
@@ -46,7 +46,7 @@ const tasks: Record<string, {
   "admin-volunteer-reports": { title: "รายงานกิจกรรมเพื่อสังคมฯ", roles: ["admin"], Component: AdminVolunteerReports },
   "student-club": { title: "ชุมนุมของฉัน", roles: ["student"], Component: StudentClub },
   "student-volunteer": { title: "กิจกรรมเพื่อสังคมฯ", roles: ["student"], Component: StudentVolunteer },
-  "student-home": { title: "ข้อมูลกิจกรรมของฉัน", roles: ["student"], Component: StudentHome },
+  "student-home": { title: "ภาพรวมกิจกรรมของฉัน", roles: ["student"], Component: StudentHome },
 };
 
 function CkwActivityTaskContent() {
