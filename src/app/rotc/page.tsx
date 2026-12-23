@@ -323,6 +323,15 @@ export default function RotcPage(){
   const [bookChoicesFetched,setBookChoicesFetched]=useState(false);
   const [reportId,setReportId]=useState("");
   const [activityOptions,setActivityOptions]=useState<Row[]>([]);
+  // SA55.10.9: Read-only preview of exactly the same server-scoped report used by exports.
+  const [reportPreview,setReportPreview]=useState<{activity:Row;rows:Row[]}|null>(null);
+  const [reportPreviewLoading,setReportPreviewLoading]=useState(false);
+  const [reportPreviewError,setReportPreviewError]=useState("");
+  const [reportPreviewSearch,setReportPreviewSearch]=useState("");
+  const [reportPreviewStatus,setReportPreviewStatus]=useState("ALL");
+  const [reportPreviewPage,setReportPreviewPage]=useState(0);
+  const reportSelectedRef=useRef("");
+  reportSelectedRef.current=reportId;
   const [files,setFiles]=useState<File[]>([]);
   const [uploadId,setUploadId]=useState("");
   const [busyAction,setBusyAction]=useState(false);
@@ -790,6 +799,21 @@ export default function RotcPage(){
     if(!Array.isArray(result?.rows))throw new Error("ไม่มีข้อมูลรายงาน");
     return result;
   };
+  const showReportPreview=async (force=false)=>{
+    if(!reportId||reportPreviewLoading)return;
+    const selectedId=reportId;
+    setReportPreviewLoading(true);setReportPreviewError("");
+    try{
+      if(force)clearCache(); // explicit refresh must not display a cached report
+      const result=await getReportData();
+      // A slow response for a previous activity must never replace the new selection.
+      if(reportSelectedRef.current!==selectedId)return;
+      setReportPreview({activity:result.activity,rows:result.rows as Row[]});
+      setReportPreviewSearch("");setReportPreviewStatus("ALL");setReportPreviewPage(0);
+    }catch(e){
+      if(reportSelectedRef.current===selectedId){setReportPreview(null);setReportPreviewError(friendly(e));}
+    }finally{setReportPreviewLoading(false);}
+  };
   const exportXlsx=async()=>{
     if(!reportId||busyAction)return;
     setBusyAction(true);
@@ -852,6 +876,17 @@ export default function RotcPage(){
   const selectableIds=pendingIdsOnPage(tab==="volunteers"&&boot?.role==="teacher"&&Array.isArray(data)?data:[]);
   const selectedCount=selectableIds.filter((id:string)=>chosen.includes(id)).length;
   const allSelected=selectableIds.length>0&&selectedCount===selectableIds.length;
+  const reportSearchParts=reportPreviewSearch.trim().toLocaleLowerCase("th-TH").split(/\s+/).filter(Boolean);
+  const reportFilteredRows=(reportPreview?.rows||[]).filter((r:Row)=>{
+    const haystack=`${r.student_code??""} ${r.full_name??""} ${r.grade_level??""}/${r.classroom??""} ${r.class_no??""}`.toLocaleLowerCase("th-TH");
+    const matchesSearch=reportSearchParts.every(part=>haystack.includes(part));
+    const matchesStatus=reportPreviewStatus==="ALL"||r.pre_status===reportPreviewStatus||r.post_status===reportPreviewStatus;
+    return matchesSearch&&matchesStatus;
+  });
+  const reportPageSize=25;
+  const reportPageCount=Math.max(1,Math.ceil(reportFilteredRows.length/reportPageSize));
+  const reportSafePage=Math.min(reportPreviewPage,reportPageCount-1);
+  const reportDisplayedRows=reportFilteredRows.slice(reportSafePage*reportPageSize,(reportSafePage+1)*reportPageSize);
   useEffect(()=>{if(selectAllRef.current)selectAllRef.current.indeterminate=selectedCount>0&&!allSelected;},[selectedCount,allSelected]);
 
   return <main className="min-h-screen bg-[#f0fdf4] pb-16 text-slate-900">
@@ -1082,12 +1117,77 @@ export default function RotcPage(){
         </Panel>}
 
         {tab==="reports"&&boot.role==="teacher"&&<Panel title="รายงานการเข้าร่วมกิจกรรมจิตอาสา (Excel / CSV)">
-          <Field title="เลือกกิจกรรม"><select className={inputCls} value={reportId} onChange={e=>setReportId(e.target.value)}><option value="">-- เลือกกิจกรรม --</option>{activityOptions.map(a=><option key={a.id} value={a.id}>{a.title} ({a.activity_date})</option>)}</select></Field>
+          <Field title="เลือกกิจกรรม"><select className={inputCls} value={reportId} onChange={e=>{
+            setReportId(e.target.value);setReportPreview(null);setReportPreviewError("");
+            setReportPreviewSearch("");setReportPreviewStatus("ALL");setReportPreviewPage(0);
+          }}><option value="">-- เลือกกิจกรรม --</option>{activityOptions.map(a=><option key={a.id} value={a.id}>{a.title} ({a.activity_date})</option>)}</select></Field>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button className={btn} disabled={!reportId||busyAction} onClick={()=>void exportXlsx()}>📗 ดาวน์โหลด Excel (.xlsx)</button>
-            <button className={altBtn} disabled={!reportId||busyAction} onClick={()=>void exportReport()}>📥 CSV</button>
-            <button className={altBtn} disabled={!reportId||busyAction} onClick={()=>void printReport()}>🖨️ พิมพ์ / บันทึก PDF</button>
+            <button type="button" className={altBtn+" min-h-11 border-green-700 text-green-900"}
+              disabled={!reportId||reportPreviewLoading} onClick={()=>void showReportPreview()}>
+              {reportPreviewLoading?"กำลังโหลดรายชื่อ…":"👁 ดูรายชื่อก่อนดาวน์โหลด"}
+            </button>
+            <button type="button" className={btn} disabled={!reportId||busyAction} onClick={()=>void exportXlsx()}>📗 ดาวน์โหลด Excel (.xlsx)</button>
+            <button type="button" className={altBtn} disabled={!reportId||busyAction} onClick={()=>void exportReport()}>📥 CSV</button>
+            <button type="button" className={altBtn} disabled={!reportId||busyAction} onClick={()=>void printReport()}>🖨️ พิมพ์ / บันทึก PDF</button>
           </div>
+          {reportPreviewError&&<p role="alert" className="mt-3 rounded-xl border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-900">ดูรายชื่อไม่สำเร็จ: {reportPreviewError}</p>}
+          {reportPreviewLoading&&<p role="status" className="mt-3 text-sm text-slate-700">กำลังอ่านรายชื่อที่มีสิทธิ์ดูจากระบบ…</p>}
+          {reportPreview&&<section aria-label="รายชื่อก่อนดาวน์โหลด" className="mt-4 space-y-3 rounded-2xl border border-green-200 bg-green-50/60 p-3 sm:p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-black text-green-950">👁 ดูรายชื่อก่อนดาวน์โหลด</h3>
+                <p className="mt-1 text-sm font-semibold text-slate-800">{reportPreview.activity.title} · {reportPreview.activity.activity_date||"ไม่ระบุวันที่"}</p>
+                <p className="text-xs text-slate-700">รายการทั้งหมด {reportPreview.rows.length} · อนุมัติแล้ว {reportPreview.rows.filter(r=>r.pre_status==="APPROVED").length} · ตรวจหลักฐานผ่าน {reportPreview.rows.filter(r=>r.post_status==="PASSED").length}</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={altBtn} disabled={reportPreviewLoading} onClick={()=>void showReportPreview(true)}>↻ รีเฟรชรายชื่อ</button>
+                <button type="button" className={altBtn} onClick={()=>setReportPreview(null)}>ซ่อนรายชื่อ</button>
+              </div>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_220px]">
+              <label className="block text-xs font-bold text-slate-800">ค้นหารหัส ชื่อ ชั้น/ห้อง หรือเลขที่
+                <input type="search" className={inputCls+" mt-1"} value={reportPreviewSearch} placeholder="เช่น 32556 หรือ ชื่อ-สกุล"
+                  onChange={e=>{setReportPreviewSearch(e.target.value);setReportPreviewPage(0);}}/>
+              </label>
+              <label className="block text-xs font-bold text-slate-800">กรองสถานะ
+                <select className={inputCls+" mt-1"} value={reportPreviewStatus} onChange={e=>{setReportPreviewStatus(e.target.value);setReportPreviewPage(0);}}>
+                  <option value="ALL">ทุกสถานะ</option>
+                  <option value="PENDING">รออนุมัติ</option><option value="APPROVED">อนุมัติแล้ว</option><option value="REJECTED">ไม่อนุมัติ</option>
+                  <option value="NOT_SUBMITTED">ยังไม่ส่งหลักฐาน</option><option value="REVIEW">รอตรวจหลักฐาน</option>
+                  <option value="PASSED">ตรวจหลักฐานผ่าน</option><option value="FAILED">หลักฐานไม่ผ่าน</option>
+                </select>
+              </label>
+            </div>
+            <p className="text-xs font-semibold text-slate-700" aria-live="polite">แสดง {reportDisplayedRows.length} จาก {reportFilteredRows.length} รายการที่ตรงตัวกรอง (หน้า {reportSafePage+1}/{reportPageCount})</p>
+            <div className="space-y-2 md:hidden">
+              {reportDisplayedRows.map((r:Row,i:number)=><div key={`${r.student_code}-${reportSafePage*reportPageSize+i}`} className="rounded-xl border border-slate-200 bg-white p-3 text-sm">
+                <p className="font-black text-slate-900">{reportSafePage*reportPageSize+i+1}. {r.full_name||"ไม่พบชื่อในทะเบียน"}</p>
+                <p className="mt-1 text-xs text-slate-700">รหัส {r.student_code} · ม.{r.grade_level||"-"}/{r.classroom||"-"} · เลขที่ {r.class_no||"-"}</p>
+                <p className="mt-2 text-xs text-slate-800">ขอ {minutesText(r.minutes_requested)} · รับรอง {r.minutes_awarded==null?"รอตรวจ":minutesText(r.minutes_awarded)}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2"><Pill status={r.pre_status||"PENDING"}/><Pill status={r.post_status||"NOT_SUBMITTED"}/></div>
+              </div>)}
+            </div>
+            <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white md:block">
+              <table className="w-full min-w-[900px] text-sm"><thead className="bg-emerald-100 text-slate-900"><tr>
+                <th className="p-2 text-left">ลำดับ</th><th className="p-2 text-left">รหัส</th><th className="p-2 text-left">ชื่อ-สกุล</th>
+                <th className="p-2 text-left">ชั้น/ห้อง</th><th className="p-2 text-left">เลขที่</th>
+                <th className="p-2 text-left">ชั่วโมงที่ขอ</th><th className="p-2 text-left">รับรอง</th>
+                <th className="p-2 text-left">การอนุมัติ</th><th className="p-2 text-left">ผลตรวจ</th>
+              </tr></thead><tbody>{reportDisplayedRows.map((r:Row,i:number)=><tr key={`${r.student_code}-${reportSafePage*reportPageSize+i}`} className="border-t border-slate-100">
+                <td className="p-2">{reportSafePage*reportPageSize+i+1}</td><td className="p-2">{r.student_code}</td><td className="p-2 font-semibold">{r.full_name||"ไม่พบชื่อ"}</td>
+                <td className="p-2">ม.{r.grade_level||"-"}/{r.classroom||"-"}</td><td className="p-2">{r.class_no||"-"}</td>
+                <td className="p-2">{minutesText(r.minutes_requested)}</td><td className="p-2">{r.minutes_awarded==null?"รอตรวจ":minutesText(r.minutes_awarded)}</td>
+                <td className="p-2"><Pill status={r.pre_status||"PENDING"}/></td><td className="p-2"><Pill status={r.post_status||"NOT_SUBMITTED"}/></td>
+              </tr>)}</tbody></table>
+            </div>
+            {!reportFilteredRows.length&&<p className="rounded-xl bg-white p-3 text-sm text-slate-700">ไม่พบรายชื่อที่ตรงเงื่อนไข</p>}
+            {reportPageCount>1&&<div className="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" className={altBtn} disabled={reportSafePage===0} onClick={()=>setReportPreviewPage(p=>Math.max(0,p-1))}>ก่อนหน้า</button>
+              <span className="text-xs font-bold text-slate-700">หน้า {reportSafePage+1} / {reportPageCount}</span>
+              <button type="button" className={altBtn} disabled={reportSafePage+1>=reportPageCount} onClick={()=>setReportPreviewPage(p=>Math.min(reportPageCount-1,p+1))}>ถัดไป</button>
+            </div>}
+            <p className="text-xs text-slate-600">ตัวกรองค้นหานี้ใช้เฉพาะการแสดงบนหน้าจอ · ปุ่ม Excel, CSV และ PDF ด้านบนยังส่งออกรายชื่อทั้งหมดของกิจกรรมตามสิทธิ์ครูเหมือนเดิม</p>
+          </section>}
           <p className="mt-3 text-xs text-slate-600">Excel (.xlsx) โหลดไลบรารีเฉพาะเมื่อกดดาวน์โหลด · การบันทึก PDF ใช้หน้าพิมพ์ของเบราว์เซอร์</p>
         </Panel>}
 
