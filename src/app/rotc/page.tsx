@@ -934,6 +934,22 @@ export default function RotcPage(){
   const reportPageCount=Math.max(1,Math.ceil(reportFilteredRows.length/reportPageSize));
   const reportSafePage=Math.min(reportPreviewPage,reportPageCount-1);
   const reportDisplayedRows=reportFilteredRows.slice(reportSafePage*reportPageSize,(reportSafePage+1)*reportPageSize);
+  // SA55.10.13: all server-authorized ROTC recipients, without the old 100-person UI cap.
+  const recipientSearch=audienceSearch.trim().toLocaleLowerCase("th-TH");
+  const visibleAudienceStudents=audienceStudents.filter(st=>
+    !recipientSearch||`${st.student_code} ${st.full_name}`.toLocaleLowerCase("th-TH").includes(recipientSearch));
+  const audienceSelection=new Set<string>((editingActivity?.audience_student_codes||[]).map(String));
+  const allAudienceSelected=audienceStudents.length>0&&audienceStudents.every(st=>audienceSelection.has(String(st.student_code)));
+  const visibleAudienceSelected=visibleAudienceStudents.length>0&&visibleAudienceStudents.every(st=>audienceSelection.has(String(st.student_code)));
+  const bulkSelectAudience=(scope:"all"|"visible",checked:boolean)=>{
+    const target=(scope==="all"?audienceStudents:visibleAudienceStudents).map(st=>String(st.student_code));
+    setEditingActivity(current=>{
+      if(!current)return current;
+      const selected=new Set<string>((current.audience_student_codes||[]).map(String));
+      for(const code of target){if(checked)selected.add(code);else selected.delete(code);}
+      return {...current,audience_student_codes:[...selected]};
+    });
+  };
   useEffect(()=>{if(selectAllRef.current)selectAllRef.current.indeterminate=selectedCount>0&&!allSelected;},[selectedCount,allSelected]);
 
   return <main className="min-h-screen bg-[#f0fdf4] pb-16 text-slate-900">
@@ -1379,22 +1395,45 @@ export default function RotcPage(){
                   {[...new Set(audienceUnits.filter(u=>u.company===editingActivity.audience_company&&u.platoon===editingActivity.audience_platoon).map(u=>u.squad))].sort((a,b)=>a.localeCompare(b,"th",{numeric:true})).map(v=><option key={v} value={v}>หมู่ {v}</option>)}
                 </select>
               </Field>}
-              {editingActivity.audience_type==="INDIVIDUAL"&&<div className="space-y-2">
-                <p className="text-sm font-bold text-green-950">เลือกผู้รับประกาศ {(editingActivity.audience_student_codes||[]).length} คน</p>
+              {editingActivity.audience_type==="INDIVIDUAL"&&<div className="space-y-3">
+                <p className="text-sm font-bold text-green-950">เลือกผู้รับประกาศ {audienceSelection.size} คน จากรายชื่อที่มีสิทธิ์ {audienceStudents.length} คน</p>
                 <input className={inputCls} value={audienceSearch} placeholder="ค้นหารหัสหรือชื่อ นศท." aria-label="ค้นหานักเรียนเป้าหมาย"
                   onChange={e=>setAudienceSearch(e.target.value)}/>
-                <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2" role="group" aria-label="เลือกรายชื่อนักเรียน">
-                  {audienceStudents.filter(s=>!audienceSearch||`${s.student_code} ${s.full_name}`.toLowerCase().includes(audienceSearch.toLowerCase())).slice(0,100).map(st=>
-                    <label key={st.student_code} className="flex min-h-11 items-center gap-2 border-b border-slate-100 px-2 py-2 text-sm text-slate-900">
-                      <input type="checkbox" className="h-5 w-5" checked={(editingActivity.audience_student_codes||[]).includes(st.student_code)}
-                        onChange={e=>setEditingActivity({...editingActivity,audience_student_codes:e.target.checked?
-                          [...(editingActivity.audience_student_codes||[]),st.student_code]:
-                          (editingActivity.audience_student_codes||[]).filter((code:string)=>code!==st.student_code)})}/>
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-green-200 bg-white p-2">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2 px-2 text-sm font-bold text-green-950">
+                    <input type="checkbox" className="h-5 w-5 accent-green-800" checked={allAudienceSelected}
+                      disabled={audienceLoading||!audienceStudents.length}
+                      onChange={e=>bulkSelectAudience("all",e.target.checked)}/>
+                    เลือกทุกคน ({audienceStudents.length} คน)
+                  </label>
+                  <button type="button" className={altBtn} disabled={audienceLoading||!audienceStudents.length||audienceSelection.size===0}
+                    onClick={()=>bulkSelectAudience("all",false)}>ยกเลิกเลือกทั้งหมด</button>
+                </div>
+                {recipientSearch&&<div className="flex flex-wrap items-center gap-2 text-sm text-slate-800">
+                  <span>ผลค้นหา {visibleAudienceStudents.length} คน</span>
+                  <button type="button" className={altBtn} disabled={!visibleAudienceStudents.length||visibleAudienceSelected}
+                    onClick={()=>bulkSelectAudience("visible",true)}>เลือกทุกคนที่ค้นพบ</button>
+                  <button type="button" className={altBtn} disabled={!visibleAudienceStudents.length}
+                    onClick={()=>bulkSelectAudience("visible",false)}>ยกเลิกเฉพาะผลค้นหา</button>
+                </div>}
+                <div className="max-h-80 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-white p-2" role="group" aria-label="เลือกรายชื่อนักเรียนทั้งหมด">
+                  {visibleAudienceStudents.map(st=>
+                    <label key={st.student_code} className="flex min-h-11 cursor-pointer items-center gap-2 border-b border-slate-100 px-2 py-2 text-sm text-slate-900">
+                      <input type="checkbox" className="h-5 w-5 shrink-0 accent-green-800" checked={audienceSelection.has(String(st.student_code))}
+                        onChange={e=>{
+                          const code=String(st.student_code),checked=e.target.checked;
+                          setEditingActivity(current=>{
+                            if(!current)return current;
+                            const selected=new Set<string>((current.audience_student_codes||[]).map(String));
+                            if(checked)selected.add(code);else selected.delete(code);
+                            return {...current,audience_student_codes:[...selected]};
+                          });
+                        }}/>
                       <span>{st.student_code} {st.full_name} · กองร้อย {st.company}/{st.platoon}/{st.squad}</span>
                     </label>)}
-                  {!audienceStudents.length&&<p className="p-2 text-sm text-slate-600">ไม่พบรายชื่อนักเรียน</p>}
+                  {!audienceLoading&&!visibleAudienceStudents.length&&<p className="p-2 text-sm text-slate-600">ไม่พบรายชื่อนักเรียนที่ตรงกับคำค้นหา</p>}
                 </div>
-                <p className="text-xs text-slate-700">แสดงผลค้นหาครั้งละไม่เกิน 100 ชื่อ เปลี่ยนคำค้นเพื่อเลือกเพิ่มเติมได้ รายการที่เลือกไว้จะไม่หาย</p>
+                <p className="text-xs text-slate-700">แสดงทุกรายชื่อที่มีสิทธิ์โดยไม่ตัดเหลือ 100 คน · สามารถเลื่อนดูรายการทั้งหมดได้ และการค้นหาจะไม่ล้างรายชื่อที่เลือกไว้</p>
               </div>}
               {audienceLoading&&<p className="text-xs text-slate-700">กำลังโหลดข้อมูลสังกัดและรายชื่อ…</p>}
               {audienceError&&<p className="text-sm font-semibold text-red-700">{audienceError}</p>}
