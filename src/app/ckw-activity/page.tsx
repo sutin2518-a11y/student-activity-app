@@ -381,7 +381,7 @@ export default function CkwActivityPage() {
         </header>
 
         {/* ==================== BODY CONTENT ==================== */}
-        <div className="-mt-7 flex-1 space-y-3.5 px-4 pb-28">
+        <div className="relative z-10 -mt-7 flex-1 space-y-3.5 px-4 pb-28">
           {/* Floating Profile Card */}
           {account === undefined ? (
             <section
