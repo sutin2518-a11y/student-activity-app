@@ -101,6 +101,17 @@ export default function TeacherUniformPage() {
   
   // สถิติมาเรียนสะสมย้อนหลังของนักเรียนแต่ละคน { student_key: totalPresentCount }
   const [historyPresentMap, setHistoryPresentMap] = useState<{ [key: string]: number }>({});
+  // SA55.10.17: Cumulative stats are optional, never a prerequisite for check-in.
+  const [statsLoaded, setStatsLoaded] = useState(false);
+  const [statsLoading, setStatsLoading] = useState(false);
+  const [statsError, setStatsError] = useState("");
+  const [statsCalculatedAt, setStatsCalculatedAt] = useState("");
+  const statsRequestId = useRef(0);
+  function resetStatistics() {
+    ++statsRequestId.current;
+    setHistoryPresentMap({});setStatsLoaded(false);setStatsLoading(false);
+    setStatsError("");setStatsCalculatedAt("");
+  }
 
   useEffect(() => {
     const todayStr = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year:"numeric", month:"2-digit", day:"2-digit" }).format(new Date());
@@ -114,14 +125,15 @@ export default function TeacherUniformPage() {
       if(event==="SIGNED_IN"&&account.current===id)return;
       account.current=id;
       if (event === "SIGNED_OUT" || event === "SIGNED_IN" || event === "USER_UPDATED") {
-        ++identityRequest.current; ++loadRequestId.current; clearTimeout(timer);
+        ++identityRequest.current; ++loadRequestId.current; ++statsRequestId.current; clearTimeout(timer);
+        setStatsLoaded(false);setHistoryPresentMap({});setStatsLoading(false);setStatsError("");setStatsCalculatedAt("");
         setHistoryLoaded(false);setAssignedActivities([]); setSelectedActivity(null); setStudents([]); setSearchTeacher(""); setIsAdminViewer(false); setAcademicYear(""); setReviewCount(0);
         setHasSearched(false); setIdentityError(""); setLoading(event !== "SIGNED_OUT");
         if(event === "SIGNED_OUT") {setNeedsLogin(true);setIdentityError("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");}
         else timer=setTimeout(()=>{const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Bangkok",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());setMaxAttendanceDate(date);setAttendanceDate(date);void loadIdentity(date);},0);
       }
     });
-    return ()=>{++identityRequest.current;++loadRequestId.current;clearTimeout(timer);subscription.unsubscribe();};
+    return ()=>{++identityRequest.current;++loadRequestId.current;++statsRequestId.current;clearTimeout(timer);subscription.unsubscribe();};
   }, []);
 
   // SA-45: one authenticated round-trip for assignments + the first roster.
@@ -130,7 +142,7 @@ export default function TeacherUniformPage() {
     const seq=++identityRequest.current; ++loadRequestId.current;
     setLoading(true);setIdentityError("");setNeedsLogin(false);setReviewCount(0);setHasSearched(false);setSearchTeacher("");setAcademicYear("");
     setHistoryLoaded(false);setAssignedActivities([]);setSelectedActivity(null);setStudents([]);setLoadError("");setIsAdminViewer(false);
-    setAttendanceStatus({}); setHistoryPresentMap({});setSelectedL1("ALL");setSelectedL2("ALL");setSelectedL3("ALL");
+    setAttendanceStatus({}); resetStatistics();setSelectedL1("ALL");setSelectedL2("ALL");setSelectedL3("ALL");
     setSessionRevision(0);setSavedAt(null);setDirty(false);pendingIds.current.clear();setUnmatched(0);setDuplicateCollapsed(0);
     try {
       const { data: { session }, error } = await supabase.auth.getSession();
@@ -159,10 +171,10 @@ export default function TeacherUniformPage() {
     }finally {if(seq===identityRequest.current)setLoading(false);}
   };
 
-  async function attendanceApi(id: string, date: string, payload?: Record<string, unknown>, fresh = false) {
+  async function attendanceApi(id: string, date: string, payload?: Record<string, unknown>, fresh = false, stats = false) {
     const { data, error } = await supabase.auth.getSession();
     if (error || !data.session?.access_token) throw Error("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");
-    const url = `/api/teacher/uniform-attendance?id=${encodeURIComponent(id)}&date=${encodeURIComponent(date)}${fresh ? "&fresh=1" : ""}`;
+    const url = `/api/teacher/uniform-attendance?id=${encodeURIComponent(id)}&date=${encodeURIComponent(date)}${fresh ? "&fresh=1" : ""}${stats ? "&stats=1" : ""}`;
     const response = await fetch(url, {
       method: payload ? "POST" : "GET",
       cache: "no-store",
@@ -188,7 +200,8 @@ export default function TeacherUniformPage() {
     setUnmatched(Number(preview.unmatched)||0);setDuplicateCollapsed(Number(preview.duplicateCollapsed)||0);
     setIssues(Array.isArray(preview.issues)?preview.issues:[]);
     setUnitOptions(Array.isArray(preview.units)?preview.units:[]);
-    setHistoryPresentMap(preview.historyPresentMap||{});setAttendanceStatus(saved);setStudents(formatted);
+    // Daily check-in does not calculate or display cumulative statistics.
+    setAttendanceStatus(saved);setStudents(formatted);
     setSessionRevision(Number(preview.revision)||0);setSavedAt(preview.updatedAt||null);pendingIds.current.clear();setDirty(false);setHistoryLoaded(true);
     if(!formatted.length)setLoadError("ไม่พบนักเรียนตามกิจกรรมและระดับชั้นในทะเบียนกลาง");
   }
@@ -212,7 +225,7 @@ export default function TeacherUniformPage() {
   const loadUniformStudents = async (act: any, dateStr: string, fresh = false) => {
     const requestId = ++loadRequestId.current;
     setLoading(true);setHistoryLoaded(false);setLoadError("");setUnmatched(0);setDuplicateCollapsed(0);setIssues([]);setUnitOptions([]);
-    setStudents([]);setAttendanceStatus({});setHistoryPresentMap({});
+    setStudents([]);setAttendanceStatus({});resetStatistics();
     setSelectedL1("ALL");setSelectedL2("ALL");setSelectedL3("ALL");setManageOpen(false);setManageRow(null);
     setSessionRevision(0);setSavedAt(null);setDirty(false);pendingIds.current.clear();
     try{
@@ -225,6 +238,32 @@ export default function TeacherUniformPage() {
       return false;
     }finally{if(requestId===loadRequestId.current)setLoading(false);}
   };
+
+  // Explicit on-demand semester-end review. Does not block daily check-in actions.
+  async function loadStatistics() {
+    if (!selectedActivity || !historyLoaded || loading || saving || statsLoading || !!loadError) return;
+    const id = selectedActivity.id;
+    const day = attendanceDate;
+    const seq = ++statsRequestId.current;
+    setStatsLoading(true);setStatsError("");
+    try {
+      const result = await attendanceApi(id, day, undefined, false, true);
+      if (seq !== statsRequestId.current) return;
+      if (result.itemId !== id || result.day !== day || result.statsCalculated !== true ||
+          !result.historyPresentMap || typeof result.historyPresentMap !== "object") {
+        throw Error("ข้อมูลสรุปไม่ตรงกิจกรรมหรือวันที่ กรุณาลองใหม่");
+      }
+      const totals: Record<string, number> = {};
+      for (const [key, value] of Object.entries(result.historyPresentMap)) {
+        if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) totals[key] = value;
+      }
+      setHistoryPresentMap(totals);
+      setStatsLoaded(true);
+      setStatsCalculatedAt(String(result.calculatedAt || ""));
+    } catch (e) {
+      if (seq === statsRequestId.current) setStatsError(e instanceof Error ? e.message : "ไม่สามารถคำนวณสถิติได้");
+    } finally { if (seq === statsRequestId.current) setStatsLoading(false); }
+  }
 
   const handleDateChange = async (newDate: string) => {
     if (!newDate || loading || saving || newDate === attendanceDate) return;
@@ -510,10 +549,18 @@ export default function TeacherUniformPage() {
                   className="ml-auto min-h-11 touch-manipulation rounded-lg border border-emerald-300 bg-emerald-100 px-3 py-2 font-bold text-emerald-950 active:bg-emerald-200 disabled:opacity-50">
                   ✓ เช็คมาทั้งหมด ({displayedStudents.length})
                 </button>
+                <button type="button" onClick={() => void loadStatistics()}
+                  disabled={loading || saving || statsLoading || manageBusy}
+                  className="min-h-11 touch-manipulation rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-800 active:bg-slate-100 disabled:opacity-50">
+                  {statsLoading ? "กำลังคำนวณ..." : statsLoaded ? "↻ คำนวณเวลาเรียนใหม่" : "ดูเวลาเรียนสะสม (เมื่อต้องการ)"}
+                </button>
               </div>
             )}
+            {statsError && <p role="alert" className="my-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">คำนวณเวลาเรียนไม่สำเร็จ: {statsError} — ยังเช็กชื่อและบันทึกตามปกติได้</p>}
+            {statsLoaded && <p className="my-2 text-xs text-slate-500">เวลาเรียนสะสมคำนวณ ณ {statsCalculatedAt ? new Date(statsCalculatedAt).toLocaleString("th-TH") : "ขณะเรียกดู"} ตามข้อมูลที่บันทึกแล้ว ไม่รวมรายการที่ยังไม่ได้กดบันทึก</p>}
+            {!statsLoaded && !statsLoading && !loading && <p className="my-2 text-xs text-slate-500">เวลาเรียนสะสมไม่คำนวณขณะเช็กชื่อ สามารถกด “ดูเวลาเรียนสะสม” เมื่อตรวจสอบปลายภาคได้</p>}
             {loading ? (
-              <p className="text-xs text-center py-10 text-slate-400">กำลังโหลดรายชื่อนักเรียนและคำนวณสถิติสะสม...</p>
+              <p className="text-xs text-center py-10 text-slate-400">กำลังโหลดรายชื่อและสถานะเช็กชื่อของวันที่เลือก...</p>
             ) : displayedStudents.length === 0 ? (
               <p className="text-xs text-center py-10 text-slate-400">ไม่พบนักเรียนตามเงื่อนไขตัวกรองที่เลือก</p>
             ) : (
@@ -532,9 +579,7 @@ export default function TeacherUniformPage() {
                   </thead>
                   <tbody className="block space-y-2 bg-slate-50 p-2 lg:table-row-group lg:space-y-0 lg:divide-y lg:divide-slate-100 lg:bg-white lg:p-0">
                     {displayedStudents.map((s, index) => {
-                      const pastCount = historyPresentMap[s.id] || 0;
-                      const isTodayPresent = attendanceStatus[s.id] === "มา";
-                      const totalPresentCount = pastCount + (isTodayPresent ? 1 : 0);
+                      const totalPresentCount = statsLoaded ? (historyPresentMap[s.id] ?? 0) : null;
                       const unitLabel = [
                         shortUniformUnit("กลุ่ม", s.level_1),
                         shortUniformUnit("กอง", s.level_2),
@@ -552,7 +597,7 @@ export default function TeacherUniformPage() {
                               <span>ม.{s.grade}/{s.room}</span>
                               <span>เลขที่ {s.no ?? "–"}</span>
                               <span>{unitLabel}</span>
-                              <span>เวลาเรียน {totalPresentCount} ครั้ง</span>
+                              <span>เวลาเรียน {totalPresentCount === null ? "รอสรุป" : `${totalPresentCount} ครั้ง`}</span>
                             </div>
                             <button type="button" disabled={dirty||saving||loading||manageBusy} onClick={() => openRosterManager("update", {
                               rowId:s.uniformRowId, studentCode:s.id, displayName:s.name,
@@ -571,7 +616,7 @@ export default function TeacherUniformPage() {
                                 disabled={attendanceDisabled} onChoose={handleStatusChange}/>}
                           </td>
                           <td className="hidden px-1 py-2 text-center lg:table-cell">
-                            <span className="font-bold text-slate-700">{totalPresentCount} ครั้ง</span>
+                            <span className="font-bold text-slate-700">{totalPresentCount === null ? "—" : `${totalPresentCount} ครั้ง`}</span>
                           </td>
                         </tr>
                       );

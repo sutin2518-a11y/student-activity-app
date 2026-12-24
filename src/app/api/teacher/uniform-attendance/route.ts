@@ -235,27 +235,48 @@ async function currentSession(ctx: Ctx, item: Entry, day: string) {
   if (error) throw new Error("uniform attendance session read failed");
   return data;
 }
+// SA55.10.17: Read the current day's saved marks and authorized roster only.
+// Daily attendance must not depend on an academic-year-wide calculation.
 async function detail(ctx: Ctx, item: Entry, day: string, allowCached = false) {
-  const [{ students, unmatched, duplicateCollapsed, issues, units }, sessions] = await Promise.all([
+  const [{ students, unmatched, duplicateCollapsed, issues, units }, today] = await Promise.all([
     roster(ctx, item, allowCached),
-    all(ctx.db, TABLE, "attendance_date,marks,revision,updated_at", "attendance_date",
-      q => q.eq("academic_year", ctx.year).eq("activity_name", item.activity_name).eq("grade", item.grade).lte("attendance_date", day)),
+    currentSession(ctx, item, day),
   ]);
-  const today = sessions.find(s => clean(s.attendance_date) === day);
-  const marks = today ? statusMarks(today.marks) : {};
-  const cumulative: Record<string, number> = {};
-  for (const s of students) cumulative[clean(s.id)] = 0;
-  for (const session of sessions) {
-    if (clean(session.attendance_date) >= day) continue;
-    const saved = statusMarks(session.marks);
-    for (const [id, status] of Object.entries(saved)) if (status === "มา" && id in cumulative) cumulative[id] += 1;
-  }
   return {
     item, year: ctx.year, day, rows: students, unmatched, duplicateCollapsed, issues, units,
-    marks, revision: Number(today?.revision ?? 0), updatedAt: today?.updated_at ?? null,
-    historyPresentMap: cumulative, sessionCount: sessions.length, canEdit: true,
+    marks: today ? statusMarks(today.marks) : {},
+    revision: Number(today?.revision ?? 0), updatedAt: today?.updated_at ?? null,
+    // No misleading zero statistics. Explicit on-demand stats endpoint below.
+    statsCalculated: false, canEdit: true,
   };
 }
+
+// SA55.10.17: Only calculate cumulative statistics after an explicit user action
+// (e.g. semester-end review). Keep this independent from daily attendance loading.
+async function cumulativeStats(ctx: Ctx, item: Entry, day: string) {
+  const [{ students }, sessions] = await Promise.all([
+    roster(ctx, item, true),
+    all(ctx.db, TABLE, "attendance_date,marks", "attendance_date",
+      q => q.eq("academic_year", ctx.year).eq("activity_name", item.activity_name)
+        .eq("grade", item.grade).lte("attendance_date", day)),
+  ]);
+  const historyPresentMap: Record<string, number> = {};
+  for (const student of students) historyPresentMap[clean(student.id)] = 0;
+  for (const session of sessions) {
+    const saved = statusMarks(session.marks);
+    for (const [id, status] of Object.entries(saved)) {
+      if (status === "มา" && Object.prototype.hasOwnProperty.call(historyPresentMap, id)) {
+        historyPresentMap[id] += 1;
+      }
+    }
+  }
+  return {
+    itemId: item.id, year: ctx.year, day,
+    statsCalculated: true, calculatedAt: new Date().toISOString(),
+    sessionCount: sessions.length, historyPresentMap,
+  };
+}
+
 function fail(e: unknown) {
   if (e instanceof Denied) return reply({ error: e.message }, e.status);
   console.error("SA42 uniform attendance failed:", e instanceof Error ? e.message : "unknown");
@@ -285,6 +306,9 @@ export async function GET(req: NextRequest) {
     }
     const selected = selectItem(ctx, id);
     const day = checkedDate(req.nextUrl.searchParams.get("date") || undefined, ctx.year);
+    if (req.nextUrl.searchParams.get("stats") === "1") {
+      return timedReply(await cumulativeStats(ctx, selected, day));
+    }
     return timedReply(await detail(ctx, selected, day, req.nextUrl.searchParams.get("fresh") !== "1"));
   } catch (e) { return fail(e); }
 }
