@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import Swal from "sweetalert2";
 import { supabase } from "@/lib/supabase";
 
@@ -29,8 +30,6 @@ type UnitChoice = {
   level_3: string | null;
 };
 
-// SA55.10.19: One student per row; native select allows a single full-width
-// touch target on iOS/iPadOS, without four large buttons per student.
 function UniformStatusSelect({
   id,
   name,
@@ -73,6 +72,10 @@ function UniformStatusSelect({
 }
 
 export default function TeacherUniformPage() {
+  const pathname = usePathname();
+  const isAppMode = pathname?.startsWith("/ckw-activity") ?? false;
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const [searchTeacher, setSearchTeacher] = useState("");
   const [isAdminViewer, setIsAdminViewer] = useState(false);
   const [identityError, setIdentityError] = useState("");
@@ -93,7 +96,6 @@ export default function TeacherUniformPage() {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
 
-  // Only changed students are sent to SA42's revision-checked, merge-safe RPC.
   const pendingIds = useRef<Set<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const account = useRef<string | null | undefined>(undefined);
@@ -113,16 +115,13 @@ export default function TeacherUniformPage() {
   const [duplicateCollapsed, setDuplicateCollapsed] = useState(0);
   const loadRequestId = useRef(0);
 
-  // ตัวกรองย่อย ระดับ 1, 2, 3
   const [selectedL1, setSelectedL1] = useState<string>("ALL");
   const [selectedL2, setSelectedL2] = useState<string>("ALL");
   const [selectedL3, setSelectedL3] = useState<string>("ALL");
 
   const [attendanceStatus, setAttendanceStatus] = useState<{ [key: string]: string }>({});
 
-  // สถิติมาเรียนสะสมย้อนหลังของนักเรียนแต่ละคน { student_key: totalPresentCount }
   const [historyPresentMap, setHistoryPresentMap] = useState<{ [key: string]: number }>({});
-  // SA55.10.17: Cumulative stats are optional, never a prerequisite for check-in.
   const [statsLoaded, setStatsLoaded] = useState(false);
   const [statsLoading, setStatsLoading] = useState(false);
   const [statsError, setStatsError] = useState("");
@@ -664,35 +663,46 @@ export default function TeacherUniformPage() {
     (s) => attendanceStatus[s.id] === "ลา" || attendanceStatus[s.id] === "ป่วย"
   ).length;
   const absentCount = displayedStudents.filter((s) => attendanceStatus[s.id] === "ขาด").length;
+  const waitingCount = displayedStudents.filter((s) => !VALID_STATUSES.has(attendanceStatus[s.id])).length;
 
   return (
     <div className="min-h-screen bg-slate-50 px-2 py-2 font-sans text-slate-800 sm:px-4 sm:py-3">
       <div className="mx-auto max-w-7xl space-y-2">
-        {/* SA-45 compact two-row control bar */}
-        <section
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm"
-          aria-label="เลือกกิจกรรมและวันที่เช็คชื่อ"
-        >
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <Link href="/" className="shrink-0 text-xs font-semibold text-red-700 hover:underline">
-              ← กลับหน้าหลักระบบกิจกรรม
-            </Link>
-            <h1 className="shrink-0 text-sm font-extrabold text-slate-900 sm:text-base">
-              ⚜️ เช็คชื่อกิจกรรมเครื่องแบบ
-            </h1>
-            <Link
-              href="/teacher/uniform/evaluation"
-              prefetch={false}
-              className="shrink-0 rounded-lg border border-red-200 bg-white px-2 py-1 text-xs font-bold text-red-800 hover:bg-red-50"
-            >
-              ประเมิน ผ/มผ
-            </Link>
-            <span className="min-w-0 truncate text-[11px] text-slate-500" title={searchTeacher}>
-              {searchTeacher || (loading ? "กำลังตรวจสอบครู..." : "บัญชีครู")}
-              {academicYear ? ` · ${academicYear}` : ""}
-              {isAdminViewer ? " · แอดมิน" : ""}
-            </span>
-            <div className="ml-auto flex items-center gap-2">
+        {/* ==================== CONTROL BAR ==================== */}
+        {isAppMode ? (
+          /* โหมดแอปฯ มือถือ: สะอาดที่สุด เหลือแค่ กิจกรรม + วันที่ + ปุ่มแฮมเบอร์เกอร์ 3 ขีด */
+          <section
+            className="relative rounded-xl border border-slate-200 bg-white p-2 shadow-sm"
+            aria-label="เลือกกิจกรรมและวันที่เช็คชื่อ"
+          >
+            <div className="flex items-center gap-1.5">
+              {assignedActivities.length > 1 ? (
+                <select
+                  aria-label="เลือกกิจกรรมเครื่องแบบ"
+                  value={selectedActivity?.id || ""}
+                  onChange={(e) => {
+                    const act = assignedActivities.find((a) => a.id === e.currentTarget.value);
+                    if (act) void handleSelectActivity(act);
+                  }}
+                  disabled={loading || saving}
+                  className="min-h-10 min-w-0 flex-1 touch-manipulation rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-bold text-slate-900 disabled:opacity-50"
+                >
+                  {assignedActivities.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.activity_name} ({a.grade_level})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="min-w-0 flex-1 truncate px-1 text-sm font-bold text-slate-900">
+                  {selectedActivity
+                    ? `${selectedActivity.activity_name} (${selectedActivity.grade_level})`
+                    : loading
+                    ? "กำลังโหลด..."
+                    : "เช็กชื่อเครื่องแบบ"}
+                </div>
+              )}
+
               <input
                 type="date"
                 aria-label="วันที่เช็คชื่อ"
@@ -700,179 +710,307 @@ export default function TeacherUniformPage() {
                 disabled={loading || saving}
                 max={maxAttendanceDate || undefined}
                 onChange={(e) => void handleDateChange(e.target.value)}
-                className="min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-red-400"
+                className="min-h-10 w-[124px] shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800"
               />
+
               <button
                 type="button"
-                aria-label="รีเฟรชข้อมูล"
-                title="รีเฟรชข้อมูล"
-                disabled={loading || saving}
-                onClick={() => void loadIdentity(attendanceDate, true)}
-                className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
+                aria-label="เมนูเพิ่มเติม"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen((prev) => !prev)}
+                className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-lg font-bold text-slate-700 active:bg-slate-200"
               >
-                ↻
+                {menuOpen ? "✕" : "☰"}
+                {(unmatched > 0 || reviewCount > 0) && !menuOpen && (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-600" />
+                )}
               </button>
             </div>
-          </div>
 
-          {assignedActivities.length > 1 && (
-            <div className="mt-2 grid grid-cols-[minmax(0,1fr)] items-center gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[auto_minmax(0,400px)_1fr]">
-              <span className="text-xs font-semibold text-slate-600">กิจกรรม/ระดับชั้น</span>
-              <select
-                aria-label="เลือกกิจกรรมเครื่องแบบ"
-                value={selectedActivity?.id || ""}
-                onChange={(e) => {
-                  const act = assignedActivities.find((a) => a.id === e.currentTarget.value);
-                  if (act) void handleSelectActivity(act);
-                }}
-                disabled={loading || saving}
-                className="min-h-11 w-full min-w-0 touch-manipulation rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50"
+            {/* เมนู 3 ขีด (ซ่อนเมนูรองทั้งหมดไว้ที่นี่) */}
+            {menuOpen && (
+              <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2 text-xs">
+                <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
+                  <span className="truncate">
+                    {searchTeacher || "บัญชีครู"}
+                    {academicYear ? ` · ปี ${academicYear}` : ""}
+                    {isAdminViewer ? " · แอดมิน" : ""}
+                  </span>
+                  {savedAt && (
+                    <span className="shrink-0 font-semibold text-emerald-700">
+                      บันทึก {new Date(savedAt).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Link
+                    href="/teacher/uniform/evaluation"
+                    prefetch={false}
+                    onClick={() => setMenuOpen(false)}
+                    className="flex min-h-10 items-center justify-center rounded-lg border border-red-200 bg-red-50/60 px-2 font-bold text-red-800"
+                  >
+                    ประเมิน ผ/มผ
+                  </Link>
+
+                  <button
+                    type="button"
+                    disabled={loading || saving || manageBusy || !historyLoaded || !!loadError}
+                    onClick={() => {
+                      setManageOpen((prev) => !prev);
+                      setManageRow(null);
+                      setManageReason("");
+                      setMenuOpen(false);
+                    }}
+                    className="flex min-h-10 items-center justify-center rounded-lg bg-slate-800 px-2 font-semibold text-white disabled:opacity-50"
+                  >
+                    {manageOpen ? "ปิดจัดการทะเบียน" : `จัดการทะเบียน${unmatched ? ` (${unmatched})` : ""}`}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={loading || saving || statsLoading || manageBusy || !historyLoaded || !!loadError}
+                    onClick={() => {
+                      void loadStatistics();
+                      setMenuOpen(false);
+                    }}
+                    className="flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-2 font-semibold text-slate-800 disabled:opacity-50"
+                  >
+                    {statsLoading ? "กำลังคำนวณ..." : statsLoaded ? "↻ คำนวณเวลาเรียนใหม่" : "ดูเวลาเรียนสะสม"}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={loading || saving}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void loadIdentity(attendanceDate, true);
+                    }}
+                    className="flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-2 font-semibold text-slate-800 disabled:opacity-50"
+                  >
+                    ↻ รีเฟรชข้อมูล
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {identityError && (
+              <p role="alert" className="mt-2 rounded-lg bg-red-50 px-2.5 py-1.5 text-xs text-red-800">
+                {identityError}
+              </p>
+            )}
+            {needsLogin && (
+              <Link href="/login" className="mt-2 inline-block rounded-lg bg-red-700 px-3 py-1.5 text-xs font-bold text-white">
+                เข้าสู่ระบบ
+              </Link>
+            )}
+            {!loading && hasSearched && !assignedActivities.length && (
+              <p className="mt-2 text-xs text-amber-800">ไม่พบกิจกรรมเครื่องแบบที่บัญชีนี้ได้รับสิทธิ์</p>
+            )}
+          </section>
+        ) : (
+          /* โหมดเดสก์ท็อป: แสดงแถบควบคุมเต็มรูปแบบเหมือนเดิม */
+          <section
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 shadow-sm"
+            aria-label="เลือกกิจกรรมและวันที่เช็คชื่อ"
+          >
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Link href="/" className="shrink-0 text-xs font-semibold text-red-700 hover:underline">
+                ← กลับหน้าหลักระบบกิจกรรม
+              </Link>
+              <h1 className="shrink-0 text-sm font-extrabold text-slate-900 sm:text-base">
+                ⚜️ เช็คชื่อกิจกรรมเครื่องแบบ
+              </h1>
+              <Link
+                href="/teacher/uniform/evaluation"
+                prefetch={false}
+                className="shrink-0 rounded-lg border border-red-200 bg-white px-2 py-1 text-xs font-bold text-red-800 hover:bg-red-50"
               >
-                {assignedActivities.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.activity_name} ({a.grade_level})
-                  </option>
-                ))}
-              </select>
-              <span className="text-[11px] text-slate-500 sm:text-right">เลือกกิจกรรมที่ได้รับสิทธิ์</span>
+                ประเมิน ผ/มผ
+              </Link>
+              <span className="min-w-0 truncate text-[11px] text-slate-500" title={searchTeacher}>
+                {searchTeacher || (loading ? "กำลังตรวจสอบครู..." : "บัญชีครู")}
+                {academicYear ? ` · ${academicYear}` : ""}
+                {isAdminViewer ? " · แอดมิน" : ""}
+              </span>
+              <div className="ml-auto flex items-center gap-2">
+                <input
+                  type="date"
+                  aria-label="วันที่เช็คชื่อ"
+                  value={attendanceDate}
+                  disabled={loading || saving}
+                  max={maxAttendanceDate || undefined}
+                  onChange={(e) => void handleDateChange(e.target.value)}
+                  className="min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-red-400"
+                />
+                <button
+                  type="button"
+                  aria-label="รีเฟรชข้อมูล"
+                  title="รีเฟรชข้อมูล"
+                  disabled={loading || saving}
+                  onClick={() => void loadIdentity(attendanceDate, true)}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
+                >
+                  ↻
+                </button>
+              </div>
             </div>
-          )}
 
-          {assignedActivities.length === 1 && selectedActivity && (
-            <p className="mt-1 truncate text-xs font-semibold text-slate-600">
-              {selectedActivity.activity_name} ({selectedActivity.grade_level}) · ทุกหน่วย
-            </p>
-          )}
-          {identityError && (
-            <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
-              {identityError}
-            </p>
-          )}
-          {needsLogin && (
-            <Link href="/login" className="mt-2 inline-block rounded-lg bg-red-700 px-3 py-1.5 text-xs font-bold text-white">
-              เข้าสู่ระบบ
-            </Link>
-          )}
-          {reviewCount > 0 && (
-            <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              มี {reviewCount} รายการมอบหมายให้ตรวจสอบกับแอดมิน
-            </p>
-          )}
-          {loading && (
-            <p role="status" className="mt-2 text-xs text-slate-500">
-              กำลังโหลดรายชื่อและข้อมูลการเช็คชื่อ...
-            </p>
-          )}
-          {!loading && hasSearched && !assignedActivities.length && (
-            <p className="mt-2 text-xs text-amber-800">ไม่พบกิจกรรมเครื่องแบบที่บัญชีนี้ได้รับสิทธิ์</p>
-          )}
-        </section>
+            {assignedActivities.length > 1 && (
+              <div className="mt-2 grid grid-cols-[minmax(0,1fr)] items-center gap-2 border-t border-slate-100 pt-2 sm:grid-cols-[auto_minmax(0,400px)_1fr]">
+                <span className="text-xs font-semibold text-slate-600">กิจกรรม/ระดับชั้น</span>
+                <select
+                  aria-label="เลือกกิจกรรมเครื่องแบบ"
+                  value={selectedActivity?.id || ""}
+                  onChange={(e) => {
+                    const act = assignedActivities.find((a) => a.id === e.currentTarget.value);
+                    if (act) void handleSelectActivity(act);
+                  }}
+                  disabled={loading || saving}
+                  className="min-h-11 w-full min-w-0 touch-manipulation rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-900 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:opacity-50"
+                >
+                  {assignedActivities.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.activity_name} ({a.grade_level})
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[11px] text-slate-500 sm:text-right">เลือกกิจกรรมที่ได้รับสิทธิ์</span>
+              </div>
+            )}
 
-        {!selectedActivity && assignedActivities.length > 0 && !loading && (
-          <p className="text-sm text-slate-500">กำลังเปิดรายชื่อนักเรียนของกิจกรรมที่ได้รับสิทธิ์...</p>
+            {assignedActivities.length === 1 && selectedActivity && (
+              <p className="mt-1 truncate text-xs font-semibold text-slate-600">
+                {selectedActivity.activity_name} ({selectedActivity.grade_level}) · ทุกหน่วย
+              </p>
+            )}
+            {identityError && (
+              <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
+                {identityError}
+              </p>
+            )}
+            {needsLogin && (
+              <Link href="/login" className="mt-2 inline-block rounded-lg bg-red-700 px-3 py-1.5 text-xs font-bold text-white">
+                เข้าสู่ระบบ
+              </Link>
+            )}
+            {reviewCount > 0 && (
+              <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                มี {reviewCount} รายการมอบหมายให้ตรวจสอบกับแอดมิน
+              </p>
+            )}
+            {loading && (
+              <p role="status" className="mt-2 text-xs text-slate-500">
+                กำลังโหลดรายชื่อและข้อมูลการเช็คชื่อ...
+              </p>
+            )}
+            {!loading && hasSearched && !assignedActivities.length && (
+              <p className="mt-2 text-xs text-amber-800">ไม่พบกิจกรรมเครื่องแบบที่บัญชีนี้ได้รับสิทธิ์</p>
+            )}
+          </section>
         )}
 
-        {/* Attendance table */}
+        {/* ==================== MAIN CONTENT ==================== */}
         {selectedActivity && (
           <section
             className="space-y-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm sm:p-3"
             aria-label="รายชื่อนักเรียนและเช็คชื่อ"
           >
+            {/* ตัวกรอง กลุ่ม/กอง/หมู่ */}
             {(l1Options.length > 1 || l2Options.length > 1 || l3Options.length > 1) && (
               <div
-                className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-sm"
+                className={
+                  isAppMode
+                    ? "grid grid-cols-3 gap-1.5"
+                    : "rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-sm"
+                }
                 aria-label="กรองกลุ่ม กอง หมู่"
               >
-                <p className="mb-2 font-bold text-emerald-950">
-                  ⚙️ กรอง{levelLabels.l1}/{levelLabels.l2}
-                  {levelLabels.l3 ? `/${levelLabels.l3}` : ""}
-                </p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <label className="block min-w-0 text-xs font-semibold text-slate-700">
-                    {levelLabels.l1}
-                    <select
-                      aria-label={`เลือก${levelLabels.l1}`}
-                      value={selectedL1}
-                      disabled={loading || saving}
-                      onChange={(e) => {
-                        setSelectedL1(e.currentTarget.value);
-                        setSelectedL2("ALL");
-                        setSelectedL3("ALL");
-                      }}
-                      className="mt-1 min-h-11 w-full min-w-0 touch-manipulation rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 disabled:opacity-50"
-                    >
-                      <option value="ALL">ทุก{levelLabels.l1}</option>
-                      {l1Options.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt === "EMPTY" || opt === "-" ? "ยังไม่ระบุ" : opt}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="block min-w-0 text-xs font-semibold text-slate-700">
-                    {levelLabels.l2}
-                    <select
-                      aria-label={`เลือก${levelLabels.l2}`}
-                      value={selectedL2}
-                      disabled={loading || saving}
-                      onChange={(e) => {
-                        setSelectedL2(e.currentTarget.value);
-                        setSelectedL3("ALL");
-                      }}
-                      className="mt-1 min-h-11 w-full min-w-0 touch-manipulation rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 disabled:opacity-50"
-                    >
-                      <option value="ALL">ทุก{levelLabels.l2}</option>
-                      {l2Options.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt === "EMPTY" || opt === "-" ? "ยังไม่ระบุ" : opt}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                {!isAppMode && (
+                  <p className="mb-2 font-bold text-emerald-950">
+                    ⚙️ กรอง{levelLabels.l1}/{levelLabels.l2}
+                    {levelLabels.l3 ? `/${levelLabels.l3}` : ""}
+                  </p>
+                )}
+
+                <div className={isAppMode ? "contents" : "grid grid-cols-1 gap-2 sm:grid-cols-3"}>
+                  <select
+                    aria-label={`เลือก${levelLabels.l1}`}
+                    value={selectedL1}
+                    disabled={loading || saving}
+                    onChange={(e) => {
+                      setSelectedL1(e.currentTarget.value);
+                      setSelectedL2("ALL");
+                      setSelectedL3("ALL");
+                    }}
+                    className="min-h-10 w-full min-w-0 touch-manipulation rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:opacity-50"
+                  >
+                    <option value="ALL">ทุก{levelLabels.l1}</option>
+                    {l1Options.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt === "EMPTY" || opt === "-" ? "ยังไม่ระบุ" : opt}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label={`เลือก${levelLabels.l2}`}
+                    value={selectedL2}
+                    disabled={loading || saving}
+                    onChange={(e) => {
+                      setSelectedL2(e.currentTarget.value);
+                      setSelectedL3("ALL");
+                    }}
+                    className="min-h-10 w-full min-w-0 touch-manipulation rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:opacity-50"
+                  >
+                    <option value="ALL">ทุก{levelLabels.l2}</option>
+                    {l2Options.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt === "EMPTY" || opt === "-" ? "ยังไม่ระบุ" : opt}
+                      </option>
+                    ))}
+                  </select>
+
                   {levelLabels.l3 && (
-                    <label className="block min-w-0 text-xs font-semibold text-slate-700">
-                      {levelLabels.l3}
-                      <select
-                        aria-label={`เลือก${levelLabels.l3}`}
-                        value={selectedL3}
-                        disabled={loading || saving}
-                        onChange={(e) => setSelectedL3(e.currentTarget.value)}
-                        className="mt-1 min-h-11 w-full min-w-0 touch-manipulation rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 disabled:opacity-50"
-                      >
-                        <option value="ALL">ทุก{levelLabels.l3}</option>
-                        {l3Options.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt === "EMPTY" || opt === "-" ? "ยังไม่ระบุ" : opt}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                    <select
+                      aria-label={`เลือก${levelLabels.l3}`}
+                      value={selectedL3}
+                      disabled={loading || saving}
+                      onChange={(e) => setSelectedL3(e.currentTarget.value)}
+                      className="min-h-10 w-full min-w-0 touch-manipulation rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 disabled:opacity-50"
+                    >
+                      <option value="ALL">ทุก{levelLabels.l3}</option>
+                      {l3Options.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt === "EMPTY" || opt === "-" ? "ยังไม่ระบุ" : opt}
+                        </option>
+                      ))}
+                    </select>
                   )}
                 </div>
-                <p className="mt-2 text-xs text-emerald-900">
-                  แสดง {displayedStudents.length} คน · เลือกเฉพาะหน่วยที่ต้องเช็ก แล้วกด “เช็กมาทั้งหมด” หรือเช็กทีละคนได้
-                </p>
               </div>
             )}
 
-            {duplicateCollapsed > 0 && (
+            {!isAppMode && duplicateCollapsed > 0 && (
               <p role="status" className="rounded-xl bg-sky-50 p-3 text-sm text-sky-800">
-                รวมรายการซ้ำในหน่วยเดียวกัน {duplicateCollapsed} แถวเพื่อแสดงนักเรียนคนละหนึ่งครั้งเท่านั้น ไม่ได้ลบข้อมูลในฐานข้อมูล
+                รวมรายการซ้ำในหน่วยเดียวกัน {duplicateCollapsed} แถวเพื่อแสดงนักเรียนคนละหนึ่งครั้งเท่านั้น
               </p>
             )}
-            {unmatched > 0 && (
+            {!isAppMode && unmatched > 0 && (
               <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-                พบ {unmatched} แถวที่ต้องตรวจทะเบียน ระบบตัดออกจากการเช็กชื่อชั่วคราว แต่สามารถบันทึกนักเรียนที่ตรวจผ่าน{" "}
-                {students.length} คนได้แล้ว · กด “จัดการทะเบียน” เพื่อแก้ไขรายการ
+                พบ {unmatched} แถวที่ต้องตรวจทะเบียน · กด “จัดการทะเบียน” เพื่อแก้ไขรายการ
               </p>
             )}
 
-            {historyLoaded && !loadError && (
+            {/* จัดการทะเบียน (CRUD): โหมดแอปฯ จะซ่อนกล่องนี้ไว้จนกว่าจะกดเปิดจากเมนู ☰ หรือกดปุ่มแก้สังกัด */}
+            {historyLoaded && !loadError && (!isAppMode || manageOpen) && (
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-bold text-slate-900">จัดการทะเบียนกิจกรรมเครื่องแบบ (CRUD)</h2>
-                    <p className="text-xs text-slate-600">แก้ไขเฉพาะกิจกรรมและชั้นที่ครูได้รับสิทธิ์ · บันทึกประวัติทุกครั้ง</p>
+                    <h2 className="text-sm font-bold text-slate-900">จัดการทะเบียนกิจกรรมเครื่องแบบ</h2>
+                    {!isAppMode && (
+                      <p className="text-xs text-slate-600">แก้ไขเฉพาะกิจกรรมและชั้นที่ครูได้รับสิทธิ์ · บันทึกประวัติทุกครั้ง</p>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -882,9 +1020,9 @@ export default function TeacherUniformPage() {
                       setManageRow(null);
                       setManageReason("");
                     }}
-                    className="min-h-11 rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    className="min-h-10 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
                   >
-                    {manageOpen ? "ปิดจัดการทะเบียน" : `จัดการทะเบียน${unmatched ? ` · ต้องตรวจ ${unmatched}` : ""}`}
+                    {manageOpen ? "ปิด" : `จัดการทะเบียน${unmatched ? ` · ${unmatched}` : ""}`}
                   </button>
                 </div>
 
@@ -894,7 +1032,7 @@ export default function TeacherUniformPage() {
                       <button
                         type="button"
                         onClick={() => openRosterManager("create")}
-                        className="min-h-11 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-bold text-white"
+                        className="min-h-10 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white"
                       >
                         + เพิ่มนักเรียนจากทะเบียนกลาง
                       </button>
@@ -902,34 +1040,28 @@ export default function TeacherUniformPage() {
                         <button
                           type="button"
                           onClick={() => openRosterManager("delete", manageRow)}
-                          className="min-h-11 rounded-lg border border-rose-400 px-3 py-2 text-sm font-bold text-rose-800"
+                          className="min-h-10 rounded-lg border border-rose-400 px-3 py-1.5 text-xs font-bold text-rose-800"
                         >
-                          ลบรายการที่เลือก (เมื่อไม่มีประวัติ)
+                          ลบรายการที่เลือก
                         </button>
                       )}
                     </div>
 
                     {issues.length > 0 && (
                       <div className="space-y-2">
-                        <p className="text-sm font-bold text-amber-900">
-                          รายการผิดปกติ {issues.length} แถว (ไม่ถูกบันทึกเช็กชื่ออัตโนมัติ)
-                        </p>
-                        <div className="max-h-64 space-y-2 overflow-y-auto">
+                        <p className="text-xs font-bold text-amber-900">รายการผิดปกติ {issues.length} แถว</p>
+                        <div className="max-h-60 space-y-2 overflow-y-auto">
                           {issues.map((issue) => (
-                            <div key={issue.rowId} className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm">
+                            <div key={issue.rowId} className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs">
                               <div>
                                 <b>{issue.studentCode || "ไม่มีรหัส"}</b> · {issue.displayName || issue.masterName || "ไม่พบชื่อ"} ·{" "}
                                 {issue.reason}
                               </div>
-                              <div className="mt-1 text-xs text-slate-700">
-                                ข้อมูลกิจกรรม: ม.{issue.grade}/{issue.room} · ทะเบียนกลาง: {issue.masterName || "ไม่พบ"}{" "}
-                                {issue.masterRoom ? `/ห้อง ${issue.masterRoom}` : ""}
-                              </div>
-                              <div className="mt-2 flex flex-wrap gap-2">
+                              <div className="mt-1.5 flex flex-wrap gap-2">
                                 {issue.canUpdate && (
                                   <button
                                     type="button"
-                                    className="min-h-11 rounded-lg bg-blue-700 px-3 py-2 text-sm font-bold text-white"
+                                    className="min-h-9 rounded-lg bg-blue-700 px-2.5 py-1 font-bold text-white"
                                     onClick={() => openRosterManager("update", issue)}
                                   >
                                     แก้ให้ตรงทะเบียนกลาง
@@ -937,7 +1069,7 @@ export default function TeacherUniformPage() {
                                 )}
                                 <button
                                   type="button"
-                                  className="min-h-11 rounded-lg border border-rose-300 px-3 py-2 text-sm font-bold text-rose-800"
+                                  className="min-h-9 rounded-lg border border-rose-300 px-2.5 py-1 font-bold text-rose-800"
                                   onClick={() => openRosterManager("delete", issue)}
                                 >
                                   ตรวจ/ถอนรายการ
@@ -950,33 +1082,33 @@ export default function TeacherUniformPage() {
                     )}
 
                     <div className="grid gap-2 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2">
-                      <div className="text-sm font-bold sm:col-span-2">
+                      <div className="text-xs font-bold sm:col-span-2">
                         {manageAction === "create"
                           ? "เพิ่มรายการใหม่"
                           : manageAction === "update"
-                          ? "แก้ไขสังกัด/ข้อมูลให้ตรงทะเบียนกลาง"
+                          ? "แก้ไขสังกัด"
                           : "ลบรายการที่ไม่มีประวัติเช็กชื่อ"}
                       </div>
                       <label className="block text-xs font-bold text-slate-700">
-                        รหัสนักเรียนจากทะเบียนกลาง
+                        รหัสนักเรียน
                         <input
                           inputMode="numeric"
                           value={manageCode}
                           disabled={manageAction !== "create" || manageBusy}
                           onChange={(e) => setManageCode(e.target.value)}
-                          className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2 text-base text-slate-900"
+                          className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
                           placeholder="เช่น 32556"
                           maxLength={13}
                         />
                       </label>
                       {manageAction !== "delete" && (
                         <label className="block text-xs font-bold text-slate-700">
-                          สังกัดกลุ่ม/กอง/หมู่ (เลือกจากหน่วยจริง)
+                          สังกัดกลุ่ม/กอง/หมู่
                           <select
                             aria-label="เลือกสังกัดที่จะบันทึก"
                             value={manageUnit}
                             onChange={(e) => setManageUnit(e.currentTarget.value)}
-                            className="mt-1 min-h-11 w-full touch-manipulation rounded-lg border border-slate-300 bg-white p-2 text-base text-slate-900"
+                            className="mt-1 min-h-10 w-full touch-manipulation rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
                           >
                             <option value="">— เลือกสังกัด —</option>
                             {unitOptions.map((u, i) => (
@@ -994,13 +1126,10 @@ export default function TeacherUniformPage() {
                           maxLength={300}
                           rows={2}
                           onChange={(e) => setManageReason(e.target.value)}
-                          className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-base text-slate-900"
-                          placeholder="ระบุเหตุผล เช่น ข้อมูลชั้น/ห้องไม่ตรงทะเบียนกลาง"
+                          className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900"
+                          placeholder="ระบุเหตุผล เช่น ย้ายหมู่/ย้ายกอง"
                         />
                       </label>
-                      <p className="text-xs text-slate-600 sm:col-span-2">
-                        ชื่อ ชั้น ห้อง เลขที่อ้างอิงทะเบียนกลางเสมอ ไม่สามารถเปลี่ยนรหัสนักเรียนเดิมเองได้ · การลบถูกป้องกันหากมีประวัติเช็กชื่อ
-                      </p>
                       <button
                         type="button"
                         onClick={() => void commitRosterChange()}
@@ -1014,9 +1143,9 @@ export default function TeacherUniformPage() {
                           (manageAction !== "create" && !manageRow) ||
                           (manageAction !== "delete" && !manageUnit)
                         }
-                        className="min-h-12 rounded-lg bg-red-800 px-4 py-2 font-bold text-white disabled:bg-slate-300 disabled:text-slate-600 sm:col-span-2"
+                        className="min-h-11 rounded-lg bg-red-800 px-4 py-2 text-sm font-bold text-white disabled:bg-slate-300 disabled:text-slate-600 sm:col-span-2"
                       >
-                        {manageBusy ? "กำลังบันทึกทะเบียน..." : "ยืนยันแก้ไขทะเบียน"}
+                        {manageBusy ? "กำลังบันทึก..." : "ยืนยันแก้ไขทะเบียน"}
                       </button>
                     </div>
                   </div>
@@ -1025,81 +1154,55 @@ export default function TeacherUniformPage() {
             )}
 
             {loadError && (
-              <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-xs font-bold text-rose-800">
-                ⚠️ {loadError} — ยังไม่สามารถบันทึกได้
+              <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs font-bold text-rose-800">
+                ⚠️ {loadError}
               </div>
             )}
 
-            {!historyLoaded && !loading && !loadError && (
-              <p className="text-xs text-slate-500">กำลังเตรียมข้อมูลเช็คชื่อ...</p>
-            )}
-            {savedAt && (
-              <p className="text-xs font-semibold text-emerald-700">
-                บันทึกล่าสุด: {new Date(savedAt).toLocaleString("th-TH")} · รุ่นข้อมูล {sessionRevision}
-              </p>
-            )}
-
+            {/* แถบสรุปยอด + ปุ่มเช็กมาทั้งหมด */}
             {historyLoaded && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-100 px-1 pb-2 text-xs">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-0.5 text-xs">
                 <span className="font-extrabold text-slate-800">
-                  รายชื่อ {displayedStudents.length}/{students.length}
+                  {displayedStudents.length}/{students.length} คน
                 </span>
                 <span className="font-semibold text-emerald-700">มา {presentCount}</span>
                 <span className="font-semibold text-amber-700">ลา/ป่วย {leaveCount}</span>
                 <span className="font-semibold text-rose-700">ขาด {absentCount}</span>
-                <span className="font-semibold text-slate-500">
-                  รอเช็ค {displayedStudents.filter((s) => !VALID_STATUSES.has(attendanceStatus[s.id])).length}
-                </span>
-                {pendingCount > 0 && (
-                  <span className="font-semibold text-blue-800" role="status">
-                    แก้ไขรอบนี้ {pendingCount} คน (ยังไม่บันทึก)
-                  </span>
-                )}
+                <span className="font-semibold text-slate-500">รอ {waitingCount}</span>
+
                 <button
                   type="button"
                   onClick={handleMarkAllPresent}
                   disabled={attendanceDisabled || displayedStudents.length === 0}
-                  className="ml-auto min-h-11 touch-manipulation rounded-lg border border-emerald-300 bg-emerald-100 px-3 py-2 font-bold text-emerald-950 active:bg-emerald-200 disabled:opacity-50"
+                  className="ml-auto min-h-9 touch-manipulation rounded-lg border border-emerald-300 bg-emerald-100 px-2.5 py-1.5 font-bold text-emerald-950 active:bg-emerald-200 disabled:opacity-50"
                 >
-                  ✓ เช็คมาทั้งหมด ({displayedStudents.length})
+                  ✓ มาทั้งหมด ({displayedStudents.length})
                 </button>
-                <button
-                  type="button"
-                  onClick={() => void loadStatistics()}
-                  disabled={loading || saving || statsLoading || manageBusy}
-                  className="min-h-11 touch-manipulation rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-800 active:bg-slate-100 disabled:opacity-50"
-                >
-                  {statsLoading
-                    ? "กำลังคำนวณ..."
-                    : statsLoaded
-                    ? "↻ คำนวณเวลาเรียนใหม่"
-                    : "ดูเวลาเรียนสะสม (เมื่อต้องการ)"}
-                </button>
+
+                {!isAppMode && (
+                  <button
+                    type="button"
+                    onClick={() => void loadStatistics()}
+                    disabled={loading || saving || statsLoading || manageBusy}
+                    className="min-h-9 touch-manipulation rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800 active:bg-slate-100 disabled:opacity-50"
+                  >
+                    {statsLoading ? "กำลังคำนวณ..." : statsLoaded ? "↻ คำนวณเวลาเรียนใหม่" : "ดูเวลาเรียนสะสม"}
+                  </button>
+                )}
               </div>
             )}
 
             {statsError && (
-              <p role="alert" className="my-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
-                คำนวณเวลาเรียนไม่สำเร็จ: {statsError} — ยังเช็กชื่อและบันทึกตามปกติได้
-              </p>
-            )}
-            {statsLoaded && (
-              <p className="my-2 text-xs text-slate-500">
-                เวลาเรียนสะสมคำนวณ ณ{" "}
-                {statsCalculatedAt ? new Date(statsCalculatedAt).toLocaleString("th-TH") : "ขณะเรียกดู"}{" "}
-                ตามข้อมูลที่บันทึกแล้ว ไม่รวมรายการที่ยังไม่ได้กดบันทึก
-              </p>
-            )}
-            {!statsLoaded && !statsLoading && !loading && (
-              <p className="my-2 text-xs text-slate-500">
-                เช็กชื่อโดยไม่คำนวณสถิติสะสม หากต้องการดูจำนวนครั้งที่มาเรียนสะสมให้กด “ดูเวลาเรียนสะสม”
+              <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900">
+                คำนวณเวลาเรียนไม่สำเร็จ: {statsError}
               </p>
             )}
 
+            {/* ตาราง 1 คนต่อ 1 แถว */}
             {loading ? (
-              <p className="py-10 text-center text-xs text-slate-400">กำลังโหลดรายชื่อและสถานะเช็กชื่อของวันที่เลือก...</p>
+              <p className="py-10 text-center text-xs text-slate-400">กำลังโหลดรายชื่อ...</p>
             ) : displayedStudents.length === 0 ? (
-              <p className="py-10 text-center text-xs text-slate-400">ไม่พบนักเรียนตามเงื่อนไขตัวกรองที่เลือก</p>
+              <p className="py-10 text-center text-xs text-slate-400">ไม่พบนักเรียนตามตัวกรอง</p>
             ) : (
               <div
                 className="overflow-x-auto rounded-lg border border-slate-200 bg-white"
@@ -1107,7 +1210,7 @@ export default function TeacherUniformPage() {
               >
                 <table
                   className={`w-full ${
-                    statsLoaded ? "min-w-[540px]" : "min-w-[420px]"
+                    statsLoaded ? "min-w-[520px]" : "min-w-[380px]"
                   } table-fixed border-collapse text-left text-xs text-slate-800 sm:text-sm`}
                 >
                   <colgroup>
@@ -1141,7 +1244,7 @@ export default function TeacherUniformPage() {
                           เวลาเรียน
                         </th>
                       )}
-                      <th scope="col" className="px-1.5 py-2 text-center">
+                      <th scope="col" className="px-1 py-2 text-center">
                         แก้สังกัด
                       </th>
                     </tr>
@@ -1178,7 +1281,7 @@ export default function TeacherUniformPage() {
                             {historyPresentMap[s.id] ?? 0} ครั้ง
                           </td>
                         )}
-                        <td className="px-1.5 py-1.5 text-center">
+                        <td className="px-1 py-1.5 text-center">
                           <button
                             type="button"
                             aria-label={`แก้สังกัด ${s.name}`}
@@ -1200,7 +1303,7 @@ export default function TeacherUniformPage() {
                                 expected: s.expected,
                               })
                             }
-                            className="min-h-10 w-full touch-manipulation rounded-md border border-slate-300 bg-white px-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-40"
+                            className="min-h-10 w-full touch-manipulation rounded-md border border-slate-300 bg-white px-1 text-xs font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-40"
                           >
                             แก้สังกัด
                           </button>
@@ -1214,39 +1317,31 @@ export default function TeacherUniformPage() {
           </section>
         )}
 
-        {/* พื้นที่เผื่อท้ายหน้า ไม่ให้แถวสุดท้ายถูกแถบบันทึกบัง */}
-        {historyLoaded && selectedActivity && students.length > 0 && <div aria-hidden="true" className="h-36 sm:h-24" />}
+        {historyLoaded && selectedActivity && students.length > 0 && <div aria-hidden="true" className="h-28 sm:h-20" />}
       </div>
 
-      {/* Save bar */}
+      {/* แถบบันทึกด้านล่าง */}
       {historyLoaded && selectedActivity && students.length > 0 && (
         <div
-          className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-4 pt-2 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md sm:px-6"
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-3 pt-2 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md sm:px-6"
           style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
         >
-          <div className="mx-auto flex max-w-6xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <div className="min-w-0 text-center sm:text-left" aria-live="polite">
-              <p className="truncate text-xs font-bold text-slate-800 sm:text-sm">
-                💾 {`${selectedActivity.activity_name} (${selectedActivity.grade_level})`}
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <div className="min-w-0 text-left" aria-live="polite">
+              <p className="truncate text-xs font-bold text-slate-800">
+                เช็กแล้ว {students.filter((s) => VALID_STATUSES.has(attendanceStatus[s.id])).length}/{students.length} คน
               </p>
-              <p className="text-[11px] text-slate-600">
-                ปีการศึกษา {academicYear} · วันที่ {attendanceDate} · เช็กแล้ว{" "}
-                {students.filter((s) => VALID_STATUSES.has(attendanceStatus[s.id])).length}/{students.length} คน{" "}
-                {dirty ? `· รอบนี้ยังไม่บันทึก ${pendingCount} คน` : savedAt ? "· บันทึกแล้ว" : ""}
+              <p className="truncate text-[11px] text-slate-500">
+                {dirty ? `ยังไม่บันทึก ${pendingCount} คน` : savedAt ? "บันทึกแล้ว" : `วันที่ ${attendanceDate}`}
               </p>
-              {loadError && (
-                <p role="alert" className="text-[11px] font-semibold text-rose-700">
-                  อ่านข้อมูลผิดพลาด — ไม่สามารถบันทึกได้
-                </p>
-              )}
             </div>
             <button
               type="button"
               onClick={() => void saveAttendance()}
               disabled={attendanceDisabled || !dirty || pendingCount === 0}
-              className="min-h-12 w-full shrink-0 touch-manipulation rounded-xl bg-red-800 px-5 py-2 text-center text-base font-bold text-white shadow-md transition active:bg-red-950 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 sm:w-auto"
+              className="min-h-11 shrink-0 touch-manipulation rounded-xl bg-red-800 px-5 py-2 text-center text-sm font-bold text-white shadow-md transition active:bg-red-950 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
             >
-              {saving ? "กำลังบันทึก..." : `💾 บันทึกการเช็คชื่อ (${pendingCount} คน)`}
+              {saving ? "กำลังบันทึก..." : `💾 บันทึก (${pendingCount})`}
             </button>
           </div>
         </div>
