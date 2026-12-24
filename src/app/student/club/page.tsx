@@ -1,64 +1,51 @@
 "use client";
-import {saConfirm} from "@/lib/sa-dialog";
 
+import { saConfirm } from "@/lib/sa-dialog";
 import type { Identity } from "@/lib/sa-accounts";
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
-import ClubAdmissionCatalog, {
-  type AdmissionCatalogRow,
-} from "@/components/sa/ClubAdmissionCatalog";
+import ClubAdmissionCatalog, { type AdmissionCatalogRow } from "@/components/sa/ClubAdmissionCatalog";
 import ClubChoicePicker from "@/components/sa/ClubChoicePicker";
-import {
-  requestClub,
-  type ClubChoice,
-  type ClubRequest,
-} from "@/lib/sa-club-request-client";
+import { requestClub, type ClubChoice, type ClubRequest } from "@/lib/sa-club-request-client";
+
 const labels = {
   PENDING: "รอแอดมินตรวจสอบ",
   APPROVED: "อนุมัติแล้ว",
   REJECTED: "ไม่อนุมัติ",
 };
-function AdminAssign({
-  choice,
-  busy,
-}: {
-  choice: ClubChoice | null;
-  busy: boolean;
-}) {
+
+function AdminAssign({ choice, busy }: { choice: ClubChoice | null; busy: boolean }) {
   type Student = {
     student_id_card: string;
     full_name: string | null;
     grade_level: string | null;
     classroom: string | null;
   };
-  const [q, setQ] = useState(""),
-    [open, setOpen] = useState(false),
-    [rows, setRows] = useState<Student[]>([]),
-    [selected, setSelected] = useState<Student | null>(null),
-    [loading, setLoading] = useState(false),
-    [saving, setSaving] = useState(false),
-    [error, setError] = useState(""),
-    [notice, setNotice] = useState("");
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<Student[]>([]);
+  const [selected, setSelected] = useState<Student | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const lock = useRef(false);
+
   function beginSearch() {
     setLoading(true);
     setRows([]);
     setError("");
     setOpen(true);
   }
+
   useEffect(() => {
     if (!open) return;
     let active = true;
     const timer = setTimeout(() => {
       void requestClub<{ items: Student[] }>(
-        "?" + new URLSearchParams({ mode: "students", q: q.trim() }),
+        "?" + new URLSearchParams({ mode: "students", q: q.trim() })
       )
         .then((r) => {
           if (active) setRows(r.items);
@@ -75,6 +62,7 @@ function AdminAssign({
       active = false;
     };
   }, [q, open]);
+
   async function assign() {
     if (!selected || !choice || busy || lock.current) return;
     lock.current = true;
@@ -85,16 +73,15 @@ function AdminAssign({
       const { items: clubs } = await requestClub<{
         items: { order_no: number; condition_text: string | null }[];
       }>("?mode=admission-preview");
-      const rule = clubs.find(
-        (x) => x.order_no === choice.order_no,
-      )?.condition_text;
+      const rule = clubs.find((x) => x.order_no === choice.order_no)?.condition_text;
       if (!rule) throw new Error("ยังไม่ยืนยันเงื่อนไข");
       if (
-        !await saConfirm(
-          `ตรวจคุณสมบัติแล้วตามเงื่อนไข ${rule}\nยืนยันเพิ่ม ${selected.full_name} (${selected.student_id_card}) เข้า ${choice.club_name} ทันที? กรุณาตรวจจำนวนรับและคุณสมบัติก่อนยืนยัน`,
-        )
-      )
+        !(await saConfirm(
+          `ตรวจคุณสมบัติแล้วตามเงื่อนไข ${rule}\nยืนยันเพิ่ม ${selected.full_name} (${selected.student_id_card}) เข้า ${choice.club_name} ทันที? กรุณาตรวจจำนวนรับและคุณสมบัติก่อนยืนยัน`
+        ))
+      ) {
         return;
+      }
       await requestClub("", {
         action: "ASSIGN",
         verified_rule: rule,
@@ -114,9 +101,10 @@ function AdminAssign({
       setSaving(false);
     }
   }
+
   return (
     <div className="space-y-2 border-t pt-3">
-      <p className="font-semibold text-sm">เพิ่มนักเรียนเข้าชุมนุมโดยแอดมิน</p>
+      <p className="text-sm font-semibold">เพิ่มนักเรียนเข้าชุมนุมโดยแอดมิน</p>
       <p className="text-xs text-amber-800">
         บันทึกเข้าทะเบียนทันที ไม่ใช่คำขอรออนุมัติ เฉพาะนักเรียนที่ยังไม่มีชุมนุม
       </p>
@@ -127,11 +115,7 @@ function AdminAssign({
             aria-expanded={open}
             aria-controls="sa39-admin-students"
             aria-label="ค้นหานักเรียน"
-            value={
-              selected
-                ? `${selected.full_name} · ${selected.student_id_card}`
-                : q
-            }
+            value={selected ? `${selected.full_name} · ${selected.student_id_card}` : q}
             disabled={saving || busy}
             onFocus={() => {
               if (!selected && !open) beginSearch();
@@ -145,7 +129,7 @@ function AdminAssign({
               if (e.key === "Escape") setOpen(false);
             }}
             placeholder="ค้นหาชื่อหรือรหัสนักเรียน"
-            className="min-w-0 flex-1 p-3 rounded-lg"
+            className="min-w-0 flex-1 rounded-lg p-3"
           />
           <button
             type="button"
@@ -163,11 +147,7 @@ function AdminAssign({
           </button>
         </div>
         {open && (
-          <div
-            id="sa39-admin-students"
-            role="listbox"
-            className="max-h-64 overflow-auto rounded-lg border bg-white shadow"
-          >
+          <div id="sa39-admin-students" role="listbox" className="max-h-64 overflow-auto rounded-lg border bg-white shadow">
             {loading ? (
               <p className="p-3 text-sm">กำลังค้นหา...</p>
             ) : (
@@ -190,22 +170,18 @@ function AdminAssign({
                 </button>
               ))
             )}
-            {!loading && !rows.length && (
-              <p className="p-3 text-sm">ไม่พบรายชื่อ</p>
-            )}
-            <p className="p-2 text-xs text-slate-500">
-              แสดงสูงสุด 50 รายการ พิมพ์เพื่อค้นหาเพิ่มเติม
-            </p>
+            {!loading && !rows.length && <p className="p-3 text-sm">ไม่พบรายชื่อ</p>}
+            <p className="p-2 text-xs text-slate-500">แสดงสูงสุด 50 รายการ พิมพ์เพื่อค้นหาเพิ่มเติม</p>
           </div>
         )}
       </div>
       {error && (
-        <p role="alert" className="text-red-800 text-sm">
+        <p role="alert" className="text-sm text-red-800">
           {error}
         </p>
       )}
       {notice && (
-        <p role="status" className="text-emerald-700 text-sm">
+        <p role="status" className="text-sm text-emerald-700">
           {notice}
         </p>
       )}
@@ -222,23 +198,29 @@ function AdminAssign({
 }
 
 export default function StudentClubRequest() {
-  const [email, setEmail] = useState(""),
-    [request, setRequest] = useState<ClubRequest | null>(null),
-    [items, setItems] = useState<ClubChoice[] | null>(null),
-    [choice, setChoice] = useState<ClubChoice | null>(null),
-    [code, setCode] = useState(""),
-    [name, setName] = useState(""),
-    [reason, setReason] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("");
+  const pathname = usePathname();
+  const isAppMode = pathname?.startsWith("/ckw-activity") ?? false;
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const [email, setEmail] = useState("");
+  const [request, setRequest] = useState<ClubRequest | null>(null);
+  const [items, setItems] = useState<ClubChoice[] | null>(null);
+  const [choice, setChoice] = useState<ClubChoice | null>(null);
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const [catalogRows, setCatalogRows] = useState<AdmissionCatalogRow[]>([]);
   const [catalogError, setCatalogError] = useState("");
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [classInfo, setClassInfo] = useState("");
   const [admin, setAdmin] = useState(false);
-  const seq = useRef(0),
-    account = useRef<string | null>(null),
-    lock = useRef(false);
+
+  const seq = useRef(0);
+  const account = useRef<string | null>(null);
+  const lock = useRef(false);
+
   function clear() {
     ++seq.current;
     setClassInfo("");
@@ -256,6 +238,7 @@ export default function StudentClubRequest() {
     setError("");
     setBusy(false);
   }
+
   async function refresh() {
     const n = ++seq.current;
     setBusy(true);
@@ -270,42 +253,30 @@ export default function StudentClubRequest() {
         setRequest(null);
         return;
       }
-      const includeCatalog =
-        !email || data.session.user.email?.trim().toLowerCase() !== email;
+      const includeCatalog = !email || data.session.user.email?.trim().toLowerCase() !== email;
       const r = await requestClub<{
         catalog?: AdmissionCatalogRow[] | null;
         request: ClubRequest | null;
         email: string;
         admin?: boolean;
         student?: Identity;
-      }>(
-        "",
-        { action: "OPEN_CLUB", includeCatalog },
-        data.session.access_token,
-      );
+      }>("", { action: "OPEN_CLUB", includeCatalog }, data.session.access_token);
       if (n !== seq.current) return;
       if (!r.admin) {
         const student = r.student;
         if (!student) throw Error("ตรวจสอบทะเบียนนักเรียนไม่ได้");
         if (n !== seq.current) return;
-        if (student.code + "@chiangkham.ac.th" !== r.email)
+        if (student.code + "@chiangkham.ac.th" !== r.email) {
           throw new Error("บัญชีเปลี่ยน กรุณาโหลดใหม่");
+        }
         setCode(student.code);
         setName(student.name);
-        setClassInfo(
-          student.grade +
-            "/" +
-            student.room +
-            " · เลขที่ " +
-            (student.number ?? "–"),
-        );
+        setClassInfo(student.grade + "/" + student.room + " · เลขที่ " + (student.number ?? "–"));
       }
       if (n === seq.current) {
         if (includeCatalog) {
           setCatalogRows(r.catalog ?? []);
-          setCatalogError(
-            r.catalog ? "" : "อ่านรายการชุมนุมไม่สำเร็จ กรุณากดรีเฟรชรายการ",
-          );
+          setCatalogError(r.catalog ? "" : "อ่านรายการชุมนุมไม่สำเร็จ กรุณากดรีเฟรชรายการ");
           setChoice(null);
           setItems(null);
         }
@@ -324,19 +295,18 @@ export default function StudentClubRequest() {
       if (n === seq.current) setBusy(false);
     }
   }
+
   const openPage = useEffectEvent(() => void refresh());
   const invalidate = useCallback(() => {
     seq.current += 1;
   }, []);
+
   useEffect(() => {
     let timer = setTimeout(() => openPage(), 0);
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, s) => {
-      if (
-        event === "SIGNED_OUT" ||
-        (event === "SIGNED_IN" && s?.user.id !== account.current)
-      ) {
+      if (event === "SIGNED_OUT" || (event === "SIGNED_IN" && s?.user.id !== account.current)) {
         clear();
         account.current = s?.user.id ?? null;
         clearTimeout(timer);
@@ -349,14 +319,13 @@ export default function StudentClubRequest() {
       subscription.unsubscribe();
     };
   }, [invalidate]);
+
   function eligibleChoices(rows: AdmissionCatalogRow[]) {
     return rows
-      .filter(
-        (row) =>
-          ["OK", "REVIEW"].includes(row.eligibility) && Number(row.vacancy) > 0,
-      )
+      .filter((row) => ["OK", "REVIEW"].includes(row.eligibility) && Number(row.vacancy) > 0)
       .flatMap((row) => row.choices);
   }
+
   async function reloadCatalog(openPicker = false) {
     if (busy) return;
     const n = seq.current;
@@ -364,21 +333,15 @@ export default function StudentClubRequest() {
     setBusy(true);
     setCatalogError("");
     try {
-      const r = await requestClub<{ items: AdmissionCatalogRow[] }>(
-        "?mode=admission-preview",
-      );
+      const r = await requestClub<{ items: AdmissionCatalogRow[] }>("?mode=admission-preview");
       if (n !== seq.current) return;
       setCatalogRows(r.items);
       const choices = eligibleChoices(r.items);
       if (openPicker || items !== null) setItems(choices);
       setChoice((old) =>
         old
-          ? (choices.find(
-              (c) =>
-                c.order_no === old.order_no &&
-                c.source_title === old.source_title,
-            ) ?? null)
-          : null,
+          ? choices.find((c) => c.order_no === old.order_no && c.source_title === old.source_title) ?? null
+          : null
       );
     } catch (e) {
       if (n !== seq.current) return;
@@ -393,10 +356,12 @@ export default function StudentClubRequest() {
       }
     }
   }
+
   function catalog() {
     if (catalogError) void reloadCatalog(true);
     else setItems(eligibleChoices(catalogRows));
   }
+
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (
@@ -407,10 +372,10 @@ export default function StudentClubRequest() {
       !email ||
       request?.status === "PENDING" ||
       request?.status === "APPROVED"
-    )
+    ) {
       return;
-    if (!await saConfirm("ยืนยันส่งคำขอเข้าชุมนุม " + choice.club_name + " ใช่หรือไม่?"))
-      return;
+    }
+    if (!(await saConfirm("ยืนยันส่งคำขอเข้าชุมนุม " + choice.club_name + " ใช่หรือไม่?"))) return;
     const n = seq.current;
     lock.current = true;
     setBusy(true);
@@ -418,7 +383,6 @@ export default function StudentClubRequest() {
     try {
       await requestClub("", {
         action: "SUBMIT",
-
         reason,
         order_no: choice.order_no,
         source_title: choice.source_title,
@@ -430,36 +394,36 @@ export default function StudentClubRequest() {
         await refresh();
       }
     } catch (e) {
-      if (n === seq.current)
-        setError(e instanceof Error ? e.message : "ส่งคำขอไม่สำเร็จ");
+      if (n === seq.current) setError(e instanceof Error ? e.message : "ส่งคำขอไม่สำเร็จ");
     } finally {
       lock.current = false;
       if (n === seq.current) setBusy(false);
     }
   }
+
   return (
-    <main className="min-h-screen bg-slate-50 p-3 text-slate-800">
-      <div className="mx-auto max-w-4xl space-y-3">
-        <header className="rounded-xl bg-red-800 p-4 text-white">
-          <Link href="/" className="text-xs underline">
-            ← กลับหน้าหลัก
-          </Link>
-          <h1 className="text-xl font-bold">ขอเข้าชุมนุมหลังปิดรับสมัคร</h1>
-          <p className="text-xs">โรงเรียนเชียงคำวิทยาคม · ปีการศึกษา 2569</p>
-        </header>
+    <main className={isAppMode ? "min-h-0 bg-transparent text-slate-800" : "min-h-screen bg-slate-50 p-3 text-slate-800"}>
+      <div className="mx-auto max-w-4xl space-y-2.5">
+        {!isAppMode && (
+          <header className="rounded-xl bg-red-800 p-4 text-white">
+            <Link href="/" className="text-xs underline">
+              ← กลับหน้าหลัก
+            </Link>
+            <h1 className="text-xl font-bold">ขอเข้าชุมนุมหลังปิดรับสมัคร</h1>
+            <p className="text-xs">โรงเรียนเชียงคำวิทยาคม · ปีการศึกษา 2569</p>
+          </header>
+        )}
+
         {error && (
-          <p
-            role="alert"
-            className="rounded-lg bg-red-50 p-3 text-sm text-red-800"
-          >
+          <p role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-800 sm:text-sm">
             {error}
           </p>
         )}
+
         {!email ? (
-          <div className="rounded-xl border bg-white p-4 space-y-3">
+          <div className="space-y-3 rounded-xl border bg-white p-4">
             <p className="text-sm">
-              สำหรับนักเรียนย้ายมาใหม่ หรือยังไม่มีชุมนุม เข้าสู่ระบบด้วยบัญชี Google
-              ของโรงเรียนเพื่อส่งคำขอ
+              เข้าสู่ระบบด้วยบัญชี Google ของโรงเรียนเพื่อดูรายการชุมนุมและส่งคำขอ
             </p>
             {!busy && (
               <Link
@@ -467,32 +431,90 @@ export default function StudentClubRequest() {
                 href="/login?activity=student.club"
                 className="inline-block rounded-lg bg-red-700 px-4 py-2 font-bold text-white"
               >
-                เข้าสู่ระบบ Google / เปลี่ยนบัญชี
+                เข้าสู่ระบบ Google
               </Link>
             )}
-            {busy && <p className="text-sm">กำลังตรวจสอบบัญชี...</p>}
+            {busy && <p className="text-sm text-slate-500">กำลังตรวจสอบบัญชี...</p>}
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border p-3 text-sm">
-              <span>{email}</span>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void refresh()}
-                className="underline"
-              >
-                ตรวจสอบสถานะ
-              </button>
-            </div>
-            {!admin && (
-              <section className="rounded-xl border bg-white p-4">
-                <p className="font-semibold">{name}</p>
-                <p className="text-sm text-slate-600">
-                  รหัส {code} · {classInfo}
+            {isAppMode ? (
+              /* โหมดแอปฯ มือถือ: แถวเดียวกะทัดรัด + เมนู ☰ */
+              <section className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold text-slate-900">
+                      {admin ? "โหมดแอดมิน" : name || "นักเรียน"}
+                    </p>
+                    <p className="truncate text-[11px] text-slate-500">
+                      {admin ? email : `รหัส ${code} · ${classInfo}`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="เมนูเพิ่มเติม"
+                    aria-expanded={menuOpen}
+                    onClick={() => setMenuOpen((prev) => !prev)}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-lg font-bold text-slate-700 active:bg-slate-200"
+                  >
+                    {menuOpen ? "✕" : "☰"}
+                  </button>
+                </div>
+                {menuOpen && (
+                  <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2 text-xs">
+                    <p className="truncate px-1 text-[11px] text-slate-500">{email}</p>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void refresh();
+                      }}
+                      className="flex min-h-10 w-full items-center justify-center rounded-lg border border-slate-300 bg-white font-semibold text-slate-800 disabled:opacity-50"
+                    >
+                      ↻ ตรวจสอบสถานะ / รีเฟรช
+                    </button>
+                  </div>
+                )}
+              </section>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white p-3 text-sm">
+                  <span>{email}</span>
+                  <button type="button" disabled={busy} onClick={() => void refresh()} className="underline">
+                    ตรวจสอบสถานะ
+                  </button>
+                </div>
+                {!admin && (
+                  <section className="rounded-xl border bg-white p-4">
+                    <p className="font-semibold">{name}</p>
+                    <p className="text-sm text-slate-600">
+                      รหัส {code} · {classInfo}
+                    </p>
+                  </section>
+                )}
+              </>
+            )}
+
+            {request && (
+              <section className="space-y-1.5 rounded-xl border bg-white p-3.5 sm:p-4">
+                <h2 className="text-sm font-bold">คำขอล่าสุด</h2>
+                <p className="text-xs sm:text-sm">กลุ่มสมัคร: {request.source_title}</p>
+                <p
+                  className={
+                    request.status === "APPROVED"
+                      ? "text-sm font-bold text-emerald-700"
+                      : request.status === "REJECTED"
+                      ? "text-sm font-bold text-red-700"
+                      : "text-sm font-bold text-amber-700"
+                  }
+                >
+                  {labels[request.status]}
                 </p>
+                {request.decision_note && <p className="text-xs text-slate-600 sm:text-sm">{request.decision_note}</p>}
               </section>
             )}
+
             <ClubAdmissionCatalog
               key={email}
               source={{
@@ -508,39 +530,15 @@ export default function StudentClubRequest() {
                       setItems(all);
                       setChoice(c);
                       document
-                        .getElementById(
-                          admin ? "club-admin-form" : "club-request-form",
-                        )
+                        .getElementById(admin ? "club-admin-form" : "club-request-form")
                         ?.scrollIntoView({ behavior: "smooth" });
                     }
                   : undefined
               }
             />
-            {request && (
-              <section className="rounded-xl border bg-white p-4 space-y-2">
-                <h2 className="font-bold">คำขอล่าสุด</h2>
-                <p className="text-sm">กลุ่มสมัคร: {request.source_title}</p>
-                <p
-                  className={
-                    request.status === "APPROVED"
-                      ? "text-emerald-700 font-bold"
-                      : request.status === "REJECTED"
-                        ? "text-red-700 font-bold"
-                        : "text-amber-700 font-bold"
-                  }
-                >
-                  {labels[request.status]}
-                </p>
-                {request.decision_note && (
-                  <p className="text-sm">{request.decision_note}</p>
-                )}
-              </section>
-            )}
+
             {admin && (
-              <section
-                id="club-admin-form"
-                className="rounded-xl border bg-white p-4 space-y-3"
-              >
+              <section id="club-admin-form" className="space-y-3 rounded-xl border bg-white p-4">
                 <h2 className="font-bold text-red-800">โหมดแอดมิน</h2>
                 {process.env.NODE_ENV === "development" && (
                   <Link
@@ -550,9 +548,6 @@ export default function StudentClubRequest() {
                     ทดลองใช้งานในมุมมองนักเรียน (SA-40T)
                   </Link>
                 )}
-                <p className="text-sm">
-                  ดูรายการชุมนุม จัดการคำขอ หรือเพิ่มนักเรียนเข้าชุมนุมโดยตรงด้วยบัญชีปัจจุบัน
-                </p>
                 <Link
                   href="/admin/club-requests"
                   className="block rounded-lg bg-red-700 p-3 text-center font-bold text-white"
@@ -569,25 +564,14 @@ export default function StudentClubRequest() {
                     ดูรายการชุมนุม ▾
                   </button>
                 ) : (
-                  <ClubChoicePicker
-                    items={items}
-                    value={choice}
-                    onChange={setChoice}
-                    disabled={busy}
-                  />
+                  <ClubChoicePicker items={items} value={choice} onChange={setChoice} disabled={busy} />
                 )}
                 <AdminAssign choice={choice} busy={busy} />
               </section>
             )}
+
             {!admin && (!request || request.status === "REJECTED") && (
-              <form
-                id="club-request-form"
-                onSubmit={submit}
-                className="rounded-xl border bg-white p-4 space-y-3"
-              >
-                <p className="text-sm">
-                  ตรวจสอบข้อมูลนักเรียนด้านบนก่อนส่งคำขอ หากไม่ตรงกรุณาติดต่อแอดมิน
-                </p>
+              <form id="club-request-form" onSubmit={submit} className="space-y-3 rounded-xl border bg-white p-3.5 sm:p-4">
                 <p className="text-sm font-semibold">ชุมนุมที่ต้องการ</p>
                 {items === null ? (
                   <button
@@ -599,12 +583,7 @@ export default function StudentClubRequest() {
                     {busy ? "กำลังโหลด..." : "เลือกชุมนุมจากทะเบียน ▾"}
                   </button>
                 ) : (
-                  <ClubChoicePicker
-                    items={items}
-                    value={choice}
-                    onChange={setChoice}
-                    disabled={busy}
-                  />
+                  <ClubChoicePicker items={items} value={choice} onChange={setChoice} disabled={busy} />
                 )}
                 <label className="block text-sm font-semibold">
                   เหตุผล
@@ -615,19 +594,20 @@ export default function StudentClubRequest() {
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                     placeholder="เช่น ย้ายเข้าใหม่ ยังไม่มีชุมนุม"
-                    className="mt-1 block w-full rounded-lg border p-3 font-normal"
+                    className="mt-1 block w-full rounded-lg border p-2.5 text-sm font-normal"
                   />
                 </label>
                 <button
                   disabled={busy || !choice}
-                  className="w-full rounded-lg bg-red-700 p-3 font-bold text-white disabled:opacity-50"
+                  className="min-h-11 w-full rounded-lg bg-red-700 p-3 font-bold text-white disabled:opacity-50"
                 >
                   {busy ? "กำลังดำเนินการ..." : "ส่งคำขอ"}
                 </button>
-                <p className="text-xs text-slate-500">
-                  การส่งคำขอไม่ใช่การสมัครสำเร็จ ต้องรอแอดมินอนุมัติ
-                  นักเรียนที่ยังไม่มีรหัสหรือบัญชีโรงเรียนให้แจ้งครูที่ปรึกษาประสานงานกิจกรรม
-                </p>
+                {!isAppMode && (
+                  <p className="text-xs text-slate-500">
+                    การส่งคำขอไม่ใช่การสมัครสำเร็จ ต้องรอแอดมินอนุมัติ นักเรียนที่ยังไม่มีรหัสหรือบัญชีโรงเรียนให้แจ้งครูที่ปรึกษาประสานงานกิจกรรม
+                  </p>
+                )}
               </form>
             )}
           </>

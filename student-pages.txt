@@ -1,0 +1,654 @@
+﻿===== src\app\student\club\page.tsx =====
+"use client";
+import {saConfirm} from "@/lib/sa-dialog";
+
+import type { Identity } from "@/lib/sa-accounts";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
+import Link from "next/link";
+import { supabase } from "@/lib/supabase";
+import ClubAdmissionCatalog, {
+  type AdmissionCatalogRow,
+} from "@/components/sa/ClubAdmissionCatalog";
+import ClubChoicePicker from "@/components/sa/ClubChoicePicker";
+import {
+  requestClub,
+  type ClubChoice,
+  type ClubRequest,
+} from "@/lib/sa-club-request-client";
+const labels = {
+  PENDING: "เธฃเธญเนเธญเธ”เธกเธดเธเธ•เธฃเธงเธเธชเธญเธ",
+  APPROVED: "เธญเธเธธเธกเธฑเธ•เธดเนเธฅเนเธง",
+  REJECTED: "เนเธกเนเธญเธเธธเธกเธฑเธ•เธด",
+};
+function AdminAssign({
+  choice,
+  busy,
+}: {
+  choice: ClubChoice | null;
+  busy: boolean;
+}) {
+  type Student = {
+    student_id_card: string;
+    full_name: string | null;
+    grade_level: string | null;
+    classroom: string | null;
+  };
+  const [q, setQ] = useState(""),
+    [open, setOpen] = useState(false),
+    [rows, setRows] = useState<Student[]>([]),
+    [selected, setSelected] = useState<Student | null>(null),
+    [loading, setLoading] = useState(false),
+    [saving, setSaving] = useState(false),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
+  const lock = useRef(false);
+  function beginSearch() {
+    setLoading(true);
+    setRows([]);
+    setError("");
+    setOpen(true);
+  }
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void requestClub<{ items: Student[] }>(
+        "?" + new URLSearchParams({ mode: "students", q: q.trim() }),
+      )
+        .then((r) => {
+          if (active) setRows(r.items);
+        })
+        .catch((e) => {
+          if (active) setError(e instanceof Error ? e.message : "เธเนเธเธซเธฒเนเธกเนเธชเธณเน€เธฃเนเธ");
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      active = false;
+    };
+  }, [q, open]);
+  async function assign() {
+    if (!selected || !choice || busy || lock.current) return;
+    lock.current = true;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const { items: clubs } = await requestClub<{
+        items: { order_no: number; condition_text: string | null }[];
+      }>("?mode=admission-preview");
+      const rule = clubs.find(
+        (x) => x.order_no === choice.order_no,
+      )?.condition_text;
+      if (!rule) throw new Error("เธขเธฑเธเนเธกเนเธขเธทเธเธขเธฑเธเน€เธเธทเนเธญเธเนเธ");
+      if (
+        !await saConfirm(
+          `เธ•เธฃเธงเธเธเธธเธ“เธชเธกเธเธฑเธ•เธดเนเธฅเนเธงเธ•เธฒเธกเน€เธเธทเนเธญเธเนเธ ${rule}\nเธขเธทเธเธขเธฑเธเน€เธเธดเนเธก ${selected.full_name} (${selected.student_id_card}) เน€เธเนเธฒ ${choice.club_name} เธ—เธฑเธเธ—เธต? เธเธฃเธธเธ“เธฒเธ•เธฃเธงเธเธเธณเธเธงเธเธฃเธฑเธเนเธฅเธฐเธเธธเธ“เธชเธกเธเธฑเธ•เธดเธเนเธญเธเธขเธทเธเธขเธฑเธ`,
+        )
+      )
+        return;
+      await requestClub("", {
+        action: "ASSIGN",
+        verified_rule: rule,
+        student_code: String(selected.student_id_card),
+        order_no: choice.order_no,
+        source_title: choice.source_title,
+        confirmed: true,
+      });
+      setNotice("เน€เธเธดเนเธกเธเธฑเธเน€เธฃเธตเธขเธเน€เธเนเธฒเธเธธเธกเธเธธเธกเนเธฅเนเธง: " + selected.full_name);
+      setSelected(null);
+      setQ("");
+      setOpen(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "เธเธฑเธเธ—เธถเธเนเธกเนเธชเธณเน€เธฃเนเธ");
+    } finally {
+      lock.current = false;
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <p className="font-semibold text-sm">เน€เธเธดเนเธกเธเธฑเธเน€เธฃเธตเธขเธเน€เธเนเธฒเธเธธเธกเธเธธเธกเนเธ”เธขเนเธญเธ”เธกเธดเธ</p>
+      <p className="text-xs text-amber-800">
+        เธเธฑเธเธ—เธถเธเน€เธเนเธฒเธ—เธฐเน€เธเธตเธขเธเธ—เธฑเธเธ—เธต เนเธกเนเนเธเนเธเธณเธเธญเธฃเธญเธญเธเธธเธกเธฑเธ•เธด เน€เธเธเธฒเธฐเธเธฑเธเน€เธฃเธตเธขเธเธ—เธตเนเธขเธฑเธเนเธกเนเธกเธตเธเธธเธกเธเธธเธก
+      </p>
+      <div className="relative">
+        <div className="flex rounded-lg border">
+          <input
+            role="combobox"
+            aria-expanded={open}
+            aria-controls="sa39-admin-students"
+            aria-label="เธเนเธเธซเธฒเธเธฑเธเน€เธฃเธตเธขเธ"
+            value={
+              selected
+                ? `${selected.full_name} ยท ${selected.student_id_card}`
+                : q
+            }
+            disabled={saving || busy}
+            onFocus={() => {
+              if (!selected && !open) beginSearch();
+            }}
+            onChange={(e) => {
+              setSelected(null);
+              if (q !== e.target.value || !open) beginSearch();
+              setQ(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setOpen(false);
+            }}
+            placeholder="เธเนเธเธซเธฒเธเธทเนเธญเธซเธฃเธทเธญเธฃเธซเธฑเธชเธเธฑเธเน€เธฃเธตเธขเธ"
+            className="min-w-0 flex-1 p-3 rounded-lg"
+          />
+          <button
+            type="button"
+            disabled={saving || busy}
+            onClick={() => {
+              setSelected(null);
+              setQ("");
+              if (open) setOpen(false);
+              else beginSearch();
+            }}
+            className="px-3"
+            aria-label="เน€เธเธดเธ”เธฃเธฒเธขเธเธทเนเธญเธเธฑเธเน€เธฃเธตเธขเธ"
+          >
+            โ–พ
+          </button>
+        </div>
+        {open && (
+          <div
+            id="sa39-admin-students"
+            role="listbox"
+            className="max-h-64 overflow-auto rounded-lg border bg-white shadow"
+          >
+            {loading ? (
+              <p className="p-3 text-sm">เธเธณเธฅเธฑเธเธเนเธเธซเธฒ...</p>
+            ) : (
+              rows.map((r, i) => (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  key={`${r.student_id_card}-${i}`}
+                  onClick={() => {
+                    setSelected(r);
+                    setOpen(false);
+                  }}
+                  className="block w-full border-b p-2 text-left text-sm hover:bg-red-50"
+                >
+                  {r.full_name} ยท {r.student_id_card}
+                  <span className="block text-xs text-slate-500">
+                    {r.grade_level}/{r.classroom}
+                  </span>
+                </button>
+              ))
+            )}
+            {!loading && !rows.length && (
+              <p className="p-3 text-sm">เนเธกเนเธเธเธฃเธฒเธขเธเธทเนเธญ</p>
+            )}
+            <p className="p-2 text-xs text-slate-500">
+              เนเธชเธ”เธเธชเธนเธเธชเธธเธ” 50 เธฃเธฒเธขเธเธฒเธฃ เธเธดเธกเธเนเน€เธเธทเนเธญเธเนเธเธซเธฒเน€เธเธดเนเธกเน€เธ•เธดเธก
+            </p>
+          </div>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="text-red-800 text-sm">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p role="status" className="text-emerald-700 text-sm">
+          {notice}
+        </p>
+      )}
+      <button
+        type="button"
+        disabled={!selected || !choice || saving || busy}
+        onClick={() => void assign()}
+        className="w-full rounded-lg bg-red-700 p-3 font-bold text-white disabled:opacity-40"
+      >
+        {saving ? "เธเธณเธฅเธฑเธเธเธฑเธเธ—เธถเธ..." : "เธขเธทเธเธขเธฑเธเน€เธเธดเนเธกเน€เธเนเธฒเธเธธเธกเธเธธเธกเธ—เธฑเธเธ—เธต"}
+      </button>
+    </div>
+  );
+}
+
+export default function StudentClubRequest() {
+  const [email, setEmail] = useState(""),
+    [request, setRequest] = useState<ClubRequest | null>(null),
+    [items, setItems] = useState<ClubChoice[] | null>(null),
+    [choice, setChoice] = useState<ClubChoice | null>(null),
+    [code, setCode] = useState(""),
+    [name, setName] = useState(""),
+    [reason, setReason] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [catalogRows, setCatalogRows] = useState<AdmissionCatalogRow[]>([]);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const [classInfo, setClassInfo] = useState("");
+  const [admin, setAdmin] = useState(false);
+  const seq = useRef(0),
+    account = useRef<string | null>(null),
+    lock = useRef(false);
+  function clear() {
+    ++seq.current;
+    setClassInfo("");
+    setCatalogRows([]);
+    setCatalogError("");
+    setCatalogBusy(false);
+    setAdmin(false);
+    setEmail("");
+    setRequest(null);
+    setItems(null);
+    setChoice(null);
+    setCode("");
+    setName("");
+    setReason("");
+    setError("");
+    setBusy(false);
+  }
+  async function refresh() {
+    const n = ++seq.current;
+    setBusy(true);
+    setError("");
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (n !== seq.current) return;
+      account.current = data.session?.user.id ?? null;
+      if (!data.session) {
+        setAdmin(false);
+        setEmail("");
+        setRequest(null);
+        return;
+      }
+      const includeCatalog =
+        !email || data.session.user.email?.trim().toLowerCase() !== email;
+      const r = await requestClub<{
+        catalog?: AdmissionCatalogRow[] | null;
+        request: ClubRequest | null;
+        email: string;
+        admin?: boolean;
+        student?: Identity;
+      }>(
+        "",
+        { action: "OPEN_CLUB", includeCatalog },
+        data.session.access_token,
+      );
+      if (n !== seq.current) return;
+      if (!r.admin) {
+        const student = r.student;
+        if (!student) throw Error("เธ•เธฃเธงเธเธชเธญเธเธ—เธฐเน€เธเธตเธขเธเธเธฑเธเน€เธฃเธตเธขเธเนเธกเนเนเธ”เน");
+        if (n !== seq.current) return;
+        if (student.code + "@chiangkham.ac.th" !== r.email)
+          throw new Error("เธเธฑเธเธเธตเน€เธเธฅเธตเนเธขเธ เธเธฃเธธเธ“เธฒเนเธซเธฅเธ”เนเธซเธกเน");
+        setCode(student.code);
+        setName(student.name);
+        setClassInfo(
+          student.grade +
+            "/" +
+            student.room +
+            " ยท เน€เธฅเธเธ—เธตเน " +
+            (student.number ?? "โ€“"),
+        );
+      }
+      if (n === seq.current) {
+        if (includeCatalog) {
+          setCatalogRows(r.catalog ?? []);
+          setCatalogError(
+            r.catalog ? "" : "เธญเนเธฒเธเธฃเธฒเธขเธเธฒเธฃเธเธธเธกเธเธธเธกเนเธกเนเธชเธณเน€เธฃเนเธ เธเธฃเธธเธ“เธฒเธเธ”เธฃเธตเน€เธเธฃเธเธฃเธฒเธขเธเธฒเธฃ",
+          );
+          setChoice(null);
+          setItems(null);
+        }
+        setAdmin(r.admin === true);
+        setEmail(r.email);
+        setRequest(r.request);
+      }
+    } catch (e) {
+      if (n === seq.current) {
+        setAdmin(false);
+        setEmail("");
+        setRequest(null);
+        setError(e instanceof Error ? e.message : "เนเธซเธฅเธ”เนเธกเนเธชเธณเน€เธฃเนเธ");
+      }
+    } finally {
+      if (n === seq.current) setBusy(false);
+    }
+  }
+  const openPage = useEffectEvent(() => void refresh());
+  const invalidate = useCallback(() => {
+    seq.current += 1;
+  }, []);
+  useEffect(() => {
+    let timer = setTimeout(() => openPage(), 0);
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, s) => {
+      if (
+        event === "SIGNED_OUT" ||
+        (event === "SIGNED_IN" && s?.user.id !== account.current)
+      ) {
+        clear();
+        account.current = s?.user.id ?? null;
+        clearTimeout(timer);
+        if (s) timer = setTimeout(() => openPage(), 0);
+      }
+    });
+    return () => {
+      clearTimeout(timer);
+      invalidate();
+      subscription.unsubscribe();
+    };
+  }, [invalidate]);
+  function eligibleChoices(rows: AdmissionCatalogRow[]) {
+    return rows
+      .filter(
+        (row) =>
+          ["OK", "REVIEW"].includes(row.eligibility) && Number(row.vacancy) > 0,
+      )
+      .flatMap((row) => row.choices);
+  }
+  async function reloadCatalog(openPicker = false) {
+    if (busy) return;
+    const n = seq.current;
+    setCatalogBusy(true);
+    setBusy(true);
+    setCatalogError("");
+    try {
+      const r = await requestClub<{ items: AdmissionCatalogRow[] }>(
+        "?mode=admission-preview",
+      );
+      if (n !== seq.current) return;
+      setCatalogRows(r.items);
+      const choices = eligibleChoices(r.items);
+      if (openPicker || items !== null) setItems(choices);
+      setChoice((old) =>
+        old
+          ? (choices.find(
+              (c) =>
+                c.order_no === old.order_no &&
+                c.source_title === old.source_title,
+            ) ?? null)
+          : null,
+      );
+    } catch (e) {
+      if (n !== seq.current) return;
+      setCatalogRows([]);
+      setItems(null);
+      setChoice(null);
+      setCatalogError(e instanceof Error ? e.message : "เธญเนเธฒเธเธฃเธฒเธขเธเธฒเธฃเธเธธเธกเธเธธเธกเนเธกเนเธชเธณเน€เธฃเนเธ");
+    } finally {
+      if (n === seq.current) {
+        setCatalogBusy(false);
+        setBusy(false);
+      }
+    }
+  }
+  function catalog() {
+    if (catalogError) void reloadCatalog(true);
+    else setItems(eligibleChoices(catalogRows));
+  }
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (
+      admin ||
+      lock.current ||
+      busy ||
+      !choice ||
+      !email ||
+      request?.status === "PENDING" ||
+      request?.status === "APPROVED"
+    )
+      return;
+    if (!await saConfirm("เธขเธทเธเธขเธฑเธเธชเนเธเธเธณเธเธญเน€เธเนเธฒเธเธธเธกเธเธธเธก " + choice.club_name + " เนเธเนเธซเธฃเธทเธญเนเธกเน?"))
+      return;
+    const n = seq.current;
+    lock.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await requestClub("", {
+        action: "SUBMIT",
+
+        reason,
+        order_no: choice.order_no,
+        source_title: choice.source_title,
+      });
+      if (n === seq.current) {
+        setItems(null);
+        setChoice(null);
+        setReason("");
+        await refresh();
+      }
+    } catch (e) {
+      if (n === seq.current)
+        setError(e instanceof Error ? e.message : "เธชเนเธเธเธณเธเธญเนเธกเนเธชเธณเน€เธฃเนเธ");
+    } finally {
+      lock.current = false;
+      if (n === seq.current) setBusy(false);
+    }
+  }
+  return (
+    <main className="min-h-screen bg-slate-50 p-3 text-slate-800">
+      <div className="mx-auto max-w-4xl space-y-3">
+        <header className="rounded-xl bg-red-800 p-4 text-white">
+          <Link href="/" className="text-xs underline">
+            โ เธเธฅเธฑเธเธซเธเนเธฒเธซเธฅเธฑเธ
+          </Link>
+          <h1 className="text-xl font-bold">เธเธญเน€เธเนเธฒเธเธธเธกเธเธธเธกเธซเธฅเธฑเธเธเธดเธ”เธฃเธฑเธเธชเธกเธฑเธเธฃ</h1>
+          <p className="text-xs">เนเธฃเธเน€เธฃเธตเธขเธเน€เธเธตเธขเธเธเธณเธงเธดเธ—เธขเธฒเธเธก ยท เธเธตเธเธฒเธฃเธจเธถเธเธฉเธฒ 2569</p>
+        </header>
+        {error && (
+          <p
+            role="alert"
+            className="rounded-lg bg-red-50 p-3 text-sm text-red-800"
+          >
+            {error}
+          </p>
+        )}
+        {!email ? (
+          <div className="rounded-xl border bg-white p-4 space-y-3">
+            <p className="text-sm">
+              เธชเธณเธซเธฃเธฑเธเธเธฑเธเน€เธฃเธตเธขเธเธขเนเธฒเธขเธกเธฒเนเธซเธกเน เธซเธฃเธทเธญเธขเธฑเธเนเธกเนเธกเธตเธเธธเธกเธเธธเธก เน€เธเนเธฒเธชเธนเนเธฃเธฐเธเธเธ”เนเธงเธขเธเธฑเธเธเธต Google
+              เธเธญเธเนเธฃเธเน€เธฃเธตเธขเธเน€เธเธทเนเธญเธชเนเธเธเธณเธเธญ
+            </p>
+            {!busy && (
+              <Link
+                prefetch={false}
+                href="/login?activity=student.club"
+                className="inline-block rounded-lg bg-red-700 px-4 py-2 font-bold text-white"
+              >
+                เน€เธเนเธฒเธชเธนเนเธฃเธฐเธเธ Google / เน€เธเธฅเธตเนเธขเธเธเธฑเธเธเธต
+              </Link>
+            )}
+            {busy && <p className="text-sm">เธเธณเธฅเธฑเธเธ•เธฃเธงเธเธชเธญเธเธเธฑเธเธเธต...</p>}
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white border p-3 text-sm">
+              <span>{email}</span>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void refresh()}
+                className="underline"
+              >
+                เธ•เธฃเธงเธเธชเธญเธเธชเธ–เธฒเธเธฐ
+              </button>
+            </div>
+            {!admin && (
+              <section className="rounded-xl border bg-white p-4">
+                <p className="font-semibold">{name}</p>
+                <p className="text-sm text-slate-600">
+                  เธฃเธซเธฑเธช {code} ยท {classInfo}
+                </p>
+              </section>
+            )}
+            <ClubAdmissionCatalog
+              key={email}
+              source={{
+                rows: catalogRows,
+                error: catalogError,
+                loading: catalogBusy,
+                reload: () => void reloadCatalog(),
+              }}
+              disabled={busy}
+              onChoose={
+                admin || !request || request.status === "REJECTED"
+                  ? (c, all) => {
+                      setItems(all);
+                      setChoice(c);
+                      document
+                        .getElementById(
+                          admin ? "club-admin-form" : "club-request-form",
+                        )
+                        ?.scrollIntoView({ behavior: "smooth" });
+                    }
+                  : undefined
+              }
+            />
+            {request && (
+              <section className="rounded-xl border bg-white p-4 space-y-2">
+                <h2 className="font-bold">เธเธณเธเธญเธฅเนเธฒเธชเธธเธ”</h2>
+                <p className="text-sm">เธเธฅเธธเนเธกเธชเธกเธฑเธเธฃ: {request.source_title}</p>
+                <p
+                  className={
+                    request.status === "APPROVED"
+                      ? "text-emerald-700 font-bold"
+                      : request.status === "REJECTED"
+                        ? "text-red-700 font-bold"
+                        : "text-amber-700 font-bold"
+                  }
+                >
+                  {labels[request.status]}
+                </p>
+                {request.decision_note && (
+                  <p className="text-sm">{request.decision_note}</p>
+                )}
+              </section>
+            )}
+            {admin && (
+              <section
+                id="club-admin-form"
+                className="rounded-xl border bg-white p-4 space-y-3"
+              >
+                <h2 className="font-bold text-red-800">เนเธซเธกเธ”เนเธญเธ”เธกเธดเธ</h2>
+                {process.env.NODE_ENV === "development" && (
+                  <Link
+                    href="/admin/student-test"
+                    className="block rounded-lg border border-amber-400 bg-amber-50 p-3 text-center font-semibold text-amber-900"
+                  >
+                    เธ—เธ”เธฅเธญเธเนเธเนเธเธฒเธเนเธเธกเธธเธกเธกเธญเธเธเธฑเธเน€เธฃเธตเธขเธ (SA-40T)
+                  </Link>
+                )}
+                <p className="text-sm">
+                  เธ”เธนเธฃเธฒเธขเธเธฒเธฃเธเธธเธกเธเธธเธก เธเธฑเธ”เธเธฒเธฃเธเธณเธเธญ เธซเธฃเธทเธญเน€เธเธดเนเธกเธเธฑเธเน€เธฃเธตเธขเธเน€เธเนเธฒเธเธธเธกเธเธธเธกเนเธ”เธขเธ•เธฃเธเธ”เนเธงเธขเธเธฑเธเธเธตเธเธฑเธเธเธธเธเธฑเธ
+                </p>
+                <Link
+                  href="/admin/club-requests"
+                  className="block rounded-lg bg-red-700 p-3 text-center font-bold text-white"
+                >
+                  เธเธฑเธ”เธเธฒเธฃเธเธณเธเธญเน€เธเนเธฒเธเธธเธกเธเธธเธก
+                </Link>
+                {items === null ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void catalog()}
+                    className="w-full rounded-lg border p-3 text-left text-sm"
+                  >
+                    เธ”เธนเธฃเธฒเธขเธเธฒเธฃเธเธธเธกเธเธธเธก โ–พ
+                  </button>
+                ) : (
+                  <ClubChoicePicker
+                    items={items}
+                    value={choice}
+                    onChange={setChoice}
+                    disabled={busy}
+                  />
+                )}
+                <AdminAssign choice={choice} busy={busy} />
+              </section>
+            )}
+            {!admin && (!request || request.status === "REJECTED") && (
+              <form
+                id="club-request-form"
+                onSubmit={submit}
+                className="rounded-xl border bg-white p-4 space-y-3"
+              >
+                <p className="text-sm">
+                  เธ•เธฃเธงเธเธชเธญเธเธเนเธญเธกเธนเธฅเธเธฑเธเน€เธฃเธตเธขเธเธ”เนเธฒเธเธเธเธเนเธญเธเธชเนเธเธเธณเธเธญ เธซเธฒเธเนเธกเนเธ•เธฃเธเธเธฃเธธเธ“เธฒเธ•เธดเธ”เธ•เนเธญเนเธญเธ”เธกเธดเธ
+                </p>
+                <p className="text-sm font-semibold">เธเธธเธกเธเธธเธกเธ—เธตเนเธ•เนเธญเธเธเธฒเธฃ</p>
+                {items === null ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void catalog()}
+                    className="w-full rounded-lg border p-3 text-left text-sm"
+                  >
+                    {busy ? "เธเธณเธฅเธฑเธเนเธซเธฅเธ”..." : "เน€เธฅเธทเธญเธเธเธธเธกเธเธธเธกเธเธฒเธเธ—เธฐเน€เธเธตเธขเธ โ–พ"}
+                  </button>
+                ) : (
+                  <ClubChoicePicker
+                    items={items}
+                    value={choice}
+                    onChange={setChoice}
+                    disabled={busy}
+                  />
+                )}
+                <label className="block text-sm font-semibold">
+                  เน€เธซเธ•เธธเธเธฅ
+                  <textarea
+                    required
+                    maxLength={500}
+                    rows={3}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="เน€เธเนเธ เธขเนเธฒเธขเน€เธเนเธฒเนเธซเธกเน เธขเธฑเธเนเธกเนเธกเธตเธเธธเธกเธเธธเธก"
+                    className="mt-1 block w-full rounded-lg border p-3 font-normal"
+                  />
+                </label>
+                <button
+                  disabled={busy || !choice}
+                  className="w-full rounded-lg bg-red-700 p-3 font-bold text-white disabled:opacity-50"
+                >
+                  {busy ? "เธเธณเธฅเธฑเธเธ”เธณเน€เธเธดเธเธเธฒเธฃ..." : "เธชเนเธเธเธณเธเธญ"}
+                </button>
+                <p className="text-xs text-slate-500">
+                  เธเธฒเธฃเธชเนเธเธเธณเธเธญเนเธกเนเนเธเนเธเธฒเธฃเธชเธกเธฑเธเธฃเธชเธณเน€เธฃเนเธ เธ•เนเธญเธเธฃเธญเนเธญเธ”เธกเธดเธเธญเธเธธเธกเธฑเธ•เธด
+                  เธเธฑเธเน€เธฃเธตเธขเธเธ—เธตเนเธขเธฑเธเนเธกเนเธกเธตเธฃเธซเธฑเธชเธซเธฃเธทเธญเธเธฑเธเธเธตเนเธฃเธเน€เธฃเธตเธขเธเนเธซเนเนเธเนเธเธเธฃเธนเธ—เธตเนเธเธฃเธถเธเธฉเธฒเธเธฃเธฐเธชเธฒเธเธเธฒเธเธเธดเธเธเธฃเธฃเธก
+                </p>
+              </form>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+
+===== src\app\student\volunteer\page.tsx =====
+// เน€เธชเนเธเธ—เธฒเธเน€เธ”เธดเธกเธ—เธตเนเน€เธกเธเธนเธเธฑเธเน€เธฃเธตเธขเธเนเธเนเธเธฒเธเธญเธขเธนเน
+// เนเธเนเธซเธเนเธฒเธเธฑเธเธ—เธถเธเธซเธฅเธฑเธเธฃเนเธงเธกเธเธฑเธเน€เธเธทเนเธญเนเธกเนเนเธซเนเน€เธเธดเธ”เธเธฒเธฃเธเธฑเธเธ—เธถเธเธชเธญเธเธ•เธฒเธฃเธฒเธ/เธฃเธซเธฑเธชเธเธฑเธเน€เธฃเธตเธขเธเธ—เธ”เธชเธญเธ
+// เธฃเธฐเธเธเธ—เธตเนเนเธ—เนเธเธฃเธดเธเนเธฅเธฐเธเธฒเธฃเธ•เธฃเธงเธเธชเธดเธ—เธเธดเนเธ•เนเธญเธเธเธฑเธเธเธฑเธเธ”เนเธงเธข Supabase RLS
+export { default } from "../../volunteer/page";
+
+
+===== src\components\student-dashboard\CkwStudentDashboard.tsx =====
+"use client";
+import StudentDashboard from "./StudentDashboard";
+export default function CkwStudentDashboard(){return <StudentDashboard inApp />;}
+
+
