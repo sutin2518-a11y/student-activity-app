@@ -58,28 +58,311 @@ function cachedPeriod(owner: string) {
   return "";
 }
 
-const THAI_MONTHS = [
+const THAI_MONTHS_SHORT = [
   "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
   "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
 ];
 
-function formatThaiDate(dateStr: string | null) {
-  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return "";
-  const [y, m, d] = dateStr.split("-").map(Number);
-  return `${d} ${THAI_MONTHS[m - 1] ?? ""} ${y + 543}`;
+const THAI_MONTHS_FULL = [
+  "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+  "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
+];
+
+const THAI_DAYS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+
+function parseDetailWithEndDate(rawDetail: string | null): { endDate: string | null; cleanDetail: string } {
+  if (!rawDetail) return { endDate: null, cleanDetail: "" };
+  const match = rawDetail.match(/^\[END:(\d{4}-\d{2}-\d{2})\]\s*/);
+  if (!match) return { endDate: null, cleanDetail: rawDetail };
+  return { endDate: match[1], cleanDetail: rawDetail.slice(match[0].length) };
 }
 
-function countdownBadge(dateStr: string | null): { text: string; bg: string; color: string } | null {
-  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+function formatThaiDateRange(startStr: string | null, endStr: string | null) {
+  if (!startStr || !/^\d{4}-\d{2}-\d{2}$/.test(startStr)) return "";
+  const [sy, sm, sd] = startStr.split("-").map(Number);
+  if (!endStr || !/^\d{4}-\d{2}-\d{2}$/.test(endStr) || endStr <= startStr) {
+    return `${sd} ${THAI_MONTHS_SHORT[sm - 1] ?? ""} ${sy + 543}`;
+  }
+  const [ey, em, ed] = endStr.split("-").map(Number);
+  if (sy === ey && sm === em) {
+    return `${sd}–${ed} ${THAI_MONTHS_SHORT[sm - 1] ?? ""} ${sy + 543}`;
+  }
+  if (sy === ey) {
+    return `${sd} ${THAI_MONTHS_SHORT[sm - 1] ?? ""}–${ed} ${THAI_MONTHS_SHORT[em - 1] ?? ""} ${sy + 543}`;
+  }
+  return `${sd} ${THAI_MONTHS_SHORT[sm - 1] ?? ""} ${sy + 543}–${ed} ${THAI_MONTHS_SHORT[em - 1] ?? ""} ${ey + 543}`;
+}
+
+function countdownBadge(
+  startStr: string | null,
+  endStr: string | null
+): { text: string; bg: string; color: string } | null {
+  if (!startStr || !/^\d{4}-\d{2}-\d{2}$/.test(startStr)) return null;
   const nowBkk = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
   const todayUtc = Date.UTC(nowBkk.getFullYear(), nowBkk.getMonth(), nowBkk.getDate());
-  const [y, m, d] = dateStr.split("-").map(Number);
-  const targetUtc = Date.UTC(y, m - 1, d);
-  const diff = Math.round((targetUtc - todayUtc) / 86_400_000);
+  const [sy, sm, sd] = startStr.split("-").map(Number);
+  const startUtc = Date.UTC(sy, sm - 1, sd);
+  const diffStart = Math.round((startUtc - todayUtc) / 86_400_000);
 
-  if (diff === 0) return { text: "วันนี้!", bg: "#dc2626", color: "#ffffff" };
-  if (diff > 0) return { text: `อีก ${diff} วัน`, bg: "#f59e0b", color: "#ffffff" };
+  if (endStr && /^\d{4}-\d{2}-\d{2}$/.test(endStr) && endStr >= startStr) {
+    const [ey, em, ed] = endStr.split("-").map(Number);
+    const endUtc = Date.UTC(ey, em - 1, ed);
+    if (todayUtc >= startUtc && todayUtc <= endUtc) {
+      return { text: "กำลังจัดกิจกรรม", bg: "#16a34a", color: "#ffffff" };
+    }
+    if (todayUtc > endUtc) {
+      return { text: "ผ่านมาแล้ว", bg: "#94a3b8", color: "#ffffff" };
+    }
+  }
+
+  if (diffStart === 0) return { text: "วันนี้!", bg: "#dc2626", color: "#ffffff" };
+  if (diffStart > 0) return { text: `อีก ${diffStart} วัน`, bg: "#f59e0b", color: "#ffffff" };
   return { text: "ผ่านมาแล้ว", bg: "#94a3b8", color: "#ffffff" };
+}
+
+function toIsoDate(y: number, m: number, d: number) {
+  return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+function ThaiDateRangePicker({
+  startDate,
+  endDate,
+  onChange,
+}: {
+  startDate: string;
+  endDate: string;
+  onChange: (start: string, end: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const now = new Date();
+  const initialY = startDate ? Number(startDate.slice(0, 4)) : now.getFullYear();
+  const initialM = startDate ? Number(startDate.slice(5, 7)) - 1 : now.getMonth();
+  const [viewYear, setViewYear] = useState(initialY);
+  const [viewMonth, setViewMonth] = useState(initialM);
+
+  const firstDay = new Date(viewYear, viewMonth, 1).getDay();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
+  const cells: (number | null)[] = [
+    ...Array.from({ length: firstDay }, () => null),
+    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+  ];
+
+  function prevMonth() {
+    if (viewMonth === 0) {
+      setViewMonth(11);
+      setViewYear((y) => y - 1);
+    } else {
+      setViewMonth((m) => m - 1);
+    }
+  }
+
+  function nextMonth() {
+    if (viewMonth === 11) {
+      setViewMonth(0);
+      setViewYear((y) => y + 1);
+    } else {
+      setViewMonth((m) => m + 1);
+    }
+  }
+
+  function pickDay(day: number) {
+    const clicked = toIsoDate(viewYear, viewMonth, day);
+    if (!startDate || (startDate && endDate)) {
+      onChange(clicked, "");
+    } else if (clicked === startDate) {
+      onChange(clicked, "");
+      setOpen(false);
+    } else if (clicked < startDate) {
+      onChange(clicked, "");
+    } else {
+      onChange(startDate, clicked);
+    }
+  }
+
+  const displayLabel = formatThaiDateRange(startDate, endDate);
+
+  return (
+    <div style={{ position: "relative" }}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        style={{
+          width: "100%",
+          borderRadius: "10px",
+          border: "1px solid #fda4af",
+          background: "#ffffff",
+          padding: "7px 8px",
+          fontSize: "12px",
+          fontWeight: displayLabel ? 700 : 400,
+          color: displayLabel ? "#0f172a" : "#64748b",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "4px",
+          cursor: "pointer",
+        }}
+      >
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {displayLabel || "เลือกวันที่ / ช่วงวัน"}
+        </span>
+        <span aria-hidden="true">📅</span>
+      </button>
+
+      {open && (
+        <div
+          style={{
+            marginTop: "6px",
+            borderRadius: "14px",
+            border: "1px solid #fda4af",
+            background: "#ffffff",
+            padding: "10px",
+            boxShadow: "0 8px 20px rgba(136,19,55,0.14)",
+          }}
+        >
+          {/* หัวเดือน พ.ศ. */}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
+            <button
+              type="button"
+              onClick={prevMonth}
+              style={{
+                width: "28px",
+                height: "28px",
+                borderRadius: "8px",
+                border: "1px solid #e2e8f0",
+                background: "#f8fafc",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              ‹
+            </button>
+            <strong style={{ fontSize: "12px", color: "#881337" }}>
+              {THAI_MONTHS_FULL[viewMonth]} {viewYear + 543}
+            </strong>
+            <button
+              type="button"
+              onClick={nextMonth}
+              style={{
+                width: "28px",
+                height: "28px",
+                borderRadius: "8px",
+                border: "1px solid #e2e8f0",
+                background: "#f8fafc",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              ›
+            </button>
+          </div>
+
+          {/* ชื่อวัน อา.-ส. */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "2px", textAlign: "center", marginBottom: "4px" }}>
+            {THAI_DAYS.map((d) => (
+              <span key={d} style={{ fontSize: "10px", fontWeight: 700, color: "#64748b" }}>
+                {d}
+              </span>
+            ))}
+          </div>
+
+          {/* ช่องวันที่ */}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "2px" }}>
+            {cells.map((day, idx) => {
+              if (!day) return <span key={`empty-${idx}`} />;
+              const iso = toIsoDate(viewYear, viewMonth, day);
+              const isStart = iso === startDate;
+              const isEnd = iso === endDate;
+              const inRange = Boolean(startDate && endDate && iso > startDate && iso < endDate);
+              return (
+                <button
+                  key={iso}
+                  type="button"
+                  onClick={() => pickDay(day)}
+                  style={{
+                    height: "30px",
+                    borderRadius: "8px",
+                    border: "none",
+                    fontSize: "11px",
+                    fontWeight: isStart || isEnd ? 800 : 600,
+                    cursor: "pointer",
+                    background: isStart || isEnd ? "#be123c" : inRange ? "#ffe4e6" : "transparent",
+                    color: isStart || isEnd ? "#ffffff" : inRange ? "#9f1239" : "#0f172a",
+                  }}
+                >
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+
+          <p style={{ margin: "6px 0 0 0", fontSize: "10px", color: "#64748b", textAlign: "center" }}>
+            แตะ 1 ครั้งเลือกวันเดียว · แตะวันเริ่มและวันสิ้นสุดเพื่อเลือกช่วงวัน
+          </p>
+
+          {/* ปุ่มล่างปฏิทิน */}
+          <div style={{ display: "flex", justifyContent: "space-between", gap: "6px", marginTop: "8px" }}>
+            <button
+              type="button"
+              onClick={() => {
+                onChange("", "");
+                setOpen(false);
+              }}
+              style={{
+                borderRadius: "8px",
+                border: "1px solid #e2e8f0",
+                background: "#f8fafc",
+                padding: "4px 10px",
+                fontSize: "11px",
+                fontWeight: 700,
+                color: "#475569",
+                cursor: "pointer",
+              }}
+            >
+              ล้าง
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const t = new Date();
+                const iso = toIsoDate(t.getFullYear(), t.getMonth(), t.getDate());
+                setViewYear(t.getFullYear());
+                setViewMonth(t.getMonth());
+                onChange(iso, "");
+              }}
+              style={{
+                borderRadius: "8px",
+                border: "1px solid #fecdd3",
+                background: "#fff1f2",
+                padding: "4px 10px",
+                fontSize: "11px",
+                fontWeight: 700,
+                color: "#9f1239",
+                cursor: "pointer",
+              }}
+            >
+              วันนี้
+            </button>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              style={{
+                borderRadius: "8px",
+                border: "none",
+                background: "#be123c",
+                padding: "4px 12px",
+                fontSize: "11px",
+                fontWeight: 800,
+                color: "#ffffff",
+                cursor: "pointer",
+              }}
+            >
+              ตกลง
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 const IMG = {
@@ -96,7 +379,6 @@ const IMG = {
   evalVolunteer: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_55 PM-9.png"),
 };
 
-// เต็ม 8 ปุ่ม = 2 แถว × 4 คอลัมน์ สมดุลเป๊ะ
 const teacherCore: MenuItem[] = [
   { label: "ชุมนุม", href: "/ckw-activity/work/club", symbol: "👥", tone: "blue", image: IMG.club },
   { label: "ลูกเสือ เนตรนารี", href: "/ckw-activity/work/uniform", symbol: "⚜️", tone: "amber", image: IMG.uniform },
@@ -244,13 +526,7 @@ function GlossyTile({
           <img
             src={item.image}
             alt={item.label}
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              transform: "scale(1.04)",
-              display: "block",
-            }}
+            style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.04)", display: "block" }}
           />
         ) : (
           <span>{item.symbol}</span>
@@ -286,13 +562,7 @@ function GlossyTile({
         <img
           src={item.image}
           alt={item.label}
-          style={{
-            width: "100%",
-            height: "100%",
-            objectFit: "cover",
-            transform: "scale(1.04)",
-            display: "block",
-          }}
+          style={{ width: "100%", height: "100%", objectFit: "cover", transform: "scale(1.04)", display: "block" }}
         />
       </Link>
     );
@@ -430,12 +700,7 @@ function RibbonSection({
         }}
       >
         {items.map((item) => (
-          <GlossyTile
-            key={item.href + item.label}
-            item={item}
-            offline={offline}
-            onQuickJump={onQuickJump}
-          />
+          <GlossyTile key={item.href + item.label} item={item} offline={offline} onQuickJump={onQuickJump} />
         ))}
       </div>
     </section>
@@ -455,7 +720,6 @@ export default function CkwActivityPage() {
   const [signingOut, setSigningOut] = useState(false);
   const installRef = useRef<InstallPromptEvent | null>(null);
 
-  // ระบบประกาศและปฏิทินกิจกรรม (Supabase)
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [annLoading, setAnnLoading] = useState(false);
   const [annFilter, setAnnFilter] = useState<AnnFilter>("ALL");
@@ -465,6 +729,7 @@ export default function CkwActivityPage() {
   const [fTitle, setFTitle] = useState("");
   const [fCategory, setFCategory] = useState<"EVENT" | "NEWS">("EVENT");
   const [fDate, setFDate] = useState("");
+  const [fEndDate, setFEndDate] = useState("");
   const [fLocation, setFLocation] = useState("");
   const [fDetail, setFDetail] = useState("");
   const [fImage, setFImage] = useState("");
@@ -606,6 +871,12 @@ export default function CkwActivityPage() {
         data: { session },
       } = await supabase.auth.getSession();
       if (!session) throw new Error("กรุณาเข้าสู่ระบบใหม่");
+      const trimmedDetail = fDetail.trim();
+      const packedDetail =
+        fDate && fEndDate && fEndDate > fDate
+          ? `[END:${fEndDate}]${trimmedDetail ? " " + trimmedDetail : ""}`
+          : trimmedDetail || null;
+
       const res = await fetch("/api/ckw-activity/announcements", {
         method: "POST",
         headers: {
@@ -617,7 +888,7 @@ export default function CkwActivityPage() {
           category: fCategory,
           event_date: fDate || null,
           location: fLocation.trim() || null,
-          detail: fDetail.trim() || null,
+          detail: packedDetail,
           image_url: fImage.trim() || null,
         }),
       });
@@ -625,6 +896,7 @@ export default function CkwActivityPage() {
       if (!res.ok) throw new Error(body?.error || "เพิ่มประกาศไม่สำเร็จ");
       setFTitle("");
       setFDate("");
+      setFEndDate("");
       setFLocation("");
       setFDetail("");
       setFImage("");
@@ -1190,13 +1462,7 @@ export default function CkwActivityPage() {
               ) : (
                 <>
                   {isStudent ? (
-                    <RibbonSection
-                      icon="🏆"
-                      title="กิจกรรมของฉัน"
-                      items={studentCore}
-                      cols={4}
-                      offline={!online}
-                    />
+                    <RibbonSection icon="🏆" title="กิจกรรมของฉัน" items={studentCore} cols={4} offline={!online} />
                   ) : admin ? (
                     <>
                       {(tab === "home" || tab === "attendance") && (
@@ -1287,9 +1553,7 @@ export default function CkwActivityPage() {
                           <span aria-hidden="true" style={{ fontSize: "14px" }}>
                             📢
                           </span>
-                          <h2 style={{ fontSize: "12px", fontWeight: 800, margin: 0 }}>
-                            กิจกรรมและประกาศล่าสุด
-                          </h2>
+                          <h2 style={{ fontSize: "12px", fontWeight: 800, margin: 0 }}>กิจกรรมและประกาศล่าสุด</h2>
                         </div>
 
                         {admin && (
@@ -1341,7 +1605,7 @@ export default function CkwActivityPage() {
                         ))}
                       </div>
 
-                      {/* ฟอร์มเพิ่มประกาศสำหรับแอดมิน */}
+                      {/* ฟอร์มเพิ่มประกาศสำหรับแอดมิน (ปฏิทินไทยเลือกวันเดียว/ช่วงวันในช่องเดียว) */}
                       {admin && showAddForm && (
                         <form
                           onSubmit={handleAddAnnouncement}
@@ -1356,48 +1620,80 @@ export default function CkwActivityPage() {
                             gap: "8px",
                           }}
                         >
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
-                            <select
-                              value={fCategory}
-                              onChange={(e) => setFCategory(e.target.value as "EVENT" | "NEWS")}
-                              style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "7px 8px", fontSize: "12px", fontWeight: 700 }}
-                            >
-                              <option value="EVENT">📅 ปฏิทินกิจกรรม</option>
-                              <option value="NEWS">📣 ข่าวประกาศ</option>
-                            </select>
-                            <input
-                              type="date"
-                              value={fDate}
-                              onChange={(e) => setFDate(e.target.value)}
-                              aria-label="วันที่จัดกิจกรรม"
-                              style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "7px 8px", fontSize: "12px" }}
-                            />
-                          </div>
+                          <select
+                            value={fCategory}
+                            onChange={(e) => setFCategory(e.target.value as "EVENT" | "NEWS")}
+                            style={{
+                              borderRadius: "10px",
+                              border: "1px solid #fda4af",
+                              background: "#fff",
+                              padding: "7px 8px",
+                              fontSize: "12px",
+                              fontWeight: 700,
+                            }}
+                          >
+                            <option value="EVENT">📅 ปฏิทินกิจกรรม</option>
+                            <option value="NEWS">📣 ข่าวประกาศ</option>
+                          </select>
+
+                          <ThaiDateRangePicker
+                            startDate={fDate}
+                            endDate={fEndDate}
+                            onChange={(s, e) => {
+                              setFDate(s);
+                              setFEndDate(e);
+                            }}
+                          />
+
                           <input
                             required
                             value={fTitle}
                             onChange={(e) => setFTitle(e.target.value)}
                             placeholder="ชื่อประกาศ / กิจกรรม เช่น ส่งผลประเมิน ผ/มผ"
-                            style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "8px 10px", fontSize: "12px" }}
+                            style={{
+                              borderRadius: "10px",
+                              border: "1px solid #fda4af",
+                              background: "#fff",
+                              padding: "8px 10px",
+                              fontSize: "12px",
+                            }}
                           />
                           <input
                             value={fLocation}
                             onChange={(e) => setFLocation(e.target.value)}
                             placeholder="สถานที่ / หมายเหตุสั้น (ไม่บังคับ)"
-                            style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "8px 10px", fontSize: "12px" }}
+                            style={{
+                              borderRadius: "10px",
+                              border: "1px solid #fda4af",
+                              background: "#fff",
+                              padding: "8px 10px",
+                              fontSize: "12px",
+                            }}
                           />
                           <textarea
                             rows={2}
                             value={fDetail}
                             onChange={(e) => setFDetail(e.target.value)}
                             placeholder="รายละเอียดเพิ่มเติม (ไม่บังคับ)"
-                            style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "8px 10px", fontSize: "12px" }}
+                            style={{
+                              borderRadius: "10px",
+                              border: "1px solid #fda4af",
+                              background: "#fff",
+                              padding: "8px 10px",
+                              fontSize: "12px",
+                            }}
                           />
                           <input
                             value={fImage}
                             onChange={(e) => setFImage(e.target.value)}
                             placeholder="ลิงก์ภาพปก https://... (เว้นว่างจะใช้ภาพโรงเรียน)"
-                            style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "8px 10px", fontSize: "12px" }}
+                            style={{
+                              borderRadius: "10px",
+                              border: "1px solid #fda4af",
+                              background: "#fff",
+                              padding: "8px 10px",
+                              fontSize: "12px",
+                            }}
                           />
                           {annError && (
                             <p style={{ margin: 0, fontSize: "11px", color: "#be123c", fontWeight: 700 }}>{annError}</p>
@@ -1445,8 +1741,9 @@ export default function CkwActivityPage() {
                           </div>
                         ) : (
                           visibleAnnouncements.map((item) => {
-                            const badge = countdownBadge(item.event_date);
-                            const thaiDate = formatThaiDate(item.event_date);
+                            const { endDate, cleanDetail } = parseDetailWithEndDate(item.detail);
+                            const badge = countdownBadge(item.event_date, endDate);
+                            const thaiDate = formatThaiDateRange(item.event_date, endDate);
                             return (
                               <article
                                 key={item.id}
@@ -1461,7 +1758,6 @@ export default function CkwActivityPage() {
                                   alignItems: "center",
                                 }}
                               >
-                                {/* ภาพปกด้านซ้าย */}
                                 <div
                                   style={{
                                     width: "84px",
@@ -1481,7 +1777,6 @@ export default function CkwActivityPage() {
                                   />
                                 </div>
 
-                                {/* ข้อมูลด้านขวา */}
                                 <div style={{ minWidth: 0, flex: 1 }}>
                                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
                                     <span
@@ -1553,9 +1848,9 @@ export default function CkwActivityPage() {
                                     </p>
                                   )}
 
-                                  {item.detail && (
+                                  {cleanDetail && (
                                     <p style={{ margin: "3px 0 0 0", fontSize: "11px", color: "#64748b", lineHeight: 1.35 }}>
-                                      {item.detail}
+                                      {cleanDetail}
                                     </p>
                                   )}
                                 </div>
