@@ -50,7 +50,7 @@ const dayNow=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Bangkok"}
 const defaultStudent={student_code:"",full_name:"",grade_level:"4",classroom:"",class_no:"",training_year:1,company:"1",platoon:"1",squad:"1",email:""};
 const defaultActivity={title:"",activity_type:"INTERNAL",activity_date:"",start_time:"08:00",end_time:"12:00",minutes:240,
   location:"",capacity:50,company:"ทุกกองร้อย",status:"OPEN",
-  audience_type:"ALL",audience_company:"",audience_platoon:"",audience_squad:"",audience_student_codes:[] as string[]};
+  audience_type:"ALL",audience_company:"",audience_platoon:"",audience_squad:"",audience_year:null as number|null,audience_student_codes:[] as string[]};
 const defaultVolunteer={activity_name:"",activity_type:"INTERNAL",location:"",activity_date:"",minutes:60};
 const defaultInstructor={email:"",name:"",company:"1",training_years:[] as number[],is_active:true};
 
@@ -633,6 +633,21 @@ export default function RotcPage(){
     if(mode==="SQUAD"&&!editingActivity.audience_squad){
       await Swal.fire({icon:"warning",title:"เลือกหมู่",text:"กรุณาเลือกหมู่เป้าหมาย"});return;
     }
+    if(mode==="YEAR" && ![1,2,3].includes(Number(editingActivity.audience_year))){
+      await Swal.fire({icon:"warning",title:"เลือกชั้นปี นศท.",text:"กรุณาเลือกชั้นปี 1, 2 หรือ 3"});return;
+    }
+    if(mode==="YEAR" && editingActivity.company!=="ทุกกองร้อย" &&
+      ![String(editingActivity.audience_year),"4"].includes(String(editingActivity.company))){
+      await Swal.fire({icon:"warning",title:"กองร้อยไม่ตรงกับชั้นปี",text:`นศท. ปี ${editingActivity.audience_year} เลือกได้เฉพาะกองร้อย ${editingActivity.audience_year} หรือกองร้อย 4`});return;
+    }
+    if(mode==="YEAR" && (audienceLoading||audienceError)){
+      await Swal.fire({icon:"warning",title:"ตรวจทะเบียนไม่สำเร็จ",text:audienceError||"กำลังโหลดรายชื่อนักเรียน"});return;
+    }
+    if(mode==="YEAR" && !audienceStudents.some(st=>Number(st.training_year)===Number(editingActivity.audience_year)
+      && [String(editingActivity.audience_year),"4"].includes(String(st.company))
+      && (!editingActivity.audience_company||editingActivity.audience_company==="ทุกกองร้อย"||st.company===editingActivity.audience_company))){
+      await Swal.fire({icon:"warning",title:"ไม่มีนักเรียนในกลุ่มเป้าหมาย",text:"ตรวจชั้นปีและกองร้อยในทะเบียน นศท. ก่อนบันทึก"});return;
+    }
     if(mode==="INDIVIDUAL"&&!(editingActivity.audience_student_codes||[]).length){
       await Swal.fire({icon:"warning",title:"เลือกนักเรียน",text:"กรุณาเลือกนักเรียนที่จะได้รับประกาศอย่างน้อย 1 คน"});return;
     }
@@ -1093,7 +1108,8 @@ export default function RotcPage(){
             <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><Pill status={act.status}/>{act.archived_at&&<span className="rounded-lg bg-slate-200 px-2 py-1 text-xs font-bold text-slate-800">ซ่อนจากรายการหลัก</span>}</div><span className={`text-xs font-semibold ${act.status==="OPEN"&&!act.archived_at?"text-white":"text-green-900"}`}>{minutesText(act.minutes)}</span></div>
             <h3 className={`mt-2 font-black ${act.status==="OPEN"&&!act.archived_at?"text-white":"text-slate-900"}`}>{act.title}</h3><p className={`mt-1 text-sm ${act.status==="OPEN"&&!act.archived_at?"text-emerald-50":"text-slate-700"}`}>{act.activity_date} · {act.location}</p>
             <p className={`mt-1 text-xs ${act.status==="OPEN"&&!act.archived_at?"text-emerald-50":"text-slate-700"}`}>
-              {act.audience_type==="INDIVIDUAL"?`เฉพาะรายชื่อที่เลือก ${act.audience_student_codes?.length||0} คน`:
+              {act.audience_type==="YEAR"?`เฉพาะ นศท. ชั้นปีที่ ${act.audience_year} · ${act.audience_company?`กองร้อย ${act.audience_company}`:`กองร้อย ${act.audience_year} และ 4`}`:
+                act.audience_type==="INDIVIDUAL"?`เฉพาะรายชื่อที่เลือก ${act.audience_student_codes?.length||0} คน`:
                 act.audience_type==="SQUAD"?`กองร้อย ${act.audience_company} หมวด ${act.audience_platoon} หมู่ ${act.audience_squad}`:
                 act.audience_type==="PLATOON"?`กองร้อย ${act.audience_company} หมวด ${act.audience_platoon}`:
                 act.audience_type==="COMPANY"?`กองร้อย ${act.audience_company}`:
@@ -1107,6 +1123,7 @@ export default function RotcPage(){
                   audience_type:act.audience_type|| (act.company==="ทุกกองร้อย"?"ALL":"COMPANY"),
                   audience_company:act.audience_company|| (act.company==="ทุกกองร้อย"?"":act.company),
                   audience_platoon:act.audience_platoon||"",audience_squad:act.audience_squad||"",
+                  audience_year:[1,2,3].includes(Number(act.audience_year))?Number(act.audience_year):null,
                   audience_student_codes:Array.isArray(act.audience_student_codes)?act.audience_student_codes:[]});}}>แก้ไข</button>
               {boot.isAdmin&&<button type="button" className={altBtn} disabled={busyAction} onClick={()=>void assignActivityOwner(act)}>👤 แก้ผู้ประกาศ</button>}
               <button type="button" disabled={busyAction} className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm font-bold text-amber-900 hover:bg-amber-50 disabled:opacity-50" onClick={async()=>{
@@ -1366,16 +1383,60 @@ export default function RotcPage(){
               <Field title="ประกาศถึงผู้ใด"><select className={inputCls} value={editingActivity.audience_type||"ALL"} onChange={e=>{
                 const mode=e.target.value,co=boot.company==="ทุกกองร้อย"?"1":boot.company;
                 setEditingActivity({...editingActivity,audience_type:mode,
-                  company:mode==="ALL"?"ทุกกองร้อย":mode==="INDIVIDUAL"?(boot.company==="ทุกกองร้อย"?"ทุกกองร้อย":co):co,
-                  audience_company:["COMPANY","PLATOON","SQUAD"].includes(mode)?co:"",
+                  company:mode==="ALL"?"ทุกกองร้อย":mode==="YEAR"?(boot.company==="ทุกกองร้อย"?"ทุกกองร้อย":co):mode==="INDIVIDUAL"?(boot.company==="ทุกกองร้อย"?"ทุกกองร้อย":co):co,
+                  audience_company:mode==="YEAR"?(boot.company==="ทุกกองร้อย"?"":co):["COMPANY","PLATOON","SQUAD"].includes(mode)?co:"",
+                  audience_year:mode==="YEAR"?(["1","2","3"].includes(boot.company)?Number(boot.company):1):null,
                   audience_platoon:"",audience_squad:"",audience_student_codes:mode==="INDIVIDUAL"?editingActivity.audience_student_codes||[]:[]});
               }}>
                 <option value="ALL">ทั่วไป — ทุกกองร้อย</option>
+                <option value="YEAR">เฉพาะชั้นปี นศท. 1–3 (รวมกองร้อย 4)</option>
                 <option value="COMPANY">เฉพาะกองร้อย</option>
                 <option value="PLATOON">เฉพาะกองร้อยและหมวด</option>
                 <option value="SQUAD">เฉพาะกองร้อย หมวด และหมู่</option>
                 <option value="INDIVIDUAL">เลือกรายชื่อนักเรียนเป็นรายคน</option>
               </select></Field>
+              {editingActivity.audience_type==="YEAR"&&<div className="col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field title="ชั้นปี นศท. ที่รับประกาศ"><select className={inputCls} value={editingActivity.audience_year||""}
+                  onChange={e=>{
+                    const nextYear=Number(e.target.value);
+                    // Company 4 mixes years 1–3; male companies 1/2/3 each have one year.
+                    const allowed=[String(nextYear),"4"];
+                    const currentCompany=String(editingActivity.audience_company||"");
+                    const nextCompany=currentCompany&&!allowed.includes(currentCompany)
+                      ?(boot.company==="ทุกกองร้อย"?"":boot.company):currentCompany;
+                    setEditingActivity({...editingActivity,audience_year:nextYear,
+                      audience_company:nextCompany,company:nextCompany||"ทุกกองร้อย"});
+                  }}>
+                  {[1,2,3].filter(y=>boot.company==="ทุกกองร้อย"||boot.company==="4"||boot.company===String(y))
+                    .map(y=><option key={y} value={y}>ชั้นปีที่ {y}</option>)}
+                </select></Field>
+                <Field title="ขอบเขตกองร้อย"><select className={inputCls} value={editingActivity.audience_company||"ทุกกองร้อย"}
+                  onChange={e=>setEditingActivity({...editingActivity,
+                    audience_company:e.target.value==="ทุกกองร้อย"?"":e.target.value,
+                    company:e.target.value})}>
+                  {boot.company==="ทุกกองร้อย"&&<option value="ทุกกองร้อย">ทั้งหมด (กองร้อย {editingActivity.audience_year} ชาย + กองร้อย 4 หญิง)</option>}
+                  {[String(editingActivity.audience_year),"4"].filter((co,index,list)=>list.indexOf(co)===index
+                    && (boot.company==="ทุกกองร้อย"||co===boot.company))
+                    .map(co=><option key={co} value={co}>กองร้อย {co} ({co==="4"?`หญิงปี ${editingActivity.audience_year}`:`ชายปี ${editingActivity.audience_year}`})</option>)}
+                </select></Field>
+                {(()=>{
+                  const allowed=[String(editingActivity.audience_year),"4"];
+                  const matches=audienceStudents.filter(st=>Number(st.training_year)===Number(editingActivity.audience_year)
+                    && allowed.includes(String(st.company))
+                    && (!editingActivity.audience_company||st.company===editingActivity.audience_company));
+                  const anomalies=audienceStudents.filter(st=>Number(st.training_year)===Number(editingActivity.audience_year)
+                    && !allowed.includes(String(st.company)));
+                  const groupCounts=[...new Set(matches.map(st=>String(st.company)))].sort((a,b)=>a.localeCompare(b,"th",{numeric:true}))
+                    .map(co=>`กองร้อย ${co}: ${matches.filter(st=>st.company===co).length} คน`);
+                  return <p className="sm:col-span-2 rounded-lg border border-emerald-200 bg-white p-3 text-sm font-semibold text-green-950">
+                    {audienceLoading?"กำลังตรวจจำนวนผู้รับ…":`เป้าหมายชั้นปีที่ ${editingActivity.audience_year}: ${matches.length} คน`}
+                    {!audienceLoading&&groupCounts.length>0&&<span className="block mt-1 text-xs text-slate-700">{groupCounts.join(" · ")}</span>}
+                    {!audienceLoading&&matches.length===0&&<span className="block mt-1 text-xs text-red-700">ไม่พบรายชื่อที่ตรงชั้นปีและกองร้อย กรุณาตรวจทะเบียนก่อนบันทึก</span>}
+                    {!audienceLoading&&anomalies.length>0&&<span className="block mt-1 text-xs text-amber-900">พบ {anomalies.length} รายการชั้นปี/กองร้อยไม่ตรงโครงสร้างโรงเรียน จึงไม่รวมในผู้รับ กรุณาตรวจทะเบียน</span>}
+                    <span className="block mt-1 text-xs font-normal text-slate-600">กองร้อย 1=ชายปี 1, 2=ชายปี 2, 3=ชายปี 3, 4=หญิงคละปี 1–3 · ใช้ชั้นปีจากทะเบียนจริง · ประกาศเดิมที่มีผู้สมัครแล้วอาจมีข้อจำกัดการเปลี่ยนเป้าหมาย</span>
+                  </p>;
+                })()}
+              </div>}
               {["COMPANY","PLATOON","SQUAD"].includes(editingActivity.audience_type)&&<Field title="กองร้อยเป้าหมาย">
                 <select className={inputCls} value={editingActivity.audience_company||""} onChange={e=>setEditingActivity({...editingActivity,
                   company:e.target.value,audience_company:e.target.value,audience_platoon:"",audience_squad:""})}>

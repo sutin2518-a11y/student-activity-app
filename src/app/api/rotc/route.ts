@@ -14,14 +14,20 @@ type RotcTermProgress={student_code:string;year_passed:boolean;[key:string]:unkn
 type RotcEvaluationOwner={student_code:string;company:string;training_year:number|null};
 const studentColumns="academic_year,student_code,full_name,grade_level,classroom,class_no,company,platoon,squad,training_year,email,created_at";
 // SA55.10.10: centralized audience rules. Signup is rechecked atomically by SQL.
-type RotcAudience="ALL"|"COMPANY"|"PLATOON"|"SQUAD"|"INDIVIDUAL";
-const audiences:RotcAudience[]=["ALL","COMPANY","PLATOON","SQUAD","INDIVIDUAL"];
+type RotcAudience="ALL"|"COMPANY"|"PLATOON"|"SQUAD"|"INDIVIDUAL"|"YEAR";
+const audiences:RotcAudience[]=["ALL","COMPANY","PLATOON","SQUAD","INDIVIDUAL","YEAR"];
 function allowedActivity(a:any,student:any):boolean {
   if(!student || (a.company!=="ทุกกองร้อย" && a.company!==student.company))return false;
   const mode=String(a.audience_type|| (a.company==="ทุกกองร้อย"?"ALL":"COMPANY"));
   const company=String(a.audience_company||(a.company!=="ทุกกองร้อย"?a.company:""));
   if(mode==="ALL")return true;
   if(mode==="INDIVIDUAL")return Array.isArray(a.audience_student_codes)&&a.audience_student_codes.includes(student.student_code);
+  // ROTC company 1=year1 boys, 2=year2 boys, 3=year3 boys, 4=mixed years girls.
+  // A year-wide announcement must include that year's male company plus female company 4 only.
+  if(mode==="YEAR")return [1,2,3].includes(Number(a.audience_year)) &&
+    Number(student.training_year)===Number(a.audience_year) &&
+    [String(a.audience_year),"4"].includes(String(student.company)) &&
+    (!a.audience_company || a.audience_company==="ทุกกองร้อย" || a.audience_company===student.company);
   if(company!==student.company)return false;
   if(mode==="COMPANY")return true;
   if(String(a.audience_platoon||"")!==String(student.platoon||""))return false;
@@ -217,15 +223,15 @@ export async function GET(request:NextRequest){
       requireTeacher(actor);
       // Teacher-scoped roster: choose recipients only from students instructor may manage.
       const units=new Map<string,{company:string;platoon:string;squad:string}>();
-      const students:{student_code:string;full_name:string;grade_level:string;company:string;platoon:string;squad:string}[]=[];
+      const students:{student_code:string;full_name:string;grade_level:string;training_year:number|null;company:string;platoon:string;squad:string}[]=[];
       for(let offset=0;offset<10000;offset+=500){
-        let q=actor.db.from("sa_rotc_students").select("student_code,full_name,grade_level,company,platoon,squad")
+        let q=actor.db.from("sa_rotc_students").select("student_code,full_name,grade_level,training_year,company,platoon,squad")
           .eq("academic_year",year);
         if(actor.company!=="ทุกกองร้อย")q=q.eq("company",actor.company);
         const r=await q.order("student_code").range(offset,offset+499);
         const page=dbResult(r.data,r.error)||[];
         for(const st of page){
-          students.push({...st,grade_level:String(st.grade_level||"")});
+          students.push({...st,grade_level:String(st.grade_level||""),training_year:[1,2,3].includes(Number(st.training_year))?Number(st.training_year):null});
           const key=[st.company,st.platoon,st.squad].join("|");
           if(!units.has(key))units.set(key,{company:st.company,platoon:st.platoon,squad:st.squad});
         }
@@ -430,9 +436,15 @@ export async function POST(request:NextRequest){
       const audience=clean(body.audience_type||"ALL") as RotcAudience;
       if(!audiences.includes(audience))throw new RotcError("กรุณาเลือกประเภทผู้รับประกาศ");
       const targetCompany=audience==="ALL"?"ทุกกองร้อย":
-        audience==="INDIVIDUAL"?(actor.company==="ทุกกองร้อย"?"ทุกกองร้อย":actor.company):companyId(body.audience_company);
+        audience==="INDIVIDUAL"?(actor.company==="ทุกกองร้อย"?"ทุกกองร้อย":actor.company):
+        audience==="YEAR"?companyId(body.audience_company||"ทุกกองร้อย"):companyId(body.audience_company);
       if(!["1","2","3","4","ทุกกองร้อย"].includes(targetCompany))throw new RotcError("กองร้อยเป้าหมายไม่ถูกต้อง");
       if(!["ALL","INDIVIDUAL"].includes(audience))requireTeacher(actor,targetCompany);
+      const targetYear=audience==="YEAR"?Number(body.audience_year):null;
+      if(audience==="YEAR"&&!([1,2,3].includes(Number(targetYear))))
+        throw new RotcError("กรุณาเลือกชั้นปี นศท. 1–3");
+      if(audience==="YEAR"&&targetCompany!=="ทุกกองร้อย"&&![String(targetYear),"4"].includes(targetCompany))
+        throw new RotcError(`นศท. ปี ${targetYear} เลือกได้เฉพาะกองร้อย ${targetYear} หรือกองร้อย 4`);
       const targetPlatoon=["PLATOON","SQUAD"].includes(audience)?unitId(body.audience_platoon,"platoon"):"";
       const targetSquad=audience==="SQUAD"?unitId(body.audience_squad,"squad"):"";
       if((audience==="PLATOON"||audience==="SQUAD")&&!targetPlatoon || audience==="SQUAD"&&!targetSquad)
@@ -447,6 +459,14 @@ export async function POST(request:NextRequest){
         const rows=dbResult(permitted.data,permitted.error)||[];
         if(rows.length!==requestedCodes.length||rows.some(r=>actor.company!=="ทุกกองร้อย"&&r.company!==actor.company))
           throw new RotcError("มีรหัสนักเรียนไม่อยู่ในทะเบียนหรืออยู่นอกสิทธิ์ผู้ประกาศ",403);
+      }
+      if(audience==="YEAR"){
+        let q=actor.db.from("sa_rotc_students").select("student_code").eq("academic_year",year).eq("training_year",targetYear);
+        if(targetCompany!=="ทุกกองร้อย")q=q.eq("company",targetCompany);
+        else q=q.in("company",[String(targetYear),"4"]);
+        const matched=await q.limit(1);
+        if(!(dbResult(matched.data,matched.error)||[]).length)
+          throw new RotcError("ไม่มีนักเรียนชั้นปีนี้ในกองร้อยที่เลือก กรุณาตรวจทะเบียน นศท. ก่อนประกาศ");
       }
       if(audience==="PLATOON"||audience==="SQUAD"){
         let q=actor.db.from("sa_rotc_students").select("student_code").eq("academic_year",year)
@@ -466,7 +486,8 @@ export async function POST(request:NextRequest){
       const payload={academic_year:year,title,activity_type:type,activity_date:clean(body.activity_date),
         start_time:clean(body.start_time)||null,end_time:clean(body.end_time)||null,minutes:Number(body.minutes),
         location:clean(body.location).slice(0,200),capacity:Number(body.capacity),company:targetCompany,status,
-        audience_type:audience,audience_company:["COMPANY","PLATOON","SQUAD"].includes(audience)?targetCompany:null,
+        audience_type:audience,audience_company:["COMPANY","PLATOON","SQUAD","YEAR"].includes(audience)&&targetCompany!=="ทุกกองร้อย"?targetCompany:null,
+        audience_year:targetYear,
         audience_platoon:targetPlatoon||null,audience_squad:targetSquad||null,audience_student_codes:requestedCodes,
         updated_at:new Date().toISOString()};
       if(id){
