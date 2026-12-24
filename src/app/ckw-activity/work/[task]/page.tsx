@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
 import { useActivitySession } from "../../Session";
 
-// ใช้หน้ากิจกรรมและ API เดิม ไม่สร้างระบบบันทึกซ้ำ
 const loading = () => (
   <p role="status" className="p-4 text-center text-sm">
     กำลังเปิดกิจกรรม…
@@ -17,6 +16,7 @@ const loading = () => (
 const Club = dynamic(() => import("@/app/teacher/club/page"), { ssr: false, loading });
 const Uniform = dynamic(() => import("@/app/teacher/uniform/page"), { ssr: false, loading });
 const Volunteer = dynamic(() => import("@/app/teacher/volunteer/page"), { ssr: false, loading });
+const Rotc = dynamic(() => import("@/app/rotc/page"), { ssr: false, loading });
 const ClubSummary = dynamic(() => import("@/app/teacher/club/summary/page"), { ssr: false, loading });
 const ClubEvaluation = dynamic(() => import("@/app/teacher/club/evaluation/page"), { ssr: false, loading });
 const UniformEvaluation = dynamic(() => import("@/app/teacher/uniform/evaluation/page"), { ssr: false, loading });
@@ -45,6 +45,7 @@ const tasks: Record<
   club: { title: "เช็กชื่อชุมนุม", roles: ["teacher", "admin"], Component: Club },
   uniform: { title: "เช็กชื่อกิจกรรมเครื่องแบบ", roles: ["teacher", "admin"], Component: Uniform },
   volunteer: { title: "บันทึกกิจกรรมเพื่อสังคมฯ", roles: ["teacher", "admin"], Component: Volunteer },
+  rotc: { title: "ระบบ นศท.", roles: ["teacher", "admin", "student"], Component: Rotc },
   "club-summary": { title: "สรุปการเข้าร่วมชุมนุม", roles: ["teacher", "admin"], Component: ClubSummary },
   "club-evaluation": { title: "ประเมินชุมนุม", roles: ["teacher", "admin"], Component: ClubEvaluation },
   "uniform-evaluation": { title: "ประเมินกิจกรรมเครื่องแบบ", roles: ["teacher", "admin"], Component: UniformEvaluation },
@@ -87,7 +88,6 @@ function CkwActivityTaskContent() {
   return (
     <main className="min-h-[100dvh] bg-slate-100 text-slate-900">
       <div className="mx-auto min-h-[100dvh] max-w-2xl bg-slate-50 pb-24">
-        {/* แถบหัวแอปแบบแถวเดียวกะทัดรัด */}
         <header
           id="ckw-task-header"
           style={{ background: "#920d23", color: "#fff" }}
@@ -122,7 +122,6 @@ function CkwActivityTaskContent() {
             )}
           </div>
 
-          {/* เมนู 3 ขีดสลับงานทั้งหมดตามสิทธิ์ของบัญชี */}
           {navOpen && (
             <nav
               aria-label="เมนูสลับกิจกรรม"
