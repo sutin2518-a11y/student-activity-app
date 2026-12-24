@@ -1,8 +1,0 @@
-SA-49.4B static safety checks:
-- API verifies Supabase auth.getUser(token), Google identity, confirmed school email, server-side role and STUDENT_ADMIN_EMAILS.
-- Only supported POST action is register_year; no active-year switch/update.
-- Doesn't update system_settings, club_activities, uniform_activities, or assessment tables.
-- Next.js cacheComponents uses connection() for GET; no `dynamic` export.
-- Existing SA-49.3A calendar code is left intact.
-- Uses guarded installer with backup and hash-based rollback.
-- Full build and Supabase integration must be tested in user's environment.

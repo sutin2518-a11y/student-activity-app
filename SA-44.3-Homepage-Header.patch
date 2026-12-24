@@ -1,5 +1,0 @@
-Change summary (applies only to src/app/page.tsx):
-- hide the header CTA 'เมนูของฉัน' for authenticated school roles
-- preserve login / sports-only / account verification actions
-- align the account pill to the absolute right of the full banner at desktop widths
-- align the account pill to the right below the banner on mobile

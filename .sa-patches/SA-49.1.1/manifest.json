@@ -1,6 +1,0 @@
-{
-  "version": "SA-49.1.1",
-  "source": "src/app/api/teacher/uniform-evaluation/route.ts",
-  "originalHash": "0eb878cfc8aaf459e0834f508317c35d773c815f839022ec664cf366308600a5",
-  "fixedHash": "2d269f011dea0b15c1b3de337c0d0651b2ffddf3d5b78412f7ba934a32c452c2"
-}

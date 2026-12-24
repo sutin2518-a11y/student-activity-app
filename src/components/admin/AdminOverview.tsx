@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { loadAdminStudentMaster } from "@/lib/sa-admin-student-master-client";
 import { fetchCentralAcademicYear } from "@/lib/sa49/central-academic-year";
@@ -59,7 +60,12 @@ export default function AdminOverview() {
   const [missingUniformList, setMissingUniformList] = useState<StudentProfile[]>([]);
   const [missingClubList, setMissingClubList] = useState<StudentProfile[]>([]);
   const [activeModal, setActiveModal] = useState<"UNIFORM" | "CLUB" | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [savedSemester,setSavedSemester]=useState<1|2>(1);
+  const [savedLoading,setSavedLoading] = useState(true);
+  const [savedError,setSavedError] = useState("");
+  const [savedRows,setSavedRows] = useState<{domain:string;summary:Record<string,number>;calculated_at:string;finalized_at:string|null}[]>([]);
   const [loadError, setLoadError] = useState("");
   const [yearNotice, setYearNotice] = useState("");
   const loadSequence = useRef(0);
@@ -69,13 +75,32 @@ export default function AdminOverview() {
     initAcademicYear();
   }, []);
 
-  // 2. ดึงข้อมูลสถิติใหม่ทุกครั้งที่มีการเปลี่ยนปีการศึกษา (selectedYear)
+  // SA55.10.18: opening the admin dashboard reads SAVED summaries only.
+  // Full school rosters and year-wide calculations are loaded by explicit user action.
   useEffect(() => {
-    if (selectedYear) {
-      void fetchDashboardData();
-    }
-    return () => { ++loadSequence.current; };
-  }, [selectedYear]);
+    if (!selectedYear) return;
+    let cancelled = false;
+    setDetailOpen(false);
+    setActiveModal(null);
+    setSavedLoading(true);
+    setSavedRows([]);
+    setSavedError("");
+    void (async () => {
+      try {
+        const auth = await supabase.auth.getSession();
+        if (auth.error || !auth.data.session?.access_token) throw Error("กรุณาเข้าสู่ระบบใหม่");
+        const response = await fetch(`/api/admin/activity-snapshots?year=${encodeURIComponent(selectedYear)}&semester=${savedSemester}`,{
+          cache:"no-store",headers:{Authorization:`Bearer ${auth.data.session.access_token}`},
+        });
+        const data=await response.json().catch(()=>({}));
+        if (!response.ok) throw Error(data.error || "อ่านผลสรุปไม่ได้");
+        if (!cancelled) setSavedRows(Array.isArray(data.snapshots)?data.snapshots:[]);
+      } catch (cause) {
+        if (!cancelled) setSavedError(cause instanceof Error?cause.message:"อ่านผลสรุปไม่ได้");
+      } finally { if (!cancelled) setSavedLoading(false); }
+    })();
+    return () => {cancelled=true; ++loadSequence.current;};
+  }, [selectedYear,savedSemester]);
 
   const initAcademicYear = async () => {
     // อ่านค่าจากคอลัมน์ academic_year ใน system_settings
@@ -227,6 +252,40 @@ export default function AdminOverview() {
         </div>
       </div>
 
+      {/* SA55.10.18 — Cheap read of previously calculated summaries. */}
+      <section className="rounded-2xl border border-emerald-200 bg-white p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h3 className="text-base font-bold text-emerald-950">ผลสรุปกิจกรรมที่บันทึกไว้</h3>
+            <p className="text-xs text-slate-600">เปิดหน้านี้ไม่คำนวณข้อมูลทั้งโรงเรียนใหม่ · แสดงเวลาคำนวณของแต่ละกิจกรรม</p></div>
+          <Link href="/admin/activity-summaries" className="rounded-xl bg-emerald-800 px-4 py-2 text-sm font-semibold text-white">จัดการสรุปผล 4 กิจกรรม / สิ้นภาคเรียน</Link>
+        </div>
+        <div className="flex items-center gap-2"><label htmlFor="saved-term-admin" className="text-xs font-semibold text-slate-700">ภาคเรียน</label>
+          <select id="saved-term-admin" value={savedSemester} onChange={e=>setSavedSemester(e.target.value==='2'?2:1)}
+            className="rounded-lg border bg-white px-3 py-2 text-sm"><option value={1}>1</option><option value={2}>2</option></select></div>
+        {savedLoading ? <p className="text-sm text-slate-500">กำลังอ่านข้อมูลสรุปที่บันทึกไว้...</p> :
+         savedError ? <p className="text-sm text-amber-800" role="status">{savedError} — ยังไม่แสดงยอดแทนด้วยศูนย์</p> :
+         savedRows.length === 0 ? <p className="text-sm text-slate-600">ยังไม่มีผลสรุปที่คำนวณไว้ ให้แอดมินไปกดคำนวณครั้งแรก</p> :
+         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{([['CLUB','ชุมนุม'],['VOLUNTEER','จิตอาสา'],['UNIFORM','เครื่องแบบ ม.ต้น'],['ROTC','นศท.']] as const).map(([domain,label])=>{
+           const row=savedRows.find(r=>r.domain===domain);
+           const value=domain==='VOLUNTEER' ? row?.summary?.approvedMinutes :
+             domain==='ROTC' ? row?.summary?.passed : row?.summary?.enrolled;
+           const show=typeof value!=='number'?'—':domain==='VOLUNTEER'?
+             `${(value/60).toLocaleString('th-TH',{maximumFractionDigits:1})} ชม.`:
+             `${value.toLocaleString('th-TH')} คน`;
+           const metricLabel=domain==='VOLUNTEER'?'ชั่วโมงรับรอง':domain==='ROTC'?'ผ่านเกณฑ์ในเทอม':'ลงทะเบียน';
+           return <div key={domain} className="rounded-xl bg-slate-50 p-3"><h4 className="font-semibold text-sm">{label}</h4>
+             <p className="text-[11px] text-slate-500">{metricLabel}</p>
+             <div className="mt-2 text-xl font-bold tabular-nums">{show}</div>
+             <p className="text-xs text-slate-600">{row?`คำนวณ ${new Date(row.calculated_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})}`:'ยังไม่มีผลสรุป'}</p>
+             <p className="text-[11px] text-slate-500">{row?.finalized_at?'ยืนยันแล้ว':'ยังไม่ใช่ผลทางการ'}</p>
+           </div>;
+         })}</div>}
+        <button type="button" disabled={loading} onClick={()=>{setDetailOpen(true);void fetchDashboardData();}}
+          className="rounded-lg border px-4 py-2 text-sm font-semibold text-emerald-900 disabled:opacity-50">
+          {detailOpen?'โหลดรายละเอียดนักเรียนอีกครั้ง':'ดูรายชื่อและสถิติละเอียด (โหลดเมื่อกด)'}
+        </button>
+      </section>
+      {detailOpen && (<> 
       {loadError ? (<div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{loadError} <button className="underline font-bold" onClick={() => void fetchDashboardData()}>ลองใหม่</button></div>) : loading ? (
         <div className="p-8 text-center text-xs text-slate-400 font-sans">
           กำลังประมวลผลข้อมูลสถิตินักเรียน ปีการศึกษา {selectedYear}...
@@ -307,6 +366,8 @@ export default function AdminOverview() {
 
         </div>
       )}
+
+       </>)}
 
       {/* 🪟 MODAL ป๊อปอัปแสดงรายชื่อนักเรียนสำหรับติดตาม */}
       {activeModal && (
