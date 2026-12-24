@@ -8,12 +8,14 @@ import { supabase } from "@/lib/supabase";
 import { useActivitySession } from "./Session";
 
 type Tab = "home" | "attendance" | "results" | "account";
-type Tone = "rose" | "blue" | "green" | "amber" | "violet" | "teal" | "emerald";
+type Tone = "blue" | "amber" | "green" | "sky" | "purple" | "pink" | "gold";
 type MenuItem = {
   label: string;
   href: string;
   symbol: string;
   tone: Tone;
+  image?: string;
+  featured?: boolean;
 };
 type InstallPromptEvent = Event & {
   prompt(): Promise<void>;
@@ -41,53 +43,112 @@ function cachedPeriod(owner: string) {
   return "";
 }
 
-// แนวทาง A: หน้าแรกสมดุล แยกหมวดกิจกรรมหลัก vs ประเมิน ผ/มผ ชัดเจน
+const IMG = {
+  club: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_46 PM-1.png"),
+  uniform: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_47 PM-2.png"),
+  volunteer: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_48 PM-3.png"),
+  rotc: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_49 PM-4.png"),
+  myClass: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_51 PM-5.png"),
+  register: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_52 PM-6.png"),
+  evalClub: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_53 PM-7.png"),
+  evalUniform: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_54 PM-8.png"),
+  evalVolunteer: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_55 PM-9.png"),
+};
+
 const teacherCore: MenuItem[] = [
-  { label: "ชุมนุม", href: "/ckw-activity/work/club", symbol: "👥", tone: "blue" },
-  { label: "เครื่องแบบ", href: "/ckw-activity/work/uniform", symbol: "⚜️", tone: "rose" },
-  { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "amber" },
-  { label: "ระบบ นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "emerald" },
-  { label: "ห้องของฉัน", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "teal" },
+  { label: "ชุมนุม", href: "/ckw-activity/work/club", symbol: "👥", tone: "blue", image: IMG.club },
+  { label: "ลูกเสือ เนตรนารี", href: "/ckw-activity/work/uniform", symbol: "⚜️", tone: "amber", image: IMG.uniform },
+  { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green", image: IMG.volunteer },
+  { label: "นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "sky", image: IMG.rotc },
+  { label: "ห้องของฉัน", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "purple", image: IMG.myClass },
+  { label: "สมัครกิจกรรม", href: "/ckw-activity/work/club-summary", symbol: "📋", tone: "gold", image: IMG.register },
+
 ];
 
 const teacherEval: MenuItem[] = [
-  { label: "ประเมินชุมนุม", href: "/ckw-activity/work/club-evaluation", symbol: "✅", tone: "blue" },
-  { label: "ประเมินเครื่องแบบ", href: "/ckw-activity/work/uniform-evaluation", symbol: "🎓", tone: "rose" },
-  { label: "ประเมินเพื่อสังคมฯ", href: "/ckw-activity/work/volunteer-evaluation", symbol: "🤝", tone: "green" },
+  { label: "ประเมินชุมนุม", href: "/ckw-activity/work/club-evaluation", symbol: "📋", tone: "blue", image: IMG.evalClub },
+  { label: "ประเมินเครื่องแบบ", href: "/ckw-activity/work/uniform-evaluation", symbol: "🎓", tone: "pink", image: IMG.evalUniform },
+  { label: "ประเมินเพื่อสังคมฯ", href: "/ckw-activity/work/volunteer-evaluation", symbol: "🤝", tone: "green", image: IMG.evalVolunteer },
 ];
 
 const adminCore: MenuItem[] = [
-  { label: "ติดตามชุมนุม", href: "/ckw-activity/work/club-monitor", symbol: "👥", tone: "blue" },
-  { label: "เครื่องแบบ", href: "/ckw-activity/work/uniform", symbol: "⚜️", tone: "rose" },
-  { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "amber" },
-  { label: "ระบบ นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "emerald" },
-  { label: "ห้องของฉัน", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "teal" },
+  { label: "ติดตามชุมนุม", href: "/ckw-activity/work/club-monitor", symbol: "👥", tone: "blue", image: IMG.club },
+  { label: "ลูกเสือ เนตรนารี", href: "/ckw-activity/work/uniform", symbol: "⚜️", tone: "amber", image: IMG.uniform },
+  { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green", image: IMG.volunteer },
+  { label: "นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "sky", image: IMG.rotc },
+  { label: "ห้องของฉัน", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "purple", image: IMG.myClass },
+  { label: "มุมมองนักเรียน", href: "/admin/student-preview", symbol: "👤", tone: "gold", image: IMG.register },
+
 ];
 
 const adminReports: MenuItem[] = [
-  { label: "ผลประเมินชุมนุม", href: "/ckw-activity/work/admin-club-evaluation", symbol: "✅", tone: "rose" },
-  { label: "รายงานเพื่อสังคมฯ", href: "/ckw-activity/work/admin-volunteer-reports", symbol: "📑", tone: "green" },
-  { label: "มุมมองนักเรียน", href: "/admin/student-preview", symbol: "👤", tone: "violet" },
+  { label: "ผลประเมินชุมนุม", href: "/ckw-activity/work/admin-club-evaluation", symbol: "✅", tone: "blue", image: IMG.evalClub },
+  { label: "ประเมินเครื่องแบบ", href: "/ckw-activity/work/uniform-evaluation", symbol: "🎓", tone: "pink", image: IMG.evalUniform },
+  { label: "รายงานเพื่อสังคมฯ", href: "/ckw-activity/work/admin-volunteer-reports", symbol: "📑", tone: "green", image: IMG.evalVolunteer },
 ];
 
 const studentCore: MenuItem[] = [
-  { label: "ภาพรวมของฉัน", href: "/ckw-activity/work/student-home", symbol: "📊", tone: "blue" },
-  { label: "ชุมนุมของฉัน", href: "/ckw-activity/work/student-club", symbol: "👥", tone: "rose" },
-  { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/student-volunteer", symbol: "🌱", tone: "amber" },
-  { label: "ระบบ นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "emerald" },
+  { label: "ชุมนุม", href: "/ckw-activity/work/student-club", symbol: "👥", tone: "blue", image: IMG.club },
+  { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/student-volunteer", symbol: "🌱", tone: "green", image: IMG.volunteer },
+  { label: "นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "sky", image: IMG.rotc },
+  { label: "ภาพรวมของฉัน", href: "/ckw-activity/work/student-home", symbol: "📊", tone: "purple" },
 ];
 
-const circleBg: Record<Tone, string> = {
-  rose: "linear-gradient(135deg, #e11d48 0%, #9f1239 100%)",
-  blue: "linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)",
-  green: "linear-gradient(135deg, #22c55e 0%, #15803d 100%)",
-  emerald: "linear-gradient(135deg, #059669 0%, #065f46 100%)",
-  amber: "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)",
-  teal: "linear-gradient(135deg, #14b8a6 0%, #0f766e 100%)",
-  violet: "linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%)",
+const tileStyles: Record<Tone, { bg: string; border: string; shadow: string }> = {
+  blue: { bg: "linear-gradient(180deg, #ffffff 0%, #eff6ff 58%, #93c5fd 100%)", border: "1.5px solid #60a5fa", shadow: "0 4px 10px rgba(59,130,246,0.16)" },
+  amber: { bg: "linear-gradient(180deg, #ffffff 0%, #fffbeb 58%, #fcd34d 100%)", border: "1.5px solid #fbbf24", shadow: "0 4px 10px rgba(245,158,11,0.16)" },
+  green: { bg: "linear-gradient(180deg, #ffffff 0%, #f0fdf4 58%, #86efac 100%)", border: "1.5px solid #4ade80", shadow: "0 4px 10px rgba(34,197,94,0.16)" },
+  sky: { bg: "linear-gradient(180deg, #ffffff 0%, #f0f9ff 58%, #7dd3fc 100%)", border: "1.5px solid #38bdf8", shadow: "0 4px 10px rgba(14,165,233,0.16)" },
+  purple: { bg: "linear-gradient(180deg, #ffffff 0%, #faf5ff 58%, #e9d5ff 100%)", border: "1.5px solid #c084fc", shadow: "0 4px 10px rgba(168,85,247,0.16)" },
+  pink: { bg: "linear-gradient(180deg, #ffffff 0%, #fdf2f8 58%, #fbcfe8 100%)", border: "1.5px solid #f472b6", shadow: "0 4px 10px rgba(236,72,153,0.16)" },
+  gold: { bg: "linear-gradient(135deg, #fef08a 0%, #facc15 55%, #f59e0b 100%)", border: "2px solid #f59e0b", shadow: "0 6px 14px rgba(245,158,11,0.28)" },
 };
 
-function AppIconButton({ item, offline }: { item: MenuItem; offline: boolean }) {
+function NavIcon({ name, active }: { name: "home" | "calendar" | "grad" | "user" | "club" | "leaf"; active?: boolean }) {
+  const fill = active ? "#ffffff" : "#2e1f5e";
+  if (name === "home") {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill={fill} aria-hidden="true">
+        <path d="M12 3.2 3 10.6V21h6.2v-6.2h5.6V21H21V10.6L12 3.2Z" />
+      </svg>
+    );
+  }
+  if (name === "calendar") {
+    return (
+      <svg width="21" height="21" viewBox="0 0 24 24" fill={fill} aria-hidden="true">
+        <path d="M7 2a1 1 0 0 1 1 1v1h8V3a1 1 0 1 1 2 0v1h1.5A2.5 2.5 0 0 1 22 6.5v13A2.5 2.5 0 0 1 19.5 22h-15A2.5 2.5 0 0 1 2 19.5v-13A2.5 2.5 0 0 1 4.5 4H6V3a1 1 0 0 1 1-1Zm12.5 7h-15v10.5c0 .28.22.5.5.5h14a.5.5 0 0 0 .5-.5V9ZM7 11h2.5v2.5H7V11Zm4 0h2.5v2.5H11V11Zm4 0h2.5v2.5H15V11Zm-8 4h2.5v2.5H7V15Zm4 0h2.5v2.5H11V15Z" />
+      </svg>
+    );
+  }
+  if (name === "grad") {
+    return (
+      <svg width="23" height="23" viewBox="0 0 24 24" fill={fill} aria-hidden="true">
+        <path d="M12 3 1 9l11 6 9-4.91V17h2V9L12 3Zm-6.5 9.8V17c0 2 3 3.5 6.5 3.5s6.5-1.5 6.5-3.5v-4.2L12 16.4l-6.5-3.6Z" />
+      </svg>
+    );
+  }
+  if (name === "club") {
+    return (
+      <svg width="22" height="22" viewBox="0 0 24 24" fill={fill} aria-hidden="true">
+        <path d="M16 11a3 3 0 1 0-2.99-3A3 3 0 0 0 16 11ZM8 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3Zm0 2c-2.67 0-8 1.34-8 4v2.5h16V17c0-2.66-5.33-4-8-4Zm8 0c-.3 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45v3h6V17c0-2.66-4.33-4-7-4Z" />
+      </svg>
+    );
+  }
+  if (name === "leaf") {
+    return (
+      <svg width="21" height="21" viewBox="0 0 24 24" fill={fill} aria-hidden="true">
+        <path d="M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.48.17.98.3 1.34.3C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8Z" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="21" height="21" viewBox="0 0 24 24" fill={fill} aria-hidden="true">
+      <path d="M12 12a4.5 4.5 0 1 0-4.5-4.5A4.5 4.5 0 0 0 12 12Zm0 2.2c-4.1 0-7.5 2.1-7.5 4.8V21h15v-2c0-2.7-3.4-4.8-7.5-4.8Z" />
+    </svg>
+  );
+}
+
+function GlossyTile({ item, offline }: { item: MenuItem; offline: boolean }) {
   const { account, userId } = useActivitySession();
   const [intent, setIntent] = useState(false);
 
@@ -103,6 +164,49 @@ function AppIconButton({ item, offline }: { item: MenuItem; offline: boolean }) 
       .catch(() => {});
   };
 
+  const style = tileStyles[item.tone];
+
+  if (item.image) {
+    return (
+      <Link
+        href={item.href}
+        onClick={start}
+        prefetch={intent && !offline ? null : false}
+        onMouseEnter={() => setIntent(true)}
+        onFocus={() => setIntent(true)}
+        onTouchStart={() => setIntent(true)}
+        aria-label={item.label}
+        style={{
+          gridColumn: item.featured ? "span 2 / span 2" : undefined,
+          borderRadius: "16px",
+          overflow: "hidden",
+          boxShadow: style.shadow,
+          display: "block",
+          position: "relative",
+          aspectRatio: item.featured ? "auto" : "1 / 0.98",
+          height: item.featured ? "100%" : undefined,
+          background: item.featured ? "#facc15" : "#ffffff",
+          opacity: offline ? 0.6 : 1,
+          transition: "transform 0.12s ease",
+        }}
+        className="active:scale-95"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={item.image}
+          alt={item.label}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: item.featured ? "contain" : "cover",
+            transform: item.featured ? "scale(1)" : "scale(1.04)",
+            display: "block",
+          }}
+        />
+      </Link>
+    );
+  }
+
   return (
     <Link
       href={item.href}
@@ -112,42 +216,128 @@ function AppIconButton({ item, offline }: { item: MenuItem; offline: boolean }) 
       onFocus={() => setIntent(true)}
       onTouchStart={() => setIntent(true)}
       aria-label={item.label}
-      className={`group flex flex-col items-center gap-2 rounded-2xl p-2 text-center transition active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-800 ${
-        offline ? "opacity-60" : "hover:bg-slate-50"
-      }`}
+      style={{
+        background: style.bg,
+        border: style.border,
+        boxShadow: style.shadow,
+        borderRadius: "16px",
+        aspectRatio: "1 / 0.98",
+        padding: "8px 4px",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "space-between",
+        textAlign: "center",
+        opacity: offline ? 0.6 : 1,
+      }}
+      className="active:scale-95"
     >
-      <span
-        style={{ background: circleBg[item.tone] }}
-        className="flex h-14 w-14 items-center justify-center rounded-full text-2xl text-white shadow-md ring-4 ring-white transition group-hover:shadow-lg"
-        aria-hidden="true"
-      >
+      <span style={{ fontSize: "26px", lineHeight: 1.1, marginTop: "6px" }} aria-hidden="true">
         {item.symbol}
       </span>
-      <span className="line-clamp-2 text-xs font-bold leading-tight text-slate-800">
+      <span
+        style={{
+          fontSize: "11px",
+          fontWeight: 800,
+          color: "#0f172a",
+          whiteSpace: "nowrap",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          maxWidth: "100%",
+        }}
+      >
         {item.label}
       </span>
     </Link>
   );
 }
 
-function IconGridSection({
+function RibbonSection({
+  icon,
   title,
   items,
+  cols,
   offline,
+  onSeeAll,
 }: {
+  icon: string;
   title: string;
   items: MenuItem[];
+  cols: 3 | 4;
   offline: boolean;
+  onSeeAll?: () => void;
 }) {
   return (
-    <section className="rounded-3xl border border-slate-200/80 bg-white px-3 py-4 shadow-2xs">
-      <div className="mb-2 flex items-center justify-between px-2">
-        <h2 className="text-xs font-extrabold tracking-wide text-slate-500">{title}</h2>
-        <span className="text-[11px] font-semibold text-slate-400">{items.length} เมนู</span>
+    <section
+      style={{
+        position: "relative",
+        overflow: "hidden",
+        borderRadius: "24px",
+        border: "1px solid rgba(255,255,255,0.95)",
+        background: "rgba(255,255,255,0.96)",
+        paddingBottom: "16px",
+        boxShadow: "0 8px 24px rgba(136,19,55,0.09)",
+      }}
+    >
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          marginBottom: "14px",
+          paddingRight: "14px",
+        }}
+      >
+        <div
+          style={{
+            background: "linear-gradient(90deg, #881337 0%, #be123c 80%, #e11d48 100%)",
+            color: "#ffffff",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "6px",
+            padding: "6px 16px",
+            borderTopLeftRadius: "24px",
+            borderBottomRightRadius: "18px",
+            boxShadow: "0 2px 8px rgba(136,19,55,0.22)",
+          }}
+        >
+          <span aria-hidden="true" style={{ fontSize: "14px" }}>
+            {icon}
+          </span>
+          <h2 style={{ fontSize: "12px", fontWeight: 800, margin: 0 }}>{title}</h2>
+        </div>
+
+        {onSeeAll && (
+          <button
+            type="button"
+            onClick={onSeeAll}
+            style={{
+              borderRadius: "9999px",
+              border: "1px solid #fbcfe8",
+              background: "#fdf2f8",
+              padding: "3px 10px",
+              fontSize: "11px",
+              fontWeight: 700,
+              color: "#9f1239",
+            }}
+          >
+            ดูทั้งหมด ›
+          </button>
+        )}
       </div>
-      <div className="grid grid-cols-3 gap-y-3 gap-x-1">
+
+      <div
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+          gap: "10px",
+          padding: "0 14px",
+          position: "relative",
+          zIndex: 1,
+        }}
+      >
         {items.map((item) => (
-          <AppIconButton key={item.href} item={item} offline={offline} />
+          <GlossyTile key={item.href + item.label} item={item} offline={offline} />
         ))}
       </div>
     </section>
@@ -291,30 +481,124 @@ export default function CkwActivityPage() {
   }
 
   return (
-    <main className="min-h-[100dvh] bg-slate-200/70 text-slate-900">
-      <div className="mx-auto flex min-h-[100dvh] max-w-lg flex-col bg-slate-50 shadow-sm">
-        {/* ==================== TOP CURVED HEADER ==================== */}
+    <main style={{ minHeight: "100dvh", background: "#e2e8f0", color: "#0f172a" }}>
+      <div
+        style={{
+          margin: "0 auto",
+          display: "flex",
+          minHeight: "100dvh",
+          maxWidth: "480px",
+          flexDirection: "column",
+          background: "linear-gradient(180deg, #fdf2f8 0%, #f5f3ff 52%, #fce7f3 100%)",
+          boxShadow: "0 0 24px rgba(15,23,42,0.08)",
+        }}
+      >
+        {/* ==================== TOP HEADER (ภาพโรงเรียนเฟดมุมขวาบน) ==================== */}
         <header
-          style={{ background: "linear-gradient(135deg, #9f1239 0%, #881337 55%, #6b0f1a 100%)", color: "#fff" }}
-          className="relative rounded-b-[28px] px-4 pb-12 pt-[max(1rem,env(safe-area-inset-top))] text-white shadow-md"
+          style={{
+            position: "relative",
+            overflow: "hidden",
+            borderBottomLeftRadius: "28px",
+            borderBottomRightRadius: "28px",
+            background: "linear-gradient(135deg, #881337 0%, #be123c 55%, #db2777 100%)",
+            color: "#ffffff",
+            padding: "max(1rem, env(safe-area-inset-top)) 16px 42px 16px",
+            boxShadow: "0 6px 16px rgba(136,19,55,0.22)",
+          }}
         >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <Image
-                src="/ckw-activity/icon-192.png"
-                alt="ตราโรงเรียนเชียงคำวิทยาคม"
-                width={42}
-                height={42}
-                priority
-                className="shrink-0 rounded-xl bg-white/10 p-0.5 ring-1 ring-white/25"
-              />
-              <div className="min-w-0">
-                <h1 className="truncate text-lg font-extrabold tracking-tight">CKW Activity</h1>
-                <p className="flex items-center gap-1.5 text-[11px] text-rose-100">
+          {/* ภาพอาคารโรงเรียนมุมขวาบน */}
+          <div
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              top: 0,
+              right: 0,
+              bottom: 0,
+              width: "58%",
+              backgroundImage: "url('/images/banner.jpg')",
+              backgroundSize: "cover",
+              backgroundPosition: "right center",
+              opacity: 0.42,
+              WebkitMaskImage: "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 55%, #000 100%)",
+              maskImage: "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 55%, #000 100%)",
+              pointerEvents: "none",
+            }}
+          />
+
+          {/* คลื่นสีทองขอบล่าง */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 400 28"
+            preserveAspectRatio="none"
+            style={{ position: "absolute", bottom: 0, left: 0, width: "100%", height: "18px", pointerEvents: "none" }}
+          >
+            <path d="M0,18 Q120,0 240,16 T400,8 L400,28 L0,28 Z" fill="#f59e0b" fillOpacity="0.55" />
+          </svg>
+
+          <div
+            style={{
+              position: "relative",
+              zIndex: 10,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+              <div
+                style={{
+                  flexShrink: 0,
+                  borderRadius: "9999px",
+                  background: "#ffffff",
+                  padding: "2px",
+                  border: "2px solid #fcd34d",
+                  boxShadow: "0 2px 8px rgba(0,0,0,0.2)",
+                }}
+              >
+                <Image
+                  src="/ckw-activity/icon-192.png"
+                  alt="ตราโรงเรียนเชียงคำวิทยาคม"
+                  width={44}
+                  height={44}
+                  priority
+                  style={{ borderRadius: "9999px", display: "block" }}
+                />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <h1
+                  style={{
+                    margin: 0,
+                    fontSize: "21px",
+                    fontWeight: 900,
+                    fontStyle: "italic",
+                    letterSpacing: "-0.02em",
+                    textShadow: "0 2px 6px rgba(0,0,0,0.25)",
+                  }}
+                >
+                  <span style={{ color: "#ffffff" }}>CKW </span>
+                  <span style={{ color: "#fde047" }}>Activity</span>
+                </h1>
+                <p
+                  style={{
+                    margin: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    color: "#fff1f2",
+                    textShadow: "0 1px 3px rgba(0,0,0,0.3)",
+                  }}
+                >
                   <span
-                    className={`inline-block h-1.5 w-1.5 rounded-full ${
-                      online ? "bg-emerald-400" : "bg-amber-300"
-                    }`}
+                    style={{
+                      display: "inline-block",
+                      width: "8px",
+                      height: "8px",
+                      borderRadius: "9999px",
+                      background: online ? "#4ade80" : "#fcd34d",
+                    }}
                   />
                   <span>โรงเรียนเชียงคำวิทยาคม</span>
                 </p>
@@ -327,21 +611,51 @@ export default function CkwActivityPage() {
                 aria-label="เมนูเพิ่มเติม"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((prev) => !prev)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/15 text-lg font-bold text-white backdrop-blur-xs active:bg-white/25"
+                style={{
+                  width: "40px",
+                  height: "40px",
+                  flexShrink: 0,
+                  borderRadius: "12px",
+                  border: "1px solid rgba(255,255,255,0.45)",
+                  background: "linear-gradient(135deg, #be123c 0%, #881337 100%)",
+                  color: "#ffffff",
+                  fontSize: "18px",
+                  fontWeight: 700,
+                  boxShadow: "0 3px 10px rgba(0,0,0,0.25)",
+                }}
               >
                 {menuOpen ? "✕" : "☰"}
               </button>
             )}
           </div>
 
-          {/* เมนู 3 ขีดด่วน */}
           {menuOpen && role && (
-            <div className="mt-3 space-y-1.5 rounded-2xl bg-black/25 p-2 text-xs backdrop-blur-md">
+            <div
+              style={{
+                position: "relative",
+                zIndex: 20,
+                marginTop: "12px",
+                borderRadius: "16px",
+                background: "rgba(0,0,0,0.45)",
+                padding: "8px",
+                fontSize: "12px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "4px",
+              }}
+            >
               <Link
                 href={admin ? "/admin" : teacher ? "/teacher" : "/student"}
                 prefetch={false}
                 onClick={() => setMenuOpen(false)}
-                className="flex min-h-10 items-center justify-between rounded-xl px-3 font-semibold text-white hover:bg-white/10"
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: "10px",
+                  color: "#ffffff",
+                  fontWeight: 600,
+                  display: "flex",
+                  justifyContent: "space-between",
+                }}
               >
                 <span>💻 เปิดเว็บไซต์ระบบหลัก</span>
                 <span>↗</span>
@@ -353,9 +667,9 @@ export default function CkwActivityPage() {
                     setMenuOpen(false);
                     void installApp();
                   }}
-                  className="flex min-h-10 w-full items-center justify-between rounded-xl px-3 font-semibold text-white hover:bg-white/10"
+                  style={{ padding: "8px 12px", borderRadius: "10px", color: "#ffffff", fontWeight: 600, textAlign: "left" }}
                 >
-                  <span>📲 {canInstall ? "ติดตั้งแอปบนมือถือ" : "วิธีเพิ่มแอปลงหน้าจอโฮม"}</span>
+                  📲 {canInstall ? "ติดตั้งแอปบนมือถือ" : "วิธีเพิ่มแอปลงหน้าจอโฮม"}
                 </button>
               )}
               <button
@@ -364,30 +678,48 @@ export default function CkwActivityPage() {
                   setMenuOpen(false);
                   refresh();
                 }}
-                className="flex min-h-10 w-full items-center justify-between rounded-xl px-3 font-semibold text-white hover:bg-white/10"
+                style={{ padding: "8px 12px", borderRadius: "10px", color: "#ffffff", fontWeight: 600, textAlign: "left" }}
               >
-                <span>↻ รีเฟรชสิทธิ์และปีการศึกษา</span>
+                ↻ รีเฟรชสิทธิ์และปีการศึกษา
               </button>
               <button
                 type="button"
                 disabled={signingOut}
                 onClick={() => void signOut()}
-                className="flex min-h-10 w-full items-center justify-between rounded-xl px-3 font-semibold text-rose-200 hover:bg-white/10 disabled:opacity-50"
+                style={{ padding: "8px 12px", borderRadius: "10px", color: "#fecdd3", fontWeight: 600, textAlign: "left" }}
               >
-                <span>🚪 {signingOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}</span>
+                🚪 {signingOut ? "กำลังออกจากระบบ…" : "ออกจากระบบ"}
               </button>
             </div>
           )}
         </header>
 
         {/* ==================== BODY CONTENT ==================== */}
-        <div className="relative z-10 -mt-7 flex-1 space-y-3.5 px-4 pb-28">
-          {/* Floating Profile Card */}
+        <div
+          style={{
+            position: "relative",
+            zIndex: 10,
+            marginTop: "-26px",
+            flex: 1,
+            display: "flex",
+            flexDirection: "column",
+            gap: "14px",
+            padding: "0 14px 104px 14px",
+          }}
+        >
           {account === undefined ? (
             <section
               role="status"
               aria-label="กำลังเปิดเมนู"
-              className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "12px",
+                borderRadius: "24px",
+                background: "#ffffff",
+                padding: "14px",
+                boxShadow: "0 6px 20px rgba(136,19,55,0.10)",
+              }}
             >
               <div className="h-12 w-12 animate-pulse rounded-full bg-slate-200" />
               <div className="flex-1 space-y-2">
@@ -396,104 +728,220 @@ export default function CkwActivityPage() {
               </div>
             </section>
           ) : !role ? (
-            <section className="space-y-3 rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+            <section
+              style={{
+                borderRadius: "24px",
+                background: "#ffffff",
+                padding: "24px",
+                textAlign: "center",
+                boxShadow: "0 6px 20px rgba(136,19,55,0.10)",
+              }}
+              className="space-y-3"
+            >
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-rose-50 text-2xl">
                 🔐
               </div>
               <h2 className="text-lg font-extrabold text-slate-900">เข้าสู่ระบบ CKW Activity</h2>
-              <p className="text-xs leading-5 text-slate-500">
-                ใช้บัญชี Google Workspace ของโรงเรียนเชียงคำวิทยาคม
-              </p>
+              <p className="text-xs leading-5 text-slate-500">ใช้บัญชี Google Workspace ของโรงเรียนเชียงคำวิทยาคม</p>
               {account?.note && (
                 <p className="rounded-xl bg-amber-50 p-2.5 text-xs text-amber-900">{account.note}</p>
               )}
               <Link
                 prefetch={false}
                 href="/login?activity=ckw.activity"
-                className="block rounded-2xl bg-red-800 py-3 text-sm font-bold text-white shadow-sm active:bg-red-900"
+                style={{ background: "linear-gradient(135deg, #be123c 0%, #881337 100%)" }}
+                className="block rounded-full py-3 text-sm font-bold text-white shadow-md"
               >
                 เข้าสู่ระบบด้วยบัญชีโรงเรียน
               </Link>
-              <button
-                type="button"
-                className="text-xs font-semibold text-red-800 underline"
-                onClick={refresh}
-              >
+              <button type="button" className="text-xs font-semibold text-rose-800 underline" onClick={refresh}>
                 ตรวจสอบสิทธิ์อีกครั้ง
               </button>
             </section>
           ) : (
             <>
-              {/* การ์ดโปรไฟล์ผู้ใช้งาน */}
-              <section className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-sm">
-                <div
-                  style={{ background: "linear-gradient(135deg, #be123c 0%, #881337 100%)" }}
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-lg font-extrabold text-white shadow-xs"
+              {/* การ์ดโปรไฟล์ทรงแคปซูล + ลายกราฟิกกิจกรรมมุมขวา */}
+              <section
+                style={{
+                  position: "relative",
+                  overflow: "hidden",
+                  borderRadius: "24px",
+                  border: "1px solid #ffffff",
+                  background: "#ffffff",
+                  padding: "12px 14px",
+                  boxShadow: "0 6px 20px rgba(136,19,55,0.10)",
+                }}
+              >
+                {/* คลื่นแดง-ทองมุมขวา */}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 160 64"
+                  style={{ position: "absolute", bottom: 0, right: 0, width: "145px", height: "58px", pointerEvents: "none" }}
                 >
-                  {initialChar}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-800 ring-1 ring-rose-200/70">
-                      {roleTitle}
-                    </span>
-                    {period && (
-                      <span className="truncate text-[11px] font-semibold text-slate-500">
-                        {period}
-                      </span>
-                    )}
+                  <path d="M0,64 Q75,54 160,26 L160,64 Z" fill="#f59e0b" fillOpacity="0.4" />
+                  <path d="M25,64 Q100,56 160,38 L160,64 Z" fill="#be123c" fillOpacity="0.88" />
+                  {/* เงาคนวิ่งเล็กๆ */}
+                  <circle cx="132" cy="18" r="4" fill="#be123c" fillOpacity="0.7" />
+                  <path d="M126,24 L134,24 L139,34 L134,36 L131,29 L126,38 L122,36 Z" fill="#be123c" fillOpacity="0.7" />
+                  <circle cx="110" cy="24" r="3.2" fill="#e11d48" fillOpacity="0.55" />
+                  <path d="M105,29 L112,29 L116,37 L112,38 L109,33 L105,40 L102,38 Z" fill="#e11d48" fillOpacity="0.55" />
+                  <circle cx="92" cy="30" r="2.5" fill="#f43f5e" fillOpacity="0.4" />
+                  <path d="M88,34 L94,34 L97,40 L94,41 L91,37 L88,43 L86,41 Z" fill="#f43f5e" fillOpacity="0.4" />
+                </svg>
+
+                <div style={{ position: "relative", zIndex: 1, display: "flex", alignItems: "center", gap: "12px" }}>
+                  <div
+                    style={{
+                      width: "46px",
+                      height: "46px",
+                      flexShrink: 0,
+                      borderRadius: "9999px",
+                      background: "linear-gradient(135deg, #e11d48 0%, #881337 100%)",
+                      color: "#ffffff",
+                      fontSize: "18px",
+                      fontWeight: 800,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      boxShadow: "0 4px 10px rgba(190,18,60,0.28)",
+                    }}
+                  >
+                    {initialChar}
                   </div>
-                  <h2 className="mt-1 truncate text-base font-extrabold text-slate-900">
-                    {account.name}
-                  </h2>
+                  <div style={{ minWidth: 0, flex: 1, paddingRight: "56px" }}>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" }}>
+                      <span
+                        style={{
+                          borderRadius: "9999px",
+                          background: "#fce7f3",
+                          color: "#9f1239",
+                          padding: "2px 10px",
+                          fontSize: "10px",
+                          fontWeight: 800,
+                        }}
+                      >
+                        {roleTitle}
+                      </span>
+                      {period && (
+                        <span
+                          style={{
+                            borderRadius: "9999px",
+                            background: "#dbeafe",
+                            color: "#1e3a8a",
+                            padding: "2px 10px",
+                            fontSize: "10px",
+                            fontWeight: 700,
+                          }}
+                        >
+                          {period}
+                        </span>
+                      )}
+                    </div>
+                    <h2
+                      style={{
+                        margin: "4px 0 0 0",
+                        fontSize: "15px",
+                        fontWeight: 800,
+                        color: "#0f172a",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {account.name}
+                    </h2>
+                  </div>
                 </div>
               </section>
 
               {!online && (
                 <div
                   role="status"
-                  className="rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900"
+                  style={{
+                    borderRadius: "16px",
+                    border: "1px solid #fcd34d",
+                    background: "#fffbeb",
+                    padding: "10px 14px",
+                    fontSize: "12px",
+                    fontWeight: 600,
+                    color: "#78350f",
+                  }}
                 >
                   ⚠️ ออฟไลน์ — กรุณาเชื่อมต่ออินเทอร์เน็ตก่อนบันทึกข้อมูล
                 </div>
               )}
 
               {installInfo && !installed && (
-                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 text-xs leading-5 text-slate-700 shadow-2xs">
-                  <div className="flex items-center justify-between">
-                    <strong className="text-slate-900">📲 วิธีติดตั้งแอปบนหน้าจอมือถือ</strong>
-                    <button
-                      type="button"
-                      onClick={() => setInstallInfo(false)}
-                      className="text-slate-400"
-                    >
+                <div
+                  style={{
+                    borderRadius: "16px",
+                    border: "1px solid #fbcfe8",
+                    background: "#ffffff",
+                    padding: "12px 14px",
+                    fontSize: "12px",
+                    color: "#334155",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
+                    <span>📲 วิธีติดตั้งแอปบนหน้าจอมือถือ</span>
+                    <button type="button" onClick={() => setInstallInfo(false)}>
                       ✕
                     </button>
                   </div>
-                  <p className="mt-1.5">
-                    • <strong>iPhone/iPad:</strong> เปิดด้วย Safari → แตะปุ่มแชร์ → เพิ่มไปยังหน้าจอโฮม
-                    <br />• <strong>Android:</strong> เปิดด้วย Chrome → เมนู ⋮ → ติดตั้งแอป
+                  <p style={{ margin: "6px 0 0 0", lineHeight: 1.5 }}>
+                    • <strong>iPhone/iPad:</strong> Safari → ปุ่มแชร์ → เพิ่มไปยังหน้าจอโฮม
+                    <br />• <strong>Android:</strong> Chrome → เมนู ⋮ → ติดตั้งแอป
                   </p>
                 </div>
               )}
 
               {/* ==================== MAIN TAB VIEWS ==================== */}
               {tab === "account" ? (
-                <section className="space-y-2.5 rounded-3xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-                  <h2 className="px-1 text-sm font-extrabold text-slate-800">บัญชีและการตั้งค่า</h2>
+                <section
+                  style={{
+                    borderRadius: "24px",
+                    background: "#ffffff",
+                    padding: "16px",
+                    boxShadow: "0 8px 24px rgba(136,19,55,0.08)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "10px",
+                  }}
+                >
+                  <h2 style={{ margin: 0, fontSize: "14px", fontWeight: 800 }}>บัญชีและการตั้งค่า</h2>
                   <Link
                     href={admin ? "/admin" : teacher ? "/teacher" : "/student"}
                     prefetch={false}
-                    className="flex min-h-12 items-center justify-between rounded-2xl border border-slate-200 px-4 text-sm font-semibold text-slate-800 active:bg-slate-50"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      borderRadius: "14px",
+                      border: "1px solid #e2e8f0",
+                      padding: "12px 14px",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                    }}
                   >
                     <span>💻 เปิดเว็บไซต์ระบบหลัก (เดสก์ท็อป)</span>
-                    <span className="text-slate-400">↗</span>
+                    <span>↗</span>
                   </Link>
                   {!installed && (
                     <button
                       type="button"
                       onClick={() => void installApp()}
-                      className="flex min-h-12 w-full items-center justify-between rounded-2xl border border-rose-200 bg-rose-50/60 px-4 text-sm font-semibold text-rose-900"
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        borderRadius: "14px",
+                        border: "1px solid #fecdd3",
+                        background: "#fff1f2",
+                        color: "#881337",
+                        padding: "12px 14px",
+                        fontSize: "13px",
+                        fontWeight: 600,
+                      }}
                     >
                       <span>📲 {canInstall ? "ติดตั้งแอป CKW Activity" : "วิธีเพิ่มแอปลงหน้าจอโฮม"}</span>
                       <span>›</span>
@@ -502,38 +950,83 @@ export default function CkwActivityPage() {
                   <button
                     type="button"
                     onClick={refresh}
-                    className="flex min-h-12 w-full items-center justify-between rounded-2xl border border-slate-200 px-4 text-sm font-semibold text-slate-800 active:bg-slate-50"
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      borderRadius: "14px",
+                      border: "1px solid #e2e8f0",
+                      padding: "12px 14px",
+                      fontSize: "13px",
+                      fontWeight: 600,
+                    }}
                   >
                     <span>↻ รีเฟรชสิทธิ์บัญชี</span>
-                    <span className="text-slate-400">›</span>
+                    <span>›</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => void signOut()}
                     disabled={signingOut}
-                    className="flex min-h-12 w-full items-center justify-center rounded-2xl bg-rose-50 px-4 text-sm font-bold text-rose-800 ring-1 ring-rose-200 disabled:opacity-50"
+                    style={{
+                      borderRadius: "14px",
+                      border: "1px solid #fecdd3",
+                      background: "#fff1f2",
+                      color: "#9f1239",
+                      padding: "12px 14px",
+                      fontSize: "13px",
+                      fontWeight: 700,
+                    }}
                   >
                     {signingOut ? "กำลังออกจากระบบ…" : "🚪 ออกจากระบบบนอุปกรณ์นี้"}
                   </button>
                 </section>
               ) : isStudent ? (
-                <IconGridSection title="กิจกรรมของฉัน" items={studentCore} offline={!online} />
+                <RibbonSection icon="🏆" title="กิจกรรมของฉัน" items={studentCore} cols={4} offline={!online} />
               ) : admin ? (
                 <>
                   {(tab === "home" || tab === "attendance") && (
-                    <IconGridSection title="งานกิจกรรมหลัก" items={adminCore} offline={!online} />
+                    <RibbonSection
+                      icon="🏆"
+                      title="งานกิจกรรมหลัก"
+                      items={adminCore}
+                      cols={4}
+                      offline={!online}
+                      onSeeAll={tab === "home" ? () => setTab("attendance") : undefined}
+                    />
                   )}
                   {(tab === "home" || tab === "results") && (
-                    <IconGridSection title="รายงานและตรวจสอบ" items={adminReports} offline={!online} />
+                    <RibbonSection
+                      icon="📊"
+                      title="ประเมินผล / รายงาน"
+                      items={adminReports}
+                      cols={3}
+                      offline={!online}
+                      onSeeAll={tab === "home" ? () => setTab("results") : undefined}
+                    />
                   )}
                 </>
               ) : (
                 <>
                   {(tab === "home" || tab === "attendance") && (
-                    <IconGridSection title="งานกิจกรรมหลัก" items={teacherCore} offline={!online} />
+                    <RibbonSection
+                      icon="🏆"
+                      title="งานกิจกรรมหลัก"
+                      items={teacherCore}
+                      cols={4}
+                      offline={!online}
+                      onSeeAll={tab === "home" ? () => setTab("attendance") : undefined}
+                    />
                   )}
                   {(tab === "home" || tab === "results") && (
-                    <IconGridSection title="ประเมินผล ผ/มผ" items={teacherEval} offline={!online} />
+                    <RibbonSection
+                      icon="📊"
+                      title="ประเมินผล"
+                      items={teacherEval}
+                      cols={3}
+                      offline={!online}
+                      onSeeAll={tab === "home" ? () => setTab("results") : undefined}
+                    />
                   )}
                 </>
               )}
@@ -541,77 +1034,160 @@ export default function CkwActivityPage() {
           )}
         </div>
 
-        {/* ==================== FIXED BOTTOM NAV ==================== */}
+        {/* ==================== FIXED BOTTOM NAV (เหมือนภาพต้นแบบ) ==================== */}
         {role && (
           <nav
             aria-label="แถบนำทางแอปมือถือ"
-            className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-lg border-t border-slate-200/90 bg-white/95 px-2 pt-1.5 shadow-[0_-6px_20px_rgba(15,23,42,0.06)] backdrop-blur-md"
-            style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
+            style={{
+              position: "fixed",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              zIndex: 30,
+              margin: "0 auto",
+              maxWidth: "480px",
+              padding: "10px 10px max(10px, env(safe-area-inset-bottom)) 10px",
+              background: "linear-gradient(135deg, #881337 0%, #be123c 60%, #9f1239 100%)",
+              borderTop: "3px solid #f59e0b",
+              boxShadow: "0 -6px 20px rgba(136,19,55,0.28)",
+            }}
           >
-            {isStudent ? (
-              <div className="grid grid-cols-4 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setTab("home")}
-                  className={`flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-bold ${
-                    tab === "home" ? "bg-rose-50 text-rose-800" : "text-slate-500"
-                  }`}
-                >
-                  <span className="text-lg">🏠</span>
-                  <span>หน้าหลัก</span>
-                </button>
-                <Link
-                  href="/ckw-activity/work/student-club"
-                  className="flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-bold text-slate-500 active:bg-slate-100"
-                >
-                  <span className="text-lg">👥</span>
-                  <span>ชุมนุม</span>
-                </Link>
-                <Link
-                  href="/ckw-activity/work/student-volunteer"
-                  className="flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-bold text-slate-500 active:bg-slate-100"
-                >
-                  <span className="text-lg">🌱</span>
-                  <span>เพื่อสังคมฯ</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setTab("account")}
-                  className={`flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-bold ${
-                    tab === "account" ? "bg-rose-50 text-rose-800" : "text-slate-500"
-                  }`}
-                >
-                  <span className="text-lg">👤</span>
-                  <span>บัญชี</span>
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-4 gap-1">
-                {(
-                  [
-                    { id: "home", icon: "🏠", label: "หน้าหลัก" },
-                    { id: "attendance", icon: "📋", label: "กิจกรรม" },
-                    { id: "results", icon: "🎓", label: admin ? "รายงาน" : "ประเมิน" },
-                    { id: "account", icon: "👤", label: "บัญชี" },
-                  ] as const
-                ).map((x) => (
+            <div
+              style={{
+                borderRadius: "9999px",
+                background: "#ffffff",
+                padding: "4px",
+                boxShadow: "0 4px 14px rgba(0,0,0,0.18)",
+                display: "grid",
+                gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+                alignItems: "center",
+              }}
+            >
+              {isStudent ? (
+                <>
                   <button
                     type="button"
-                    key={x.id}
-                    aria-current={tab === x.id ? "page" : undefined}
-                    onClick={() => setTab(x.id)}
-                    className={`flex min-h-13 flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-bold transition ${
-                      tab === x.id ? "bg-rose-50 text-rose-800" : "text-slate-500"
-                    }`}
+                    onClick={() => setTab("home")}
+                    style={{
+                      minHeight: "48px",
+                      borderRadius: "9999px",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "2px",
+                      fontSize: "11px",
+                      fontWeight: 800,
+                      background:
+                        tab === "home" ? "linear-gradient(180deg, #f43f5e 0%, #be123c 65%, #9f1239 100%)" : "transparent",
+                      color: tab === "home" ? "#ffffff" : "#2e1f5e",
+                      boxShadow: tab === "home" ? "0 3px 10px rgba(225,29,72,0.45)" : "none",
+                    }}
                   >
-                    <span className="text-lg" aria-hidden="true">
-                      {x.icon}
-                    </span>
-                    <span>{x.label}</span>
+                    <NavIcon name="home" active={tab === "home"} />
+                    <span>หน้าหลัก</span>
                   </button>
-                ))}
-              </div>
-            )}
+                  <Link
+                    href="/ckw-activity/work/student-club"
+                    style={{
+                      minHeight: "44px",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "2px",
+                      fontSize: "11px",
+                      fontWeight: 800,
+                      color: "#2e1f5e",
+                      borderRight: "1px solid #e2e8f0",
+                    }}
+                  >
+                    <NavIcon name="club" />
+                    <span>ชุมนุม</span>
+                  </Link>
+                  <Link
+                    href="/ckw-activity/work/student-volunteer"
+                    style={{
+                      minHeight: "44px",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "2px",
+                      fontSize: "11px",
+                      fontWeight: 800,
+                      color: "#2e1f5e",
+                      borderRight: tab === "account" ? "none" : "1px solid #e2e8f0",
+                    }}
+                  >
+                    <NavIcon name="leaf" />
+                    <span>เพื่อสังคมฯ</span>
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setTab("account")}
+                    style={{
+                      minHeight: "48px",
+                      borderRadius: "9999px",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "2px",
+                      fontSize: "11px",
+                      fontWeight: 800,
+                      background:
+                        tab === "account" ? "linear-gradient(180deg, #f43f5e 0%, #be123c 65%, #9f1239 100%)" : "transparent",
+                      color: tab === "account" ? "#ffffff" : "#2e1f5e",
+                      boxShadow: tab === "account" ? "0 3px 10px rgba(225,29,72,0.45)" : "none",
+                    }}
+                  >
+                    <NavIcon name="user" active={tab === "account"} />
+                    <span>บัญชี</span>
+                  </button>
+                </>
+              ) : (
+                (
+                  [
+                    { id: "home", icon: "home", label: "หน้าหลัก" },
+                    { id: "attendance", icon: "calendar", label: "กิจกรรม" },
+                    { id: "results", icon: "grad", label: admin ? "รายงาน" : "ประเมิน" },
+                    { id: "account", icon: "user", label: "บัญชี" },
+                  ] as const
+                ).map((x, idx, arr) => {
+                  const active = tab === x.id;
+                  const nextActive = arr[idx + 1] && tab === arr[idx + 1].id;
+                  return (
+                    <button
+                      type="button"
+                      key={x.id}
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => setTab(x.id)}
+                      style={{
+                        minHeight: active ? "48px" : "42px",
+                        borderRadius: active ? "9999px" : "0px",
+                        borderRight: !active && !nextActive && idx < arr.length - 1 ? "1px solid #cbd5e1" : "none",
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: "2px",
+                        fontSize: "11px",
+                        fontWeight: 800,
+                        background: active
+                          ? "linear-gradient(180deg, #f43f5e 0%, #be123c 65%, #9f1239 100%)"
+                          : "transparent",
+                        color: active ? "#ffffff" : "#2e1f5e",
+                        boxShadow: active ? "0 3px 10px rgba(225,29,72,0.45)" : "none",
+                      }}
+                    >
+                      <NavIcon name={x.icon} active={active} />
+                      <span>{x.label}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
           </nav>
         )}
       </div>
