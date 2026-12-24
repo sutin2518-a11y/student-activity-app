@@ -8,6 +8,17 @@ import { supabase } from "@/lib/supabase";
 
 const VALID_STATUSES = new Set(["มา", "ลา", "ป่วย", "ขาด"]);
 
+// SA55.10.16: Compact unit wording for student roster tables.
+// The master values may already contain their own labels, e.g. "กลุ่มที่ 1".
+function shortUniformUnit(label: "กลุ่ม" | "กอง" | "หมู่", value: unknown): string {
+  const original = String(value ?? "").trim();
+  if (!original || original === "EMPTY" || original === "-") return "";
+  const numeric = original.match(/[0-9๐-๙]+/u)?.[0];
+  if (numeric) return `${label} ${numeric}`;
+  const shortened = original.replace(/^(?:กลุ่ม|กอง(?:ร้อย)?|หมู่|หน่วย)(?:ที่)?\s*[:：]?\s*/u, "").trim();
+  return `${label} ${shortened || original}`;
+}
+
 type RosterIssue = {
   rowId: string; studentCode: string; displayName: string; grade: string; room: string;
   level_1: string | null; level_2: string | null; level_3: string | null;
@@ -507,50 +518,59 @@ export default function TeacherUniformPage() {
               <p className="text-xs text-center py-10 text-slate-400">ไม่พบนักเรียนตามเงื่อนไขตัวกรองที่เลือก</p>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-slate-200 lg:overflow-visible" aria-label="รายชื่อเช็กชื่อกิจกรรมเครื่องแบบ">
-                <table className="block w-full border-collapse text-left text-sm lg:table lg:text-xs">
+                <table className="block w-full border-collapse text-left text-sm lg:table lg:table-fixed lg:text-xs">
                   <thead className="hidden bg-slate-100 font-bold text-slate-700 lg:table-header-group">
                     <tr>
-                      <th className="px-2 py-2 text-center w-12 border-r border-slate-200">เลขที่</th>
-                      <th className="px-2 py-2 border-r border-slate-200">ชื่อ - สกุล</th>
-                      <th className="px-2 py-2 text-center border-r border-slate-200 w-24">ชั้น/ห้อง</th>
-                      <th className="hidden px-2 py-2 text-center border-r border-slate-200 lg:table-cell">สังกัดกลุ่ม/หน่วย</th>
-                      <th className="px-2 py-2 text-center border-r border-slate-200">การเข้าร่วมกิจกรรมวันนี้</th>
-                      <th className="hidden px-2 py-2 text-center w-40 md:table-cell">มาเรียนสะสม (ปีการศึกษานี้)</th>
+                      <th scope="col" className="border-r border-slate-200 px-1 py-2 text-center lg:w-[5%]">ลำดับ</th>
+                      <th scope="col" className="border-r border-slate-200 px-2 py-2 text-left lg:w-[29%]">ชื่อ-สกุล</th>
+                      <th scope="col" className="border-r border-slate-200 px-1 py-2 text-center lg:w-[9%]">ชั้น/ห้อง</th>
+                      <th scope="col" className="border-r border-slate-200 px-1 py-2 text-center lg:w-[6%]">เลขที่</th>
+                      <th scope="col" className="border-r border-slate-200 px-1 py-2 text-center lg:w-[17%]">สังกัด</th>
+                      <th scope="col" className="border-r border-slate-200 px-1 py-2 text-center lg:w-[25%]">เช็กชื่อ</th>
+                      <th scope="col" className="px-1 py-2 text-center lg:w-[9%]">เวลาเรียน</th>
                     </tr>
                   </thead>
                   <tbody className="block space-y-2 bg-slate-50 p-2 lg:table-row-group lg:space-y-0 lg:divide-y lg:divide-slate-100 lg:bg-white lg:p-0">
-                    {displayedStudents.map((s) => {
+                    {displayedStudents.map((s, index) => {
                       const pastCount = historyPresentMap[s.id] || 0;
                       const isTodayPresent = attendanceStatus[s.id] === "มา";
                       const totalPresentCount = pastCount + (isTodayPresent ? 1 : 0);
+                      const unitLabel = [
+                        shortUniformUnit("กลุ่ม", s.level_1),
+                        shortUniformUnit("กอง", s.level_2),
+                        levelLabels.l3 ? shortUniformUnit("หมู่", s.level_3) : "",
+                      ].filter(Boolean).join(" ") || "ไม่ระบุ";
 
                       return (
-                        <tr key={s.rowKey} className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-x-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm lg:table-row lg:rounded-none lg:border-0 lg:p-0 lg:shadow-none lg:hover:bg-purple-50/40">
-                          <td className="row-span-2 flex items-center justify-center text-sm font-bold text-slate-500 lg:table-cell lg:border-r lg:border-slate-100 lg:px-2 lg:py-2">{s.no}</td>
+                        <tr key={s.rowKey} className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2 gap-y-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm lg:table-row lg:rounded-none lg:border-0 lg:p-0 lg:shadow-none lg:hover:bg-purple-50/40">
+                          <td className="flex items-start justify-center pt-1 text-sm font-bold text-slate-500 lg:table-cell lg:border-r lg:border-slate-100 lg:px-1 lg:py-2 lg:text-center" aria-label={`ลำดับ ${index + 1}`}>
+                            {index + 1}
+                          </td>
                           <td className="min-w-0 break-words text-sm font-bold text-slate-900 lg:table-cell lg:border-r lg:border-slate-100 lg:px-2 lg:py-2 lg:text-xs">
-                            {s.name}
+                            <div>{s.name}</div>
+                            <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs font-medium text-slate-600 lg:hidden">
+                              <span>ม.{s.grade}/{s.room}</span>
+                              <span>เลขที่ {s.no ?? "–"}</span>
+                              <span>{unitLabel}</span>
+                              <span>เวลาเรียน {totalPresentCount} ครั้ง</span>
+                            </div>
                             <button type="button" disabled={dirty||saving||loading||manageBusy} onClick={() => openRosterManager("update", {
                               rowId:s.uniformRowId, studentCode:s.id, displayName:s.name,
                               grade:s.grade, room:s.room, level_1:s.level_1||null, level_2:s.level_2||null, level_3:s.level_3||null,
                               reason:"", masterName:s.name, masterRoom:s.room, canUpdate:true, expected:s.expected,
-                            })} className="ml-2 min-h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px] font-medium text-blue-800 disabled:opacity-40">
+                            })} className="mt-1 min-h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px] font-medium text-blue-800 disabled:opacity-40 lg:ml-2 lg:mt-0">
                               แก้สังกัด
                             </button>
                           </td>
-                          <td className="min-w-0 text-xs text-slate-600 lg:table-cell lg:border-r lg:border-slate-100 lg:px-2 lg:py-2 lg:text-center">ม.{s.grade}/{s.room}</td>
-                          <td className="hidden px-2 py-2 text-center text-slate-500 font-bold border-r border-slate-100 text-[11px] lg:table-cell">
-                            {[
-                              s.level_1 && s.level_1 !== "EMPTY" && s.level_1 !== "-" ? `${levelLabels.l1}: ${s.level_1}` : "",
-                              s.level_2 && s.level_2 !== "EMPTY" && s.level_2 !== "-" ? `${levelLabels.l2}: ${s.level_2}` : "",
-                              levelLabels.l3 && s.level_3 && s.level_3 !== "EMPTY" && s.level_3 !== "-" ? `${levelLabels.l3}: ${s.level_3}` : "",
-                            ].filter(Boolean).join(" / ") || "ยังไม่ระบุ (EMPTY)"}
-                          </td>
-                          <td className="col-span-2 mt-2 block min-w-0 lg:table-cell lg:mt-0 lg:border-r lg:border-slate-100 lg:px-2 lg:py-2 lg:text-center">
+                          <td className="hidden min-w-0 px-1 py-2 text-center text-xs text-slate-600 lg:table-cell lg:border-r lg:border-slate-100">ม.{s.grade}/{s.room}</td>
+                          <td className="hidden px-1 py-2 text-center text-xs text-slate-600 lg:table-cell lg:border-r lg:border-slate-100">{s.no ?? "–"}</td>
+                          <td className="hidden break-words px-1 py-2 text-center text-[11px] font-semibold text-slate-600 lg:table-cell lg:border-r lg:border-slate-100">{unitLabel}</td>
+                          <td className="col-span-2 block min-w-0 lg:table-cell lg:border-r lg:border-slate-100 lg:px-1 lg:py-2 lg:text-center">
                             {!historyLoaded ? <span className="text-slate-400">ยังไม่โหลด</span> :
                               <UniformStatusButtons id={s.id} name={s.name} selected={attendanceStatus[s.id]||""}
                                 disabled={attendanceDisabled} onChoose={handleStatusChange}/>}
                           </td>
-                          <td className="hidden px-2 py-2 text-center lg:table-cell">
+                          <td className="hidden px-1 py-2 text-center lg:table-cell">
                             <span className="font-bold text-slate-700">{totalPresentCount} ครั้ง</span>
                           </td>
                         </tr>

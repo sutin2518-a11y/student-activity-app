@@ -1,5 +1,4 @@
 "use client";
-import {singleRead} from "@/lib/ckw-perf/pending";
 import Link from "next/link";
 import {useEffect,useRef,useState} from "react";
 import Swal from "sweetalert2";
@@ -25,14 +24,10 @@ export default function UniformEvaluationPage(){
   if(authError||!data.session?.access_token)throw Error("กรุณาเข้าสู่ระบบ Google โรงเรียน");
   if(payload&&userId.current!==data.session.user.id)throw Error("บัญชีผู้ใช้เปลี่ยน กรุณาโหลดข้อมูลใหม่");
   userId.current=data.session.user.id;
-  const token=data.session.access_token;
-  const run=async()=>{
-  const response=await fetch(api+"?"+params.toString(),{method:payload?"POST":"GET",headers:{Authorization:`Bearer ${token}`,...(payload?{"Content-Type":"application/json"}:{})},cache:"no-store",...(payload?{body:JSON.stringify(payload)}:{})});
+  const response=await fetch(api+"?"+params.toString(),{method:payload?"POST":"GET",headers:{Authorization:`Bearer ${data.session.access_token}`,...(payload?{"Content-Type":"application/json"}:{})},cache:"no-store",...(payload?{body:JSON.stringify(payload)}:{})});
   const body=await response.json().catch(()=>null);
   if(!response.ok||!body)throw Error(body?.error||`ไม่สามารถอ่าน/บันทึกข้อมูล (${response.status})`);
   return body;
-  };
-  return payload?run():singleRead(token,api+"?"+params.toString(),run);
  }
  function receive(value:Report){
   setReport(value);setSelected(value.item.id);setSemester(String(value.semester));setFrom(value.from);setTo(value.to);
@@ -88,14 +83,8 @@ export default function UniformEvaluationPage(){
   if(!c.isConfirmed)return;
   const n=++active.current;setSaving(true);setError("");
   try{
-   const saved=await call(new URLSearchParams(),{id:report.item.id,semester,from,to,revision:report.revision,confirmed:true,results:report.rows.map(r=>({id:r.id,result:results[r.id]}))});
-   if(n!==active.current)return;
-   if(saved.status!=="SAVED"||saved.count!==report.rows.length||saved.semester!==report.semester||
-      !Number.isSafeInteger(saved.revision)||saved.revision<=report.revision){
-     setReport(null);setError("ยังยืนยันรุ่นข้อมูลไม่ได้ กรุณาโหลดผลล่าสุด");return;
-   }
-   const latest:Report={...report,revision:saved.revision,updatedAt:saved.acknowledgedAt??null,
-     evidenceFrom:from,evidenceTo:to,rows:report.rows.map(row=>({...row,result:results[row.id]}))};
+   await call(new URLSearchParams(),{id:report.item.id,semester,from,to,revision:report.revision,confirmed:true,results:report.rows.map(r=>({id:r.id,result:results[r.id]}))});
+   const latest=await call(new URLSearchParams({id:report.item.id,semester,from,to})) as Report;
    if(n===active.current){receive(latest);await Swal.fire({icon:"success",title:"บันทึกผลประเมินสำเร็จ",confirmButtonColor:"#991b1b"});}
   }catch(e){if(n===active.current){setError(message(e));await Swal.fire({icon:"error",title:"บันทึกไม่สำเร็จ",text:message(e),confirmButtonColor:"#991b1b"});}}
   finally{if(n===active.current)setSaving(false);}
@@ -135,9 +124,38 @@ export default function UniformEvaluationPage(){
       <button type="button" onClick={()=>void bulk(true)} disabled={saving||report.unmatched>0} className="rounded-lg bg-green-700 px-3 py-2 text-xs font-semibold text-white">ให้ ผ เฉพาะที่ยังไม่ประเมิน</button>
       <input aria-label="ค้นหานักเรียน" value={query} onChange={e=>setQuery(e.target.value)} placeholder="ค้นหาชื่อ / รหัส / ห้อง" className="ml-auto min-w-44 flex-1 rounded-lg border px-3 py-2 text-sm sm:max-w-xs"/>
     </div>
-    <div className="overflow-x-auto rounded-lg border"><table className="w-full min-w-[700px] text-sm"><thead className="bg-slate-50 text-xs"><tr><th className="px-2 py-2 text-left">นักเรียน</th><th className="px-2 py-2 text-center">มา</th><th className="px-2 py-2 text-center">ลา</th><th className="px-2 py-2 text-center">ป่วย</th><th className="px-2 py-2 text-center">ขาด</th><th className="px-2 py-2 text-center">ยังไม่บันทึก</th><th className="px-2 py-2 text-center">ผลประเมิน</th></tr></thead><tbody>
-      {visible.map(row=><tr key={row.id} className="border-t"><td className="px-2 py-2"><div className="font-medium">{row.name}</div><div className="text-xs text-slate-500">ม.{row.grade}/{row.room} · เลขที่ {row.no??"—"}</div></td><td className="text-center">{row.counts.present}</td><td className="text-center">{row.counts.leave}</td><td className="text-center">{row.counts.sick}</td><td className="text-center">{row.counts.absent}</td><td className="text-center text-slate-500">{row.counts.unrecorded}</td><td className="px-2 py-2"><div className="flex justify-center gap-1">{choices.map(([value,text])=><button key={value} type="button" disabled={saving} onClick={()=>edit(row.id,value)} aria-label={`${row.name} ${label[value]}`} aria-pressed={results[row.id]===value} className={`rounded-lg border px-2 py-1 text-xs font-semibold ${results[row.id]===value?(value==="PASS"?"border-green-700 bg-green-700 text-white":value==="FAIL"?"border-red-700 bg-red-700 text-white":"border-slate-600 bg-slate-600 text-white"):"bg-white text-slate-600"}`}>{text}</button>)}</div></td></tr>)}
-    </tbody></table></div>
+     <div className="overflow-x-auto rounded-lg border">
+       <table className="w-full min-w-[830px] table-fixed text-sm">
+         <thead className="bg-slate-50 text-xs text-slate-800">
+           <tr>
+             <th className="w-[5%] px-1 py-2 text-center">ลำดับ</th>
+             <th className="w-[29%] px-2 py-2 text-left">ชื่อ-สกุล</th>
+             <th className="w-[9%] px-1 py-2 text-center">ชั้น/ห้อง</th>
+             <th className="w-[7%] px-1 py-2 text-center">เลขที่</th>
+             <th className="w-[6%] px-1 py-2 text-center">มา</th>
+             <th className="w-[6%] px-1 py-2 text-center">ลา</th>
+             <th className="w-[6%] px-1 py-2 text-center">ป่วย</th>
+             <th className="w-[6%] px-1 py-2 text-center">ขาด</th>
+             <th className="w-[9%] px-1 py-2 text-center">ยังไม่บันทึก</th>
+             <th className="w-[17%] px-1 py-2 text-center">ผลประเมิน</th>
+           </tr>
+         </thead>
+         <tbody>
+           {visible.map((row,index)=><tr key={row.id} className="border-t">
+             <td className="px-1 py-2 text-center text-slate-600">{index+1}</td>
+             <td className="break-words px-2 py-2 font-medium">{row.name}</td>
+             <td className="px-1 py-2 text-center">ม.{row.grade}/{row.room}</td>
+             <td className="px-1 py-2 text-center">{row.no??"—"}</td>
+             <td className="text-center">{row.counts.present}</td>
+             <td className="text-center">{row.counts.leave}</td>
+             <td className="text-center">{row.counts.sick}</td>
+             <td className="text-center">{row.counts.absent}</td>
+             <td className="text-center text-slate-500">{row.counts.unrecorded}</td>
+             <td className="px-1 py-2"><div className="flex justify-center gap-1">{choices.map(([value,text])=><button key={value} type="button" disabled={saving} onClick={()=>edit(row.id,value)} aria-label={`${row.name} ${label[value]}`} aria-pressed={results[row.id]===value} className={`rounded-lg border px-2 py-1 text-xs font-semibold ${results[row.id]===value?(value==="PASS"?"border-green-700 bg-green-700 text-white":value==="FAIL"?"border-red-700 bg-red-700 text-white":"border-slate-600 bg-slate-600 text-white"):"bg-white text-slate-600"}`}>{text}</button>)}</div></td>
+           </tr>)}
+         </tbody>
+       </table>
+     </div>
     <p className="text-xs text-slate-500">วันที่ไม่ได้บันทึกสถานะไม่ถือเป็น “ขาด” · ไม่ตัดสินผลจากสถิติอัตโนมัติ · ผลของนักเรียนที่ย้ายออกยังเก็บในประวัติเดิม</p>
     <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3"><span className="text-xs text-slate-500">{dirty?"มีการแก้ไขที่ยังไม่ได้บันทึก":"ผลประเมินตรงกับที่บันทึกไว้"}</span><button type="button" className="rounded-xl bg-red-700 px-5 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40" disabled={!dirty||loading||saving||report.unmatched>0} onClick={()=>void save()}>{saving?"กำลังบันทึก...":"บันทึกผล ผ/มผ"}</button></div>
   </section>}
