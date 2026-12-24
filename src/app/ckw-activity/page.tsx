@@ -1,7 +1,7 @@
 "use client";
 
 import { initialPath, openActivity } from "@/lib/ckw-perf/activity-open";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
@@ -9,14 +9,29 @@ import { useActivitySession } from "./Session";
 
 type Tab = "home" | "attendance" | "results" | "account";
 type Tone = "blue" | "amber" | "green" | "sky" | "purple" | "pink" | "gold";
+type AnnFilter = "ALL" | "EVENT" | "NEWS";
+
 type MenuItem = {
   label: string;
   href: string;
   symbol: string;
   tone: Tone;
   image?: string;
-  featured?: boolean;
+  action?: "NEWS" | "EVENT";
 };
+
+type Announcement = {
+  id: string;
+  title: string;
+  category: "EVENT" | "NEWS";
+  event_date: string | null;
+  location: string | null;
+  detail: string | null;
+  image_url: string | null;
+  created_by: string | null;
+  created_at: string;
+};
+
 type InstallPromptEvent = Event & {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: string }>;
@@ -43,26 +58,54 @@ function cachedPeriod(owner: string) {
   return "";
 }
 
+const THAI_MONTHS = [
+  "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+  "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+];
+
+function formatThaiDate(dateStr: string | null) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return "";
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return `${d} ${THAI_MONTHS[m - 1] ?? ""} ${y + 543}`;
+}
+
+function countdownBadge(dateStr: string | null): { text: string; bg: string; color: string } | null {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const nowBkk = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+  const todayUtc = Date.UTC(nowBkk.getFullYear(), nowBkk.getMonth(), nowBkk.getDate());
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const targetUtc = Date.UTC(y, m - 1, d);
+  const diff = Math.round((targetUtc - todayUtc) / 86_400_000);
+
+  if (diff === 0) return { text: "วันนี้!", bg: "#dc2626", color: "#ffffff" };
+  if (diff > 0) return { text: `อีก ${diff} วัน`, bg: "#f59e0b", color: "#ffffff" };
+  return { text: "ผ่านมาแล้ว", bg: "#94a3b8", color: "#ffffff" };
+}
+
 const IMG = {
   club: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_46 PM-1.png"),
   uniform: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_47 PM-2.png"),
   volunteer: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_48 PM-3.png"),
   rotc: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_49 PM-4.png"),
   myClass: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_51 PM-5.png"),
-  register: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_52 PM-6.png"),
+  register: encodeURI("/images/ChatGPT Image Dec 24, 2026, 09_04_58 PM-2.png"),
+  news: encodeURI("/images/ChatGPT Image Dec 24, 2026, 09_04_56 PM-1.png"),
+  calendar: encodeURI("/images/ChatGPT Image Dec 24, 2026, 09_05_00 PM-4.png"),
   evalClub: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_53 PM-7.png"),
   evalUniform: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_54 PM-8.png"),
   evalVolunteer: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_55 PM-9.png"),
 };
 
+// เต็ม 8 ปุ่ม = 2 แถว × 4 คอลัมน์ สมดุลเป๊ะ
 const teacherCore: MenuItem[] = [
   { label: "ชุมนุม", href: "/ckw-activity/work/club", symbol: "👥", tone: "blue", image: IMG.club },
   { label: "ลูกเสือ เนตรนารี", href: "/ckw-activity/work/uniform", symbol: "⚜️", tone: "amber", image: IMG.uniform },
   { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green", image: IMG.volunteer },
   { label: "นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "sky", image: IMG.rotc },
   { label: "ห้องของฉัน", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "purple", image: IMG.myClass },
-  { label: "สมัครกิจกรรม", href: "/ckw-activity/work/club-summary", symbol: "📋", tone: "gold", image: IMG.register },
-
+  { label: "ลงทะเบียนกิจกรรม", href: "/ckw-activity/work/club-summary", symbol: "📋", tone: "amber", image: IMG.register },
+  { label: "ประกาศ/ข่าวสาร", href: "#ckw-announcements", symbol: "📢", tone: "pink", image: IMG.news, action: "NEWS" },
+  { label: "ปฏิทินกิจกรรม", href: "#ckw-announcements", symbol: "📅", tone: "green", image: IMG.calendar, action: "EVENT" },
 ];
 
 const teacherEval: MenuItem[] = [
@@ -77,8 +120,9 @@ const adminCore: MenuItem[] = [
   { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green", image: IMG.volunteer },
   { label: "นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "sky", image: IMG.rotc },
   { label: "ห้องของฉัน", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "purple", image: IMG.myClass },
-  { label: "มุมมองนักเรียน", href: "/admin/student-preview", symbol: "👤", tone: "gold", image: IMG.register },
-
+  { label: "มุมมองนักเรียน", href: "/admin/student-preview", symbol: "👤", tone: "amber", image: IMG.register },
+  { label: "ประกาศ/ข่าวสาร", href: "#ckw-announcements", symbol: "📢", tone: "pink", image: IMG.news, action: "NEWS" },
+  { label: "ปฏิทินกิจกรรม", href: "#ckw-announcements", symbol: "📅", tone: "green", image: IMG.calendar, action: "EVENT" },
 ];
 
 const adminReports: MenuItem[] = [
@@ -148,7 +192,15 @@ function NavIcon({ name, active }: { name: "home" | "calendar" | "grad" | "user"
   );
 }
 
-function GlossyTile({ item, offline }: { item: MenuItem; offline: boolean }) {
+function GlossyTile({
+  item,
+  offline,
+  onQuickJump,
+}: {
+  item: MenuItem;
+  offline: boolean;
+  onQuickJump?: (kind: "NEWS" | "EVENT") => void;
+}) {
   const { account, userId } = useActivitySession();
   const [intent, setIntent] = useState(false);
 
@@ -166,6 +218,47 @@ function GlossyTile({ item, offline }: { item: MenuItem; offline: boolean }) {
 
   const style = tileStyles[item.tone];
 
+  if (item.action && onQuickJump) {
+    return (
+      <button
+        type="button"
+        aria-label={item.label}
+        onClick={() => onQuickJump(item.action!)}
+        style={{
+          borderRadius: "16px",
+          overflow: "hidden",
+          boxShadow: style.shadow,
+          display: "block",
+          position: "relative",
+          aspectRatio: "1 / 0.98",
+          background: "#ffffff",
+          padding: 0,
+          border: "none",
+          cursor: "pointer",
+          transition: "transform 0.12s ease",
+        }}
+        className="active:scale-95"
+      >
+        {item.image ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={item.image}
+            alt={item.label}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              transform: "scale(1.04)",
+              display: "block",
+            }}
+          />
+        ) : (
+          <span>{item.symbol}</span>
+        )}
+      </button>
+    );
+  }
+
   if (item.image) {
     return (
       <Link
@@ -177,15 +270,13 @@ function GlossyTile({ item, offline }: { item: MenuItem; offline: boolean }) {
         onTouchStart={() => setIntent(true)}
         aria-label={item.label}
         style={{
-          gridColumn: item.featured ? "span 2 / span 2" : undefined,
           borderRadius: "16px",
           overflow: "hidden",
           boxShadow: style.shadow,
           display: "block",
           position: "relative",
-          aspectRatio: item.featured ? "auto" : "1 / 0.98",
-          height: item.featured ? "100%" : undefined,
-          background: item.featured ? "#facc15" : "#ffffff",
+          aspectRatio: "1 / 0.98",
+          background: "#ffffff",
           opacity: offline ? 0.6 : 1,
           transition: "transform 0.12s ease",
         }}
@@ -198,8 +289,8 @@ function GlossyTile({ item, offline }: { item: MenuItem; offline: boolean }) {
           style={{
             width: "100%",
             height: "100%",
-            objectFit: item.featured ? "contain" : "cover",
-            transform: item.featured ? "scale(1)" : "scale(1.04)",
+            objectFit: "cover",
+            transform: "scale(1.04)",
             display: "block",
           }}
         />
@@ -259,6 +350,7 @@ function RibbonSection({
   cols,
   offline,
   onSeeAll,
+  onQuickJump,
 }: {
   icon: string;
   title: string;
@@ -266,6 +358,7 @@ function RibbonSection({
   cols: 3 | 4;
   offline: boolean;
   onSeeAll?: () => void;
+  onQuickJump?: (kind: "NEWS" | "EVENT") => void;
 }) {
   return (
     <section
@@ -337,7 +430,12 @@ function RibbonSection({
         }}
       >
         {items.map((item) => (
-          <GlossyTile key={item.href + item.label} item={item} offline={offline} />
+          <GlossyTile
+            key={item.href + item.label}
+            item={item}
+            offline={offline}
+            onQuickJump={onQuickJump}
+          />
         ))}
       </div>
     </section>
@@ -356,6 +454,20 @@ export default function CkwActivityPage() {
   const [period, setPeriod] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const installRef = useRef<InstallPromptEvent | null>(null);
+
+  // ระบบประกาศและปฏิทินกิจกรรม (Supabase)
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [annLoading, setAnnLoading] = useState(false);
+  const [annFilter, setAnnFilter] = useState<AnnFilter>("ALL");
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [savingAnn, setSavingAnn] = useState(false);
+  const [annError, setAnnError] = useState("");
+  const [fTitle, setFTitle] = useState("");
+  const [fCategory, setFCategory] = useState<"EVENT" | "NEWS">("EVENT");
+  const [fDate, setFDate] = useState("");
+  const [fLocation, setFLocation] = useState("");
+  const [fDetail, setFDetail] = useState("");
+  const [fImage, setFImage] = useState("");
 
   useEffect(() => {
     const updateConnection = () => setOnline(navigator.onLine);
@@ -439,12 +551,110 @@ export default function CkwActivityPage() {
     return () => controller.abort();
   }, [account?.role, userId, tick]);
 
+  const loadAnnouncements = useCallback(async () => {
+    if (!account?.role || !userId) return;
+    setAnnLoading(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) return;
+      const res = await fetch("/api/ckw-activity/announcements", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const body = (await res.json().catch(() => null)) as { items?: Announcement[] } | null;
+      if (body?.items) setAnnouncements(body.items);
+    } catch {
+      /* noncritical */
+    } finally {
+      setAnnLoading(false);
+    }
+  }, [account?.role, userId]);
+
+  useEffect(() => {
+    void loadAnnouncements();
+  }, [loadAnnouncements, tick]);
+
   const role = account?.role;
   const teacher = role === "teacher";
   const admin = role === "admin";
   const isStudent = role === "student";
   const roleTitle = admin ? "ผู้ดูแลระบบ" : teacher ? "คุณครู" : isStudent ? "นักเรียน" : "ผู้ใช้งาน";
   const initialChar = account?.name?.trim().charAt(0) || "C";
+
+  const visibleAnnouncements = announcements.filter(
+    (item) => annFilter === "ALL" || item.category === annFilter
+  );
+
+  function jumpToAnnouncements(kind: "NEWS" | "EVENT") {
+    setTab("home");
+    setAnnFilter(kind);
+    setTimeout(() => {
+      document.getElementById("ckw-announcements")?.scrollIntoView({ behavior: "smooth" });
+    }, 60);
+  }
+
+  async function handleAddAnnouncement(e: FormEvent) {
+    e.preventDefault();
+    if (savingAnn || !fTitle.trim()) return;
+    setSavingAnn(true);
+    setAnnError("");
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) throw new Error("กรุณาเข้าสู่ระบบใหม่");
+      const res = await fetch("/api/ckw-activity/announcements", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: fTitle.trim(),
+          category: fCategory,
+          event_date: fDate || null,
+          location: fLocation.trim() || null,
+          detail: fDetail.trim() || null,
+          image_url: fImage.trim() || null,
+        }),
+      });
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(body?.error || "เพิ่มประกาศไม่สำเร็จ");
+      setFTitle("");
+      setFDate("");
+      setFLocation("");
+      setFDetail("");
+      setFImage("");
+      setShowAddForm(false);
+      await loadAnnouncements();
+    } catch (err) {
+      setAnnError(err instanceof Error ? err.message : "บันทึกไม่สำเร็จ");
+    } finally {
+      setSavingAnn(false);
+    }
+  }
+
+  async function handleDeleteAnnouncement(id: string) {
+    if (!window.confirm("ต้องการลบประกาศนี้ใช่หรือไม่?")) return;
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) return;
+      const res = await fetch(`/api/ckw-activity/announcements?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      if (res.ok) {
+        setAnnouncements((prev) => prev.filter((x) => x.id !== id));
+      }
+    } catch {
+      /* ignore */
+    }
+  }
 
   async function installApp() {
     const pending = installRef.current;
@@ -493,7 +703,7 @@ export default function CkwActivityPage() {
           boxShadow: "0 0 24px rgba(15,23,42,0.08)",
         }}
       >
-        {/* ==================== TOP HEADER (ภาพโรงเรียนเฟดมุมขวาบน) ==================== */}
+        {/* ==================== TOP HEADER ==================== */}
         <header
           style={{
             position: "relative",
@@ -506,7 +716,6 @@ export default function CkwActivityPage() {
             boxShadow: "0 6px 16px rgba(136,19,55,0.22)",
           }}
         >
-          {/* ภาพอาคารโรงเรียนมุมขวาบน */}
           <div
             aria-hidden="true"
             style={{
@@ -525,7 +734,6 @@ export default function CkwActivityPage() {
             }}
           />
 
-          {/* คลื่นสีทองขอบล่าง */}
           <svg
             aria-hidden="true"
             viewBox="0 0 400 28"
@@ -704,7 +912,7 @@ export default function CkwActivityPage() {
             display: "flex",
             flexDirection: "column",
             gap: "14px",
-            padding: "0 14px 104px 14px",
+            padding: "0 14px 108px 14px",
           }}
         >
           {account === undefined ? (
@@ -760,7 +968,7 @@ export default function CkwActivityPage() {
             </section>
           ) : (
             <>
-              {/* การ์ดโปรไฟล์ทรงแคปซูล + ลายกราฟิกกิจกรรมมุมขวา */}
+              {/* การ์ดโปรไฟล์ */}
               <section
                 style={{
                   position: "relative",
@@ -772,7 +980,6 @@ export default function CkwActivityPage() {
                   boxShadow: "0 6px 20px rgba(136,19,55,0.10)",
                 }}
               >
-                {/* คลื่นแดง-ทองมุมขวา */}
                 <svg
                   aria-hidden="true"
                   viewBox="0 0 160 64"
@@ -780,7 +987,6 @@ export default function CkwActivityPage() {
                 >
                   <path d="M0,64 Q75,54 160,26 L160,64 Z" fill="#f59e0b" fillOpacity="0.4" />
                   <path d="M25,64 Q100,56 160,38 L160,64 Z" fill="#be123c" fillOpacity="0.88" />
-                  {/* เงาคนวิ่งเล็กๆ */}
                   <circle cx="132" cy="18" r="4" fill="#be123c" fillOpacity="0.7" />
                   <path d="M126,24 L134,24 L139,34 L134,36 L131,29 L126,38 L122,36 Z" fill="#be123c" fillOpacity="0.7" />
                   <circle cx="110" cy="24" r="3.2" fill="#e11d48" fillOpacity="0.55" />
@@ -981,52 +1187,384 @@ export default function CkwActivityPage() {
                     {signingOut ? "กำลังออกจากระบบ…" : "🚪 ออกจากระบบบนอุปกรณ์นี้"}
                   </button>
                 </section>
-              ) : isStudent ? (
-                <RibbonSection icon="🏆" title="กิจกรรมของฉัน" items={studentCore} cols={4} offline={!online} />
-              ) : admin ? (
-                <>
-                  {(tab === "home" || tab === "attendance") && (
-                    <RibbonSection
-                      icon="🏆"
-                      title="งานกิจกรรมหลัก"
-                      items={adminCore}
-                      cols={4}
-                      offline={!online}
-                      onSeeAll={tab === "home" ? () => setTab("attendance") : undefined}
-                    />
-                  )}
-                  {(tab === "home" || tab === "results") && (
-                    <RibbonSection
-                      icon="📊"
-                      title="ประเมินผล / รายงาน"
-                      items={adminReports}
-                      cols={3}
-                      offline={!online}
-                      onSeeAll={tab === "home" ? () => setTab("results") : undefined}
-                    />
-                  )}
-                </>
               ) : (
                 <>
-                  {(tab === "home" || tab === "attendance") && (
+                  {isStudent ? (
                     <RibbonSection
                       icon="🏆"
-                      title="งานกิจกรรมหลัก"
-                      items={teacherCore}
+                      title="กิจกรรมของฉัน"
+                      items={studentCore}
                       cols={4}
                       offline={!online}
-                      onSeeAll={tab === "home" ? () => setTab("attendance") : undefined}
                     />
+                  ) : admin ? (
+                    <>
+                      {(tab === "home" || tab === "attendance") && (
+                        <RibbonSection
+                          icon="🏆"
+                          title="งานกิจกรรมหลัก"
+                          items={adminCore}
+                          cols={4}
+                          offline={!online}
+                          onSeeAll={tab === "home" ? () => setTab("attendance") : undefined}
+                          onQuickJump={jumpToAnnouncements}
+                        />
+                      )}
+                      {(tab === "home" || tab === "results") && (
+                        <RibbonSection
+                          icon="📊"
+                          title="ประเมินผล / รายงาน"
+                          items={adminReports}
+                          cols={3}
+                          offline={!online}
+                          onSeeAll={tab === "home" ? () => setTab("results") : undefined}
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {(tab === "home" || tab === "attendance") && (
+                        <RibbonSection
+                          icon="🏆"
+                          title="งานกิจกรรมหลัก"
+                          items={teacherCore}
+                          cols={4}
+                          offline={!online}
+                          onSeeAll={tab === "home" ? () => setTab("attendance") : undefined}
+                          onQuickJump={jumpToAnnouncements}
+                        />
+                      )}
+                      {(tab === "home" || tab === "results") && (
+                        <RibbonSection
+                          icon="📊"
+                          title="ประเมินผล"
+                          items={teacherEval}
+                          cols={3}
+                          offline={!online}
+                          onSeeAll={tab === "home" ? () => setTab("results") : undefined}
+                        />
+                      )}
+                    </>
                   )}
-                  {(tab === "home" || tab === "results") && (
-                    <RibbonSection
-                      icon="📊"
-                      title="ประเมินผล"
-                      items={teacherEval}
-                      cols={3}
-                      offline={!online}
-                      onSeeAll={tab === "home" ? () => setTab("results") : undefined}
-                    />
+
+                  {/* ==================== กิจกรรมที่กำลังจะมาถึง & ประกาศ (Supabase) ==================== */}
+                  {tab === "home" && (
+                    <section
+                      id="ckw-announcements"
+                      style={{
+                        position: "relative",
+                        overflow: "hidden",
+                        borderRadius: "24px",
+                        border: "1px solid rgba(255,255,255,0.95)",
+                        background: "rgba(255,255,255,0.96)",
+                        paddingBottom: "14px",
+                        boxShadow: "0 8px 24px rgba(136,19,55,0.09)",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "8px",
+                          marginBottom: "12px",
+                          paddingRight: "12px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            background: "linear-gradient(90deg, #881337 0%, #be123c 80%, #e11d48 100%)",
+                            color: "#ffffff",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "6px",
+                            padding: "6px 14px",
+                            borderTopLeftRadius: "24px",
+                            borderBottomRightRadius: "18px",
+                            boxShadow: "0 2px 8px rgba(136,19,55,0.22)",
+                          }}
+                        >
+                          <span aria-hidden="true" style={{ fontSize: "14px" }}>
+                            📢
+                          </span>
+                          <h2 style={{ fontSize: "12px", fontWeight: 800, margin: 0 }}>
+                            กิจกรรมและประกาศล่าสุด
+                          </h2>
+                        </div>
+
+                        {admin && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAddForm((v) => !v)}
+                            style={{
+                              borderRadius: "9999px",
+                              background: showAddForm ? "#e2e8f0" : "linear-gradient(135deg, #be123c 0%, #881337 100%)",
+                              color: showAddForm ? "#334155" : "#ffffff",
+                              border: "none",
+                              padding: "4px 12px",
+                              fontSize: "11px",
+                              fontWeight: 800,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {showAddForm ? "✕ ปิด" : "+ เพิ่มประกาศ"}
+                          </button>
+                        )}
+                      </div>
+
+                      {/* แท็บกรอง */}
+                      <div style={{ display: "flex", gap: "6px", padding: "0 14px 10px 14px" }}>
+                        {(
+                          [
+                            { id: "ALL", label: "ทั้งหมด" },
+                            { id: "EVENT", label: "📅 ปฏิทินกิจกรรม" },
+                            { id: "NEWS", label: "📣 ข่าวประกาศ" },
+                          ] as const
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setAnnFilter(f.id)}
+                            style={{
+                              borderRadius: "9999px",
+                              border: annFilter === f.id ? "1px solid #be123c" : "1px solid #e2e8f0",
+                              background: annFilter === f.id ? "#fff1f2" : "#f8fafc",
+                              color: annFilter === f.id ? "#9f1239" : "#475569",
+                              padding: "3px 10px",
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* ฟอร์มเพิ่มประกาศสำหรับแอดมิน */}
+                      {admin && showAddForm && (
+                        <form
+                          onSubmit={handleAddAnnouncement}
+                          style={{
+                            margin: "0 14px 12px 14px",
+                            padding: "12px",
+                            borderRadius: "16px",
+                            background: "#fff1f2",
+                            border: "1px solid #fecdd3",
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: "8px",
+                          }}
+                        >
+                          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
+                            <select
+                              value={fCategory}
+                              onChange={(e) => setFCategory(e.target.value as "EVENT" | "NEWS")}
+                              style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "7px 8px", fontSize: "12px", fontWeight: 700 }}
+                            >
+                              <option value="EVENT">📅 ปฏิทินกิจกรรม</option>
+                              <option value="NEWS">📣 ข่าวประกาศ</option>
+                            </select>
+                            <input
+                              type="date"
+                              value={fDate}
+                              onChange={(e) => setFDate(e.target.value)}
+                              aria-label="วันที่จัดกิจกรรม"
+                              style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "7px 8px", fontSize: "12px" }}
+                            />
+                          </div>
+                          <input
+                            required
+                            value={fTitle}
+                            onChange={(e) => setFTitle(e.target.value)}
+                            placeholder="ชื่อประกาศ / กิจกรรม เช่น ส่งผลประเมิน ผ/มผ"
+                            style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "8px 10px", fontSize: "12px" }}
+                          />
+                          <input
+                            value={fLocation}
+                            onChange={(e) => setFLocation(e.target.value)}
+                            placeholder="สถานที่ / หมายเหตุสั้น (ไม่บังคับ)"
+                            style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "8px 10px", fontSize: "12px" }}
+                          />
+                          <textarea
+                            rows={2}
+                            value={fDetail}
+                            onChange={(e) => setFDetail(e.target.value)}
+                            placeholder="รายละเอียดเพิ่มเติม (ไม่บังคับ)"
+                            style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "8px 10px", fontSize: "12px" }}
+                          />
+                          <input
+                            value={fImage}
+                            onChange={(e) => setFImage(e.target.value)}
+                            placeholder="ลิงก์ภาพปก https://... (เว้นว่างจะใช้ภาพโรงเรียน)"
+                            style={{ borderRadius: "10px", border: "1px solid #fda4af", background: "#fff", padding: "8px 10px", fontSize: "12px" }}
+                          />
+                          {annError && (
+                            <p style={{ margin: 0, fontSize: "11px", color: "#be123c", fontWeight: 700 }}>{annError}</p>
+                          )}
+                          <button
+                            type="submit"
+                            disabled={savingAnn || !fTitle.trim()}
+                            style={{
+                              borderRadius: "12px",
+                              border: "none",
+                              background: "linear-gradient(135deg, #be123c 0%, #881337 100%)",
+                              color: "#ffffff",
+                              padding: "9px",
+                              fontSize: "12px",
+                              fontWeight: 800,
+                              opacity: savingAnn ? 0.6 : 1,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {savingAnn ? "กำลังบันทึก..." : "💾 เผยแพร่ประกาศ"}
+                          </button>
+                        </form>
+                      )}
+
+                      {/* รายการการ์ดกิจกรรม/ประกาศ */}
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px", padding: "0 14px" }}>
+                        {annLoading ? (
+                          <p style={{ margin: "8px 0", textAlign: "center", fontSize: "12px", color: "#64748b" }}>
+                            กำลังโหลดประกาศ...
+                          </p>
+                        ) : visibleAnnouncements.length === 0 ? (
+                          <div
+                            style={{
+                              borderRadius: "16px",
+                              border: "1px dashed #cbd5e1",
+                              background: "#f8fafc",
+                              padding: "16px 12px",
+                              textAlign: "center",
+                              fontSize: "12px",
+                              color: "#64748b",
+                            }}
+                          >
+                            ยังไม่มีประกาศหรือกำหนดการในหมวดนี้
+                            {admin && " — กดปุ่ม + เพิ่มประกาศ ด้านบนได้เลย"}
+                          </div>
+                        ) : (
+                          visibleAnnouncements.map((item) => {
+                            const badge = countdownBadge(item.event_date);
+                            const thaiDate = formatThaiDate(item.event_date);
+                            return (
+                              <article
+                                key={item.id}
+                                style={{
+                                  display: "flex",
+                                  gap: "10px",
+                                  borderRadius: "18px",
+                                  border: "1px solid #fce7f3",
+                                  background: "linear-gradient(135deg, #ffffff 0%, #fff1f2 100%)",
+                                  padding: "10px",
+                                  boxShadow: "0 3px 10px rgba(136,19,55,0.06)",
+                                  alignItems: "center",
+                                }}
+                              >
+                                {/* ภาพปกด้านซ้าย */}
+                                <div
+                                  style={{
+                                    width: "84px",
+                                    height: "70px",
+                                    flexShrink: 0,
+                                    borderRadius: "12px",
+                                    overflow: "hidden",
+                                    background: "#f1f5f9",
+                                    border: "1px solid #ffffff",
+                                  }}
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={item.image_url || "/images/banner.jpg"}
+                                    alt={item.title}
+                                    style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                                  />
+                                </div>
+
+                                {/* ข้อมูลด้านขวา */}
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
+                                    <span
+                                      style={{
+                                        borderRadius: "9999px",
+                                        background: item.category === "EVENT" ? "#dbeafe" : "#fce7f3",
+                                        color: item.category === "EVENT" ? "#1e40af" : "#9f1239",
+                                        padding: "1px 8px",
+                                        fontSize: "10px",
+                                        fontWeight: 800,
+                                      }}
+                                    >
+                                      {item.category === "EVENT" ? "ปฏิทิน" : "ประกาศ"}
+                                    </span>
+
+                                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                                      {badge && (
+                                        <span
+                                          style={{
+                                            borderRadius: "9999px",
+                                            background: badge.bg,
+                                            color: badge.color,
+                                            padding: "1px 8px",
+                                            fontSize: "10px",
+                                            fontWeight: 800,
+                                          }}
+                                        >
+                                          {badge.text}
+                                        </span>
+                                      )}
+                                      {admin && (
+                                        <button
+                                          type="button"
+                                          aria-label="ลบประกาศ"
+                                          onClick={() => void handleDeleteAnnouncement(item.id)}
+                                          style={{
+                                            border: "none",
+                                            background: "transparent",
+                                            color: "#be123c",
+                                            fontSize: "12px",
+                                            fontWeight: 800,
+                                            cursor: "pointer",
+                                            padding: "0 2px",
+                                          }}
+                                        >
+                                          🗑️
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <h3
+                                    style={{
+                                      margin: "3px 0 0 0",
+                                      fontSize: "13px",
+                                      fontWeight: 800,
+                                      color: "#0f172a",
+                                      lineHeight: 1.3,
+                                    }}
+                                  >
+                                    {item.title}
+                                  </h3>
+
+                                  {(item.location || thaiDate) && (
+                                    <p style={{ margin: "3px 0 0 0", fontSize: "11px", color: "#475569", lineHeight: 1.35 }}>
+                                      {item.location && <span>📍 {item.location}</span>}
+                                      {item.location && thaiDate && <span> · </span>}
+                                      {thaiDate && <span>📅 {thaiDate}</span>}
+                                    </p>
+                                  )}
+
+                                  {item.detail && (
+                                    <p style={{ margin: "3px 0 0 0", fontSize: "11px", color: "#64748b", lineHeight: 1.35 }}>
+                                      {item.detail}
+                                    </p>
+                                  )}
+                                </div>
+                              </article>
+                            );
+                          })
+                        )}
+                      </div>
+                    </section>
                   )}
                 </>
               )}
@@ -1034,7 +1572,7 @@ export default function CkwActivityPage() {
           )}
         </div>
 
-        {/* ==================== FIXED BOTTOM NAV (เหมือนภาพต้นแบบ) ==================== */}
+        {/* ==================== FIXED BOTTOM NAV ==================== */}
         {role && (
           <nav
             aria-label="แถบนำทางแอปมือถือ"
