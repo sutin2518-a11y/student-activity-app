@@ -18,6 +18,7 @@ const adminMenus: MenuItem[] = [
   { icon: "🗓️", title: "จัดการปีการศึกษากลาง", href: "/admin/academic-year" },
   { icon: "📆", title: "ปฏิทินปีการศึกษา", href: "/admin/academic-calendar" },
   { icon: "🎓", title: "จัดการทะเบียนนักเรียน", href: "/admin/students" },
+  { icon: "🔍", title: "ตรวจสอบนักเรียนรายบุคคล", href: "/admin/student-lookup" }, // ⬅️ เพิ่มบรรทัดนี้
   { icon: "🔐", title: "บัญชีนักเรียน", href: "/admin/student-accounts" },
   { icon: "👩‍🏫", title: "ทะเบียนครูและครูที่ปรึกษา", href: "/admin/teachers" },
   { icon: "📚", title: "ตรวจสอบทะเบียนชุมนุม", href: "/admin/clubs" },
