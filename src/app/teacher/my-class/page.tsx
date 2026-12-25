@@ -53,7 +53,6 @@ type ProgressResult = {
   rooms: RoomProgress[];
 };
 
-type TabKey = "overview" | "club" | "uniform" | "volunteer" | "rotc";
 type FilterKey = "all" | "no_club" | "zero_vol" | "attention";
 
 function fmtHours(minutes: number) {
@@ -73,6 +72,11 @@ function verdictBadge(v: Verdict) {
   return { text: "รอประเมิน", bg: "#f1f5f9", color: "#475569", border: "#e2e8f0" };
 }
 
+function csvCell(val: unknown) {
+  const s = String(val ?? "").replace(/"/g, '""');
+  return `"${s}"`;
+}
+
 export default function MyClassPage() {
   const pathname = usePathname();
   const isAppMode = pathname?.startsWith("/ckw-activity") ?? false;
@@ -80,7 +84,6 @@ export default function MyClassPage() {
   const [result, setResult] = useState<ProgressResult | null>(null);
   const [selected, setSelected] = useState("");
   const [search, setSearch] = useState("");
-  const [tab, setTab] = useState<TabKey>("overview");
   const [filter, setFilter] = useState<FilterKey>("all");
   const [activeStudent, setActiveStudent] = useState<StudentProgress | null>(null);
   const [loading, setLoading] = useState(true);
@@ -104,77 +107,31 @@ export default function MyClassPage() {
         return;
       }
 
-      if (isAppMode) {
-        const res = await fetch("/api/teacher/my-class-progress", {
-          cache: "no-store",
-          headers: { Authorization: `Bearer ${session.access_token}` },
-        });
-        const body = await res.json().catch(() => ({}));
-        if (seq !== request.current) return;
-        if (!res.ok) {
-          setError(typeof body.error === "string" ? body.error : "โหลดข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง");
-          return;
-        }
-        const next = body as ProgressResult;
-        setResult(next);
-        setSelected((old) =>
-          next.rooms.some((r) => `${r.grade}/${r.room}` === old)
-            ? old
-            : next.rooms[0]
-              ? `${next.rooms[0].grade}/${next.rooms[0].room}`
-              : ""
-        );
-      } else {
-        const { data, error: rpcError } = await supabase.rpc("sa_advisor_my_class_23a");
-        if (seq !== request.current) return;
-        if (rpcError) {
-          const code = rpcError.message;
-          setError(
-            code === "SA23A_LOGIN"
-              ? "กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน"
-              : code === "SA23A_YEAR"
-                ? "ยังไม่ได้กำหนดปีการศึกษาปัจจุบัน"
-                : "โหลดข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง"
-          );
-          return;
-        }
-        if (!data || !Array.isArray(data.rooms)) {
-          setError("ไม่สามารถโหลดข้อมูลได้");
-          return;
-        }
-        const next: ProgressResult = {
-          academicYear: data.academicYear,
-          semester: null,
-          rooms: data.rooms.map(
-            (r: { grade: string; room: string; students: { student_card: string; name: string; no: number | null }[] }) => ({
-              grade: r.grade,
-              room: r.room,
-              withUniform: false,
-              students: r.students.map((s) => ({
-                ...s,
-                club: { name: null, attendance: null, evaluation: "NOT_EVALUATED" as Verdict },
-                uniform: null,
-                volunteer: { approvedMinutes: 0, approvedCount: 0, pendingCount: 0, evaluation: "NOT_EVALUATED" as Verdict },
-                rotc: null,
-              })),
-            })
-          ),
-        };
-        setResult(next);
-        setSelected((old) =>
-          next.rooms.some((r) => `${r.grade}/${r.room}` === old)
-            ? old
-            : next.rooms[0]
-              ? `${next.rooms[0].grade}/${next.rooms[0].room}`
-              : ""
-        );
+      const res = await fetch("/api/teacher/my-class-progress", {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      const body = await res.json().catch(() => ({}));
+      if (seq !== request.current) return;
+      if (!res.ok) {
+        setError(typeof body.error === "string" ? body.error : "โหลดข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง");
+        return;
       }
+      const next = body as ProgressResult;
+      setResult(next);
+      setSelected((old) =>
+        next.rooms.some((r) => `${r.grade}/${r.room}` === old)
+          ? old
+          : next.rooms[0]
+            ? `${next.rooms[0].grade}/${next.rooms[0].room}`
+            : ""
+      );
     } catch {
       if (seq === request.current) setError("โหลดข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง");
     } finally {
       if (seq === request.current) setLoading(false);
     }
-  }, [isAppMode]);
+  }, []);
 
   useEffect(() => {
     let owner: string | null | undefined;
@@ -244,16 +201,57 @@ export default function MyClassPage() {
       s.uniform?.evaluation === "FAIL"
   ).length;
 
-  /* ==================== โหมดแอปฯ มือถือ (/ckw-activity) ==================== */
-  if (isAppMode) {
-    const tabs: { key: TabKey; label: string }[] = [
-      { key: "overview", label: "ภาพรวม" },
-      { key: "club", label: "ชุมนุม" },
-      ...(room?.withUniform ? [{ key: "uniform" as TabKey, label: "เครื่องแบบ" }] : []),
-      { key: "volunteer", label: "เพื่อสังคมฯ" },
-      { key: "rotc", label: `นศท.${rotcCount > 0 ? ` (${rotcCount})` : ""}` },
+  // ฟังก์ชันดาวน์โหลด Excel (CSV UTF-8 BOM เปิดภาษาไทยใน Excel ได้ทันที)
+  const downloadExcel = () => {
+    if (!room || !result) return;
+    const headers = [
+      "เลขที่",
+      "รหัสนักเรียน",
+      "ชื่อ-สกุล",
+      "ชุมนุม",
+      "เวลาเรียนชุมนุม (มา/ทั้งหมด)",
+      "ผลประเมินชุมนุม",
+      ...(room.withUniform ? ["กิจกรรมเครื่องแบบ", "เวลาเรียนเครื่องแบบ", "ผลประเมินเครื่องแบบ"] : []),
+      "เพื่อสังคมฯ (ชม.)",
+      "เพื่อสังคมฯ (รอตรวจ)",
+      "ผลประเมินเพื่อสังคมฯ",
+      "นศท.",
+      "เวลาเรียน นศท.",
     ];
 
+    const rows = filteredStudents.map((s) => [
+      s.no ?? "",
+      s.student_card,
+      s.name,
+      s.club.name ?? "ยังไม่เลือกชุมนุม",
+      s.club.attendance ? `${s.club.attendance.present}/${s.club.attendance.total}` : "-",
+      verdictBadge(s.club.evaluation).text,
+      ...(room.withUniform
+        ? [
+            s.uniform?.name ?? "-",
+            s.uniform?.attendance ? `${s.uniform.attendance.present}/${s.uniform.attendance.total}` : "-",
+            s.uniform ? verdictBadge(s.uniform.evaluation).text : "-",
+          ]
+        : []),
+      fmtHours(s.volunteer.approvedMinutes),
+      s.volunteer.pendingCount,
+      verdictBadge(s.volunteer.evaluation).text,
+      s.rotc ? `นศท. ปี ${s.rotc.trainingYear ?? "-"}` : "-",
+      s.rotc && s.rotc.totalSessions > 0 ? `${s.rotc.present}/${s.rotc.totalSessions}` : "-",
+    ]);
+
+    const csv = "\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ห้องเรียนของฉัน_ม.${room.grade}-${room.room}_ปี${result.academicYear}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  /* ==================== โหมดแอปฯ มือถือ (/ckw-activity) ==================== */
+  if (isAppMode) {
     return (
       <main
         style={{
@@ -284,22 +282,22 @@ export default function MyClassPage() {
               ห้องเรียนของฉัน
             </h1>
             {result && (
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "4px" }}>
-                <span
-                  style={{
-                    fontSize: "11px",
-                    fontWeight: 700,
-                    color: "#9f1239",
-                    background: "#fff1f2",
-                    border: "1px solid #fecdd3",
-                    borderRadius: "9999px",
-                    padding: "2px 8px",
-                  }}
-                >
-                  ปีการศึกษา {result.academicYear}
-                  {result.semester ? ` · ภาคเรียนที่ ${result.semester}` : ""}
-                </span>
-              </div>
+              <span
+                style={{
+                  display: "inline-block",
+                  marginTop: "4px",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                  color: "#9f1239",
+                  background: "#fff1f2",
+                  border: "1px solid #fecdd3",
+                  borderRadius: "9999px",
+                  padding: "2px 8px",
+                }}
+              >
+                ปีการศึกษา {result.academicYear}
+                {result.semester ? ` · ภาคเรียนที่ ${result.semester}` : ""}
+              </span>
             )}
           </div>
           <button
@@ -387,7 +385,6 @@ export default function MyClassPage() {
                   onChange={(e) => {
                     setSelected(e.target.value);
                     setSearch("");
-                    setTab("overview");
                     setFilter("all");
                   }}
                   style={{
@@ -454,50 +451,26 @@ export default function MyClassPage() {
                 </div>
               </div>
 
-              {/* การ์ดสรุปภาพรวมห้อง (4 ช่อง) */}
+              {/* การ์ดสรุป 4 ช่อง */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                <div
-                  style={{
-                    background: "#ffffff",
-                    borderRadius: "14px",
-                    border: "1px solid #e2e8f0",
-                    padding: "10px 12px",
-                  }}
-                >
+                <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
                   <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>👥 มีชุมนุมแล้ว</div>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#881337", marginTop: "2px" }}>
-                    {clubJoinedCount}/{allStudents.length}{" "}
-                    <span style={{ fontSize: "11px", fontWeight: 600, color: "#64748b" }}>คน</span>
+                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#881337" }}>
+                    {clubJoinedCount}/{allStudents.length}
                   </div>
                 </div>
-                <div
-                  style={{
-                    background: "#ffffff",
-                    borderRadius: "14px",
-                    border: "1px solid #e2e8f0",
-                    padding: "10px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>🌱 มีชั่วโมงจิตอาสา</div>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#15803d", marginTop: "2px" }}>
-                    {volHasHoursCount}/{allStudents.length}{" "}
-                    <span style={{ fontSize: "11px", fontWeight: 600, color: "#64748b" }}>คน</span>
+                <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
+                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>🌱 มีชั่วโมงเพื่อสังคมฯ</div>
+                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#15803d" }}>
+                    {volHasHoursCount}/{allStudents.length}
                   </div>
                 </div>
-                <div
-                  style={{
-                    background: "#ffffff",
-                    borderRadius: "14px",
-                    border: "1px solid #e2e8f0",
-                    padding: "10px 12px",
-                  }}
-                >
+                <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
                   <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>
                     {room.withUniform ? "🎓 เครื่องแบบ (ม.ต้น)" : "🎖️ สมัคร นศท."}
                   </div>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#1d4ed8", marginTop: "2px" }}>
-                    {room.withUniform ? `${uniformJoinedCount}/${allStudents.length}` : rotcCount}{" "}
-                    <span style={{ fontSize: "11px", fontWeight: 600, color: "#64748b" }}>คน</span>
+                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#1d4ed8" }}>
+                    {room.withUniform ? `${uniformJoinedCount}/${allStudents.length}` : rotcCount}
                   </div>
                 </div>
                 <div
@@ -509,51 +482,10 @@ export default function MyClassPage() {
                   }}
                 >
                   <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>⚠️ ต้องติดตาม</div>
-                  <div
-                    style={{
-                      fontSize: "18px",
-                      fontWeight: 800,
-                      color: attentionCount > 0 ? "#b45309" : "#15803d",
-                      marginTop: "2px",
-                    }}
-                  >
-                    {attentionCount}{" "}
-                    <span style={{ fontSize: "11px", fontWeight: 600, color: "#64748b" }}>คน</span>
+                  <div style={{ fontSize: "18px", fontWeight: 800, color: attentionCount > 0 ? "#b45309" : "#15803d" }}>
+                    {attentionCount} คน
                   </div>
                 </div>
-              </div>
-
-              {/* แถบแท็บสลับมุมมอง */}
-              <div
-                style={{
-                  display: "flex",
-                  gap: "6px",
-                  overflowX: "auto",
-                  paddingBottom: "2px",
-                }}
-              >
-                {tabs.map((t) => {
-                  const active = tab === t.key;
-                  return (
-                    <button
-                      key={t.key}
-                      type="button"
-                      onClick={() => setTab(t.key)}
-                      style={{
-                        flexShrink: 0,
-                        borderRadius: "9999px",
-                        padding: "7px 14px",
-                        fontSize: "12px",
-                        fontWeight: 700,
-                        border: active ? "1px solid #881337" : "1px solid #e2e8f0",
-                        background: active ? "#881337" : "#ffffff",
-                        color: active ? "#ffffff" : "#334155",
-                      }}
-                    >
-                      {t.label}
-                    </button>
-                  );
-                })}
               </div>
 
               {/* ปุ่มกรองด่วน */}
@@ -563,7 +495,7 @@ export default function MyClassPage() {
                     { key: "all", label: `ทั้งหมด (${allStudents.length})` },
                     { key: "attention", label: `ต้องติดตาม (${attentionCount})` },
                     { key: "no_club", label: `ไม่มีชุมนุม (${allStudents.length - clubJoinedCount})` },
-                    { key: "zero_vol", label: `จิตอาสา 0 ชม. (${allStudents.length - volHasHoursCount})` },
+                    { key: "zero_vol", label: `เพื่อสังคมฯ 0 ชม. (${allStudents.length - volHasHoursCount})` },
                   ] as { key: FilterKey; label: string }[]
                 ).map((f) => {
                   const active = filter === f.key;
@@ -589,7 +521,7 @@ export default function MyClassPage() {
                 })}
               </div>
 
-              {/* รายชื่อนักเรียน 1 คนต่อ 1 แถว */}
+              {/* ตารางภาพรวมแบบคอลัมน์ (เลื่อนซ้าย-ขวาได้) */}
               <section
                 style={{
                   background: "#ffffff",
@@ -609,189 +541,109 @@ export default function MyClassPage() {
                   }}
                 >
                   <h2 style={{ margin: 0, fontSize: "13px", fontWeight: 800 }}>
-                    ม.{room.grade}/{room.room} · แตะชื่อเพื่อดูรายละเอียดครบทุกด้าน
+                    ตารางความก้าวหน้า ม.{room.grade}/{room.room}
                   </h2>
-                  <span
-                    style={{
-                      fontSize: "11px",
-                      fontWeight: 700,
-                      background: "rgba(255,255,255,0.2)",
-                      padding: "2px 8px",
-                      borderRadius: "9999px",
-                    }}
-                  >
+                  <span style={{ fontSize: "11px", fontWeight: 700, background: "rgba(255,255,255,0.2)", padding: "2px 8px", borderRadius: "9999px" }}>
                     {filteredStudents.length} คน
                   </span>
                 </div>
 
-                {filteredStudents.length === 0 ? (
-                  <div style={{ padding: "28px 16px", textAlign: "center", fontSize: "13px", color: "#64748b" }}>
-                    ไม่พบรายชื่อนักเรียนตามเงื่อนไขที่เลือก
-                  </div>
-                ) : (
-                  <div>
-                    {filteredStudents.map((s, idx) => {
-                      const clubV = verdictBadge(s.club.evaluation);
-                      const volV = verdictBadge(s.volunteer.evaluation);
-                      const uniV = s.uniform ? verdictBadge(s.uniform.evaluation) : null;
-
-                      return (
-                        <button
-                          key={s.student_card}
-                          type="button"
-                          onClick={() => setActiveStudent(s)}
-                          style={{
-                            width: "100%",
-                            textAlign: "left",
-                            border: "none",
-                            borderBottom: idx < filteredStudents.length - 1 ? "1px solid #f1f5f9" : "none",
-                            background: idx % 2 === 0 ? "#ffffff" : "#fcfcfd",
-                            padding: "10px 12px",
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "6px",
-                            cursor: "pointer",
-                          }}
-                        >
-                          {/* บรรทัดบน: เลขที่ + ชื่อ + รหัส */}
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px", width: "100%" }}>
-                            <span
-                              style={{
-                                flexShrink: 0,
-                                minWidth: "28px",
-                                height: "28px",
-                                borderRadius: "9px",
-                                background: "#fff1f2",
-                                border: "1px solid #fecdd3",
-                                color: "#881337",
-                                fontSize: "12px",
-                                fontWeight: 800,
-                                display: "inline-flex",
-                                alignItems: "center",
-                                justifyContent: "center",
-                              }}
-                            >
+                <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px", minWidth: "620px" }}>
+                    <thead>
+                      <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0", color: "#475569" }}>
+                        <th style={{ padding: "8px 6px", textAlign: "center", width: "44px" }}>เลขที่</th>
+                        <th style={{ padding: "8px 8px", textAlign: "left", minWidth: "145px" }}>ชื่อ–สกุล</th>
+                        <th style={{ padding: "8px 8px", textAlign: "left", minWidth: "140px" }}>ชุมนุม</th>
+                        {room.withUniform && (
+                          <th style={{ padding: "8px 8px", textAlign: "left", minWidth: "110px" }}>เครื่องแบบ</th>
+                        )}
+                        <th style={{ padding: "8px 8px", textAlign: "left", minWidth: "105px" }}>เพื่อสังคมฯ</th>
+                        <th style={{ padding: "8px 8px", textAlign: "left", minWidth: "90px" }}>นศท.</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredStudents.map((s, idx) => {
+                        const clubV = verdictBadge(s.club.evaluation);
+                        const volV = verdictBadge(s.volunteer.evaluation);
+                        const uniV = s.uniform ? verdictBadge(s.uniform.evaluation) : null;
+                        return (
+                          <tr
+                            key={s.student_card}
+                            onClick={() => setActiveStudent(s)}
+                            style={{
+                              borderBottom: "1px solid #f1f5f9",
+                              background: idx % 2 === 0 ? "#ffffff" : "#fcfcfd",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <td style={{ padding: "8px 6px", textAlign: "center", fontWeight: 800, color: "#881337" }}>
                               {s.no ?? "—"}
-                            </span>
-                            <div
-                              style={{
-                                flex: 1,
-                                minWidth: 0,
-                                fontSize: "14px",
-                                fontWeight: 700,
-                                color: "#0f172a",
-                                whiteSpace: "nowrap",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                              }}
-                            >
-                              {s.name}
-                            </div>
-                            <span
-                              style={{
-                                flexShrink: 0,
-                                fontSize: "11px",
-                                fontWeight: 600,
-                                color: "#64748b",
-                                background: "#f1f5f9",
-                                borderRadius: "6px",
-                                padding: "2px 6px",
-                              }}
-                            >
-                              {s.student_card}
-                            </span>
-                          </div>
-
-                          {/* บรรทัดล่าง: ป้ายข้อมูลตามแท็บที่เลือก */}
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", paddingLeft: "36px" }}>
-                            {(tab === "overview" || tab === "club") && (
-                              <span
-                                style={{
-                                  fontSize: "11px",
-                                  fontWeight: 600,
-                                  padding: "2px 8px",
-                                  borderRadius: "8px",
-                                  background: s.club.name ? "#f8fafc" : "#fef2f2",
-                                  border: `1px solid ${s.club.name ? "#e2e8f0" : "#fecaca"}`,
-                                  color: s.club.name ? "#334155" : "#991b1b",
-                                }}
-                              >
-                                👥 {s.club.name ?? "ยังไม่เลือกชุมนุม"}
-                                {s.club.attendance ? ` · มา ${s.club.attendance.present}/${s.club.attendance.total}` : ""}
-                                {tab === "club" && s.club.attendance
-                                  ? ` (ขาด ${s.club.attendance.absent} ลา ${s.club.attendance.leave} สาย ${s.club.attendance.late})`
-                                  : ""}
-                                {s.club.name && (
-                                  <strong style={{ marginLeft: "4px", color: clubV.color }}>[{clubV.text}]</strong>
+                            </td>
+                            <td style={{ padding: "8px 8px" }}>
+                              <div style={{ fontWeight: 700, color: "#0f172a" }}>{s.name}</div>
+                              <div style={{ fontSize: "10px", color: "#64748b" }}>{s.student_card}</div>
+                            </td>
+                            <td style={{ padding: "8px 8px" }}>
+                              <div style={{ fontWeight: 600, color: s.club.name ? "#0f172a" : "#dc2626" }}>
+                                {s.club.name ?? "ยังไม่เลือก"}
+                              </div>
+                              {s.club.name && (
+                                <div style={{ fontSize: "11px", color: "#64748b" }}>
+                                  มา {s.club.attendance?.present ?? 0}/{s.club.attendance?.total ?? 0}{" "}
+                                  <strong style={{ color: clubV.color }}>[{clubV.text}]</strong>
+                                </div>
+                              )}
+                            </td>
+                            {room.withUniform && (
+                              <td style={{ padding: "8px 8px" }}>
+                                <div style={{ fontWeight: 600 }}>{s.uniform?.name ?? "—"}</div>
+                                {s.uniform?.name && uniV && (
+                                  <div style={{ fontSize: "11px", color: "#64748b" }}>
+                                    มา {s.uniform.attendance?.present ?? 0}/{s.uniform.attendance?.total ?? 0}{" "}
+                                    <strong style={{ color: uniV.color }}>[{uniV.text}]</strong>
+                                  </div>
                                 )}
-                              </span>
+                              </td>
                             )}
-
-                            {(tab === "overview" || tab === "uniform") && s.uniform && (
-                              <span
-                                style={{
-                                  fontSize: "11px",
-                                  fontWeight: 600,
-                                  padding: "2px 8px",
-                                  borderRadius: "8px",
-                                  background: "#f8fafc",
-                                  border: "1px solid #e2e8f0",
-                                  color: "#334155",
-                                }}
-                              >
-                                🎓 {s.uniform.name ?? "ไม่มีข้อมูลเครื่องแบบ"}
-                                {s.uniform.attendance
-                                  ? ` · มา ${s.uniform.attendance.present}/${s.uniform.attendance.total}`
-                                  : ""}
-                                {uniV && <strong style={{ marginLeft: "4px", color: uniV.color }}>[{uniV.text}]</strong>}
-                              </span>
-                            )}
-
-                            {(tab === "overview" || tab === "volunteer") && (
-                              <span
-                                style={{
-                                  fontSize: "11px",
-                                  fontWeight: 600,
-                                  padding: "2px 8px",
-                                  borderRadius: "8px",
-                                  background: s.volunteer.approvedMinutes > 0 ? "#f0fdf4" : "#fffbeb",
-                                  border: `1px solid ${s.volunteer.approvedMinutes > 0 ? "#bbf7d0" : "#fde68a"}`,
-                                  color: s.volunteer.approvedMinutes > 0 ? "#166534" : "#92400e",
-                                }}
-                              >
-                                🌱 {fmtHours(s.volunteer.approvedMinutes)}
-                                {s.volunteer.pendingCount > 0 ? ` · รอตรวจ ${s.volunteer.pendingCount}` : ""}
-                                <strong style={{ marginLeft: "4px", color: volV.color }}>[{volV.text}]</strong>
-                              </span>
-                            )}
-
-                            {(tab === "overview" || tab === "rotc") && s.rotc && (
-                              <span
-                                style={{
-                                  fontSize: "11px",
-                                  fontWeight: 600,
-                                  padding: "2px 8px",
-                                  borderRadius: "8px",
-                                  background: "#eff6ff",
-                                  border: "1px solid #bfdbfe",
-                                  color: "#1e40af",
-                                }}
-                              >
-                                🎖️ นศท.{s.rotc.trainingYear ? ` ปี ${s.rotc.trainingYear}` : ""}
-                                {s.rotc.totalSessions > 0 ? ` · มา ${s.rotc.present}/${s.rotc.totalSessions}` : ""}
-                                {s.rotc.volunteerMinutes > 0 ? ` · จิตอาสา ${fmtHours(s.rotc.volunteerMinutes)}` : ""}
-                              </span>
-                            )}
-
-                            {tab === "rotc" && !s.rotc && (
-                              <span style={{ fontSize: "11px", color: "#94a3b8" }}>ไม่ได้ลงทะเบียน นศท.</span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                            <td style={{ padding: "8px 8px" }}>
+                              <div style={{ fontWeight: 700, color: s.volunteer.approvedMinutes > 0 ? "#15803d" : "#b45309" }}>
+                                {fmtHours(s.volunteer.approvedMinutes)}
+                              </div>
+                              <div style={{ fontSize: "11px", color: "#64748b" }}>
+                                {s.volunteer.pendingCount > 0 ? `รอตรวจ ${s.volunteer.pendingCount} · ` : ""}
+                                <strong style={{ color: volV.color }}>[{volV.text}]</strong>
+                              </div>
+                            </td>
+                            <td style={{ padding: "8px 8px" }}>
+                              {s.rotc ? (
+                                <>
+                                  <div style={{ fontWeight: 700, color: "#1e40af" }}>
+                                    ปี {s.rotc.trainingYear ?? "—"}
+                                  </div>
+                                  {s.rotc.totalSessions > 0 && (
+                                    <div style={{ fontSize: "11px", color: "#64748b" }}>
+                                      มา {s.rotc.present}/{s.rotc.totalSessions}
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <span style={{ color: "#94a3b8" }}>—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {filteredStudents.length === 0 && (
+                        <tr>
+                          <td colSpan={room.withUniform ? 6 : 5} style={{ padding: "24px", textAlign: "center", color: "#64748b" }}>
+                            ไม่พบรายชื่อนักเรียน
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </section>
             </>
           )
@@ -830,7 +682,7 @@ export default function MyClassPage() {
                 gap: "10px",
               }}
             >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "8px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                 <div>
                   <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 800, color: "#881337" }}>
                     {activeStudent.name}
@@ -842,97 +694,55 @@ export default function MyClassPage() {
                 <button
                   type="button"
                   onClick={() => setActiveStudent(null)}
-                  style={{
-                    border: "none",
-                    background: "#f1f5f9",
-                    color: "#334155",
-                    borderRadius: "9999px",
-                    width: "30px",
-                    height: "30px",
-                    fontWeight: 700,
-                  }}
+                  style={{ border: "none", background: "#f1f5f9", color: "#334155", borderRadius: "9999px", width: "30px", height: "30px", fontWeight: 700 }}
                 >
                   ✕
                 </button>
               </div>
-
-              {/* 1. ชุมนุม */}
               <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
-                <div style={{ fontSize: "12px", fontWeight: 800, color: "#881337" }}>1. กิจกรรมชุมนุม</div>
-                <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "4px" }}>
-                  {activeStudent.club.name ?? "ยังไม่พบชื่อในทะเบียนชุมนุม"}
+                <div style={{ fontSize: "12px", fontWeight: 800, color: "#881337" }}>1. ชุมนุม</div>
+                <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>
+                  {activeStudent.club.name ?? "ยังไม่เลือกชุมนุม"}
                 </div>
                 {activeStudent.club.attendance && (
-                  <div style={{ fontSize: "12px", color: "#475569", marginTop: "2px" }}>
-                    มา {activeStudent.club.attendance.present} · ขาด {activeStudent.club.attendance.absent} · ลา{" "}
-                    {activeStudent.club.attendance.leave} · สาย {activeStudent.club.attendance.late} (รวม{" "}
-                    {activeStudent.club.attendance.total} ครั้ง)
+                  <div style={{ fontSize: "12px", color: "#475569" }}>
+                    มา {activeStudent.club.attendance.present} · ขาด {activeStudent.club.attendance.absent} · ลา {activeStudent.club.attendance.leave} · สาย {activeStudent.club.attendance.late} (รวม {activeStudent.club.attendance.total} ครั้ง)
                   </div>
                 )}
-                <div style={{ fontSize: "12px", marginTop: "4px" }}>
-                  ผลประเมิน: <strong>{verdictBadge(activeStudent.club.evaluation).text}</strong>
-                </div>
+                <div style={{ fontSize: "12px" }}>ผลประเมิน: <strong>{verdictBadge(activeStudent.club.evaluation).text}</strong></div>
               </div>
-
-              {/* 2. เครื่องแบบ (ม.ต้น) */}
               {activeStudent.uniform && (
                 <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
-                  <div style={{ fontSize: "12px", fontWeight: 800, color: "#1d4ed8" }}>
-                    2. กิจกรรมเครื่องแบบ (ม.ต้น)
-                  </div>
-                  <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "4px" }}>
-                    {activeStudent.uniform.name ?? "ยังไม่พบสังกัดเครื่องแบบ"}
-                  </div>
+                  <div style={{ fontSize: "12px", fontWeight: 800, color: "#1d4ed8" }}>2. เครื่องแบบ (ม.ต้น)</div>
+                  <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>{activeStudent.uniform.name ?? "—"}</div>
                   {activeStudent.uniform.attendance && (
-                    <div style={{ fontSize: "12px", color: "#475569", marginTop: "2px" }}>
-                      มา {activeStudent.uniform.attendance.present} · ขาด {activeStudent.uniform.attendance.absent} · ลา{" "}
-                      {activeStudent.uniform.attendance.leave} · ป่วย {activeStudent.uniform.attendance.sick} (รวม{" "}
-                      {activeStudent.uniform.attendance.total} ครั้ง)
+                    <div style={{ fontSize: "12px", color: "#475569" }}>
+                      มา {activeStudent.uniform.attendance.present} · ขาด {activeStudent.uniform.attendance.absent} · ลา {activeStudent.uniform.attendance.leave} · ป่วย {activeStudent.uniform.attendance.sick}
                     </div>
                   )}
-                  <div style={{ fontSize: "12px", marginTop: "4px" }}>
-                    ผลประเมิน: <strong>{verdictBadge(activeStudent.uniform.evaluation).text}</strong>
-                  </div>
+                  <div style={{ fontSize: "12px" }}>ผลประเมิน: <strong>{verdictBadge(activeStudent.uniform.evaluation).text}</strong></div>
                 </div>
               )}
-
-              {/* 3. เพื่อสังคมฯ */}
               <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
-                <div style={{ fontSize: "12px", fontWeight: 800, color: "#15803d" }}>
-                  3. กิจกรรมเพื่อสังคมและสาธารณประโยชน์
+                <div style={{ fontSize: "12px", fontWeight: 800, color: "#15803d" }}>3. เพื่อสังคมและสาธารณประโยชน์</div>
+                <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>
+                  สะสม {fmtHours(activeStudent.volunteer.approvedMinutes)} (อนุมัติ {activeStudent.volunteer.approvedCount} · รอตรวจ {activeStudent.volunteer.pendingCount})
                 </div>
-                <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "4px" }}>
-                  สะสม {fmtHours(activeStudent.volunteer.approvedMinutes)} (อนุมัติ{" "}
-                  {activeStudent.volunteer.approvedCount} รายการ · รอตรวจ {activeStudent.volunteer.pendingCount})
-                </div>
-                <div style={{ fontSize: "12px", marginTop: "4px" }}>
-                  ผลประเมิน: <strong>{verdictBadge(activeStudent.volunteer.evaluation).text}</strong>
-                </div>
+                <div style={{ fontSize: "12px" }}>ผลประเมิน: <strong>{verdictBadge(activeStudent.volunteer.evaluation).text}</strong></div>
               </div>
-
-              {/* 4. นศท. */}
               <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
-                <div style={{ fontSize: "12px", fontWeight: 800, color: "#1e40af" }}>4. กิจกรรม นศท.</div>
+                <div style={{ fontSize: "12px", fontWeight: 800, color: "#1e40af" }}>4. นศท.</div>
                 {activeStudent.rotc ? (
                   <>
-                    <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "4px" }}>
-                      นศท. ชั้นปีที่ {activeStudent.rotc.trainingYear ?? "—"}
-                      {activeStudent.rotc.company ? ` · กองร้อย ${activeStudent.rotc.company}` : ""}
-                      {activeStudent.rotc.platoon ? ` หมวด ${activeStudent.rotc.platoon}` : ""}
-                      {activeStudent.rotc.squad ? ` หมู่ ${activeStudent.rotc.squad}` : ""}
+                    <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>
+                      นศท. ปี {activeStudent.rotc.trainingYear ?? "—"} {activeStudent.rotc.company ? `· กองร้อย ${activeStudent.rotc.company}` : ""}
                     </div>
-                    <div style={{ fontSize: "12px", color: "#475569", marginTop: "2px" }}>
-                      เช็กชื่อ: มา {activeStudent.rotc.present} · ขาด {activeStudent.rotc.absent} · ลา{" "}
-                      {activeStudent.rotc.leave} (รวม {activeStudent.rotc.totalSessions} ครั้ง)
-                    </div>
-                    <div style={{ fontSize: "12px", color: "#475569", marginTop: "2px" }}>
-                      จิตอาสา นศท.: {fmtHours(activeStudent.rotc.volunteerMinutes)}
+                    <div style={{ fontSize: "12px", color: "#475569" }}>
+                      มา {activeStudent.rotc.present} · ขาด {activeStudent.rotc.absent} · ลา {activeStudent.rotc.leave} · จิตอาสา นศท. {fmtHours(activeStudent.rotc.volunteerMinutes)}
                     </div>
                   </>
                 ) : (
-                  <div style={{ fontSize: "12px", color: "#64748b", marginTop: "4px" }}>
-                    ไม่ได้ลงทะเบียนกิจกรรม นศท. ในปีการศึกษานี้
-                  </div>
+                  <div style={{ fontSize: "12px", color: "#64748b" }}>ไม่ได้ลงทะเบียน นศท.</div>
                 )}
               </div>
             </div>
@@ -942,18 +752,32 @@ export default function MyClassPage() {
     );
   }
 
-  /* ==================== โหมดเดสก์ท็อป (คงเดิม 100%) ==================== */
+  /* ==================== โหมดเดสก์ท็อป (ตารางครบ 4 ด้าน + ปุ่มดาวน์โหลด Excel) ==================== */
   return (
-    <main className="mx-auto max-w-6xl space-y-4 p-4 text-slate-900 md:p-6">
+    <main className="mx-auto max-w-7xl space-y-4 p-4 text-slate-900 md:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-4 shadow-sm">
         <div>
           <Link href="/" className="text-sm text-slate-600 hover:underline">
             ← หน้าหลักระบบกิจกรรม
           </Link>
-          <h1 className="mt-1 text-xl font-bold">ห้องเรียนของฉัน</h1>
+          <h1 className="mt-1 text-xl font-bold">ห้องเรียนของฉัน · ภาพรวมกิจกรรมพัฒนาผู้เรียน</h1>
         </div>
-        <div className="flex items-center gap-3">
-          {result && <span className="text-sm">ปีการศึกษา {result.academicYear}</span>}
+        <div className="flex flex-wrap items-center gap-2">
+          {result && (
+            <span className="rounded-full bg-rose-50 px-3 py-1 text-sm font-semibold text-rose-900">
+              ปีการศึกษา {result.academicYear}
+              {result.semester ? ` · ภาคเรียนที่ ${result.semester}` : ""}
+            </span>
+          )}
+          {room && (
+            <button
+              type="button"
+              onClick={downloadExcel}
+              className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-emerald-800"
+            >
+              📥 ดาวน์โหลด Excel
+            </button>
+          )}
           <button
             onClick={() => void load()}
             disabled={loading}
@@ -963,9 +787,10 @@ export default function MyClassPage() {
           </button>
         </div>
       </header>
+
       {loading ? (
         <div className="rounded-2xl border bg-white p-6 text-center text-sm" role="status">
-          กำลังโหลดข้อมูล…
+          กำลังโหลดข้อมูลความก้าวหน้ากิจกรรม…
         </div>
       ) : error ? (
         <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
@@ -1002,40 +827,96 @@ export default function MyClassPage() {
                 );
               })}
             </div>
+
             {room && (
               <section className="overflow-hidden rounded-2xl border bg-white shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
                   <h2 className="font-bold">
-                    ม.{room.grade}/{room.room} · {room.students.length} คน
+                    ม.{room.grade}/{room.room} · {filteredStudents.length}/{room.students.length} คน
                   </h2>
                   <input
                     aria-label="ค้นหานักเรียน"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="ค้นหารหัสหรือชื่อ"
+                    placeholder="ค้นหารหัส ชื่อ หรือชุมนุม…"
                     className="w-full rounded-xl border px-3 py-2 text-sm sm:w-72"
                   />
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-100">
+                    <thead className="bg-slate-100 text-slate-700">
                       <tr>
-                        <th className="px-4 py-3">เลขที่</th>
-                        <th className="px-4 py-3">รหัสนักเรียน</th>
-                        <th className="px-4 py-3">ชื่อ–นามสกุล</th>
+                        <th className="px-3 py-3 text-center">เลขที่</th>
+                        <th className="px-3 py-3">ชื่อ–สกุล</th>
+                        <th className="px-3 py-3">ชุมนุม</th>
+                        {room.withUniform && <th className="px-3 py-3">เครื่องแบบ (ม.ต้น)</th>}
+                        <th className="px-3 py-3">เพื่อสังคมฯ</th>
+                        <th className="px-3 py-3">นศท.</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredStudents.map((s) => (
-                        <tr key={s.student_card} className="border-t">
-                          <td className="px-4 py-3">{s.no ?? "—"}</td>
-                          <td className="px-4 py-3">{s.student_card}</td>
-                          <td className="px-4 py-3">{s.name}</td>
-                        </tr>
-                      ))}
+                      {filteredStudents.map((s) => {
+                        const clubV = verdictBadge(s.club.evaluation);
+                        const volV = verdictBadge(s.volunteer.evaluation);
+                        const uniV = s.uniform ? verdictBadge(s.uniform.evaluation) : null;
+                        return (
+                          <tr key={s.student_card} className="border-t hover:bg-slate-50">
+                            <td className="px-3 py-3 text-center font-bold">{s.no ?? "—"}</td>
+                            <td className="px-3 py-3">
+                              <div className="font-semibold">{s.name}</div>
+                              <div className="text-xs text-slate-500">{s.student_card}</div>
+                            </td>
+                            <td className="px-3 py-3">
+                              <div className={s.club.name ? "font-medium" : "font-semibold text-red-600"}>
+                                {s.club.name ?? "ยังไม่เลือกชุมนุม"}
+                              </div>
+                              {s.club.name && (
+                                <div className="text-xs text-slate-500">
+                                  มา {s.club.attendance?.present ?? 0}/{s.club.attendance?.total ?? 0} ·{" "}
+                                  <span style={{ color: clubV.color, fontWeight: 700 }}>{clubV.text}</span>
+                                </div>
+                              )}
+                            </td>
+                            {room.withUniform && (
+                              <td className="px-3 py-3">
+                                <div className="font-medium">{s.uniform?.name ?? "—"}</div>
+                                {s.uniform?.name && uniV && (
+                                  <div className="text-xs text-slate-500">
+                                    มา {s.uniform.attendance?.present ?? 0}/{s.uniform.attendance?.total ?? 0} ·{" "}
+                                    <span style={{ color: uniV.color, fontWeight: 700 }}>{uniV.text}</span>
+                                  </div>
+                                )}
+                              </td>
+                            )}
+                            <td className="px-3 py-3">
+                              <div className="font-semibold text-emerald-700">
+                                {fmtHours(s.volunteer.approvedMinutes)}
+                              </div>
+                              <div className="text-xs text-slate-500">
+                                {s.volunteer.pendingCount > 0 ? `รอตรวจ ${s.volunteer.pendingCount} · ` : ""}
+                                <span style={{ color: volV.color, fontWeight: 700 }}>{volV.text}</span>
+                              </div>
+                            </td>
+                            <td className="px-3 py-3">
+                              {s.rotc ? (
+                                <>
+                                  <div className="font-semibold text-blue-800">
+                                    นศท. ปี {s.rotc.trainingYear ?? "—"}
+                                  </div>
+                                  <div className="text-xs text-slate-500">
+                                    มา {s.rotc.present}/{s.rotc.totalSessions}
+                                  </div>
+                                </>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                       {filteredStudents.length === 0 && (
                         <tr>
-                          <td colSpan={3} className="p-6 text-center text-slate-500">
+                          <td colSpan={room.withUniform ? 6 : 5} className="p-6 text-center text-slate-500">
                             ไม่พบรายชื่อนักเรียน
                           </td>
                         </tr>
