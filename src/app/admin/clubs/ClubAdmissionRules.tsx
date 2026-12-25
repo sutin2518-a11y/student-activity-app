@@ -4,6 +4,8 @@ import { saConfirm } from "@/lib/sa-dialog";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { SearchableSelect } from "@/components/sa/ClubChoicePicker";
+import ClubYearCopyPanel from "@/components/sa/ClubYearCopyPanel";
+
 
 type Club = {
   academic_year: string;
@@ -226,10 +228,12 @@ export default function ClubAdmissionRules({
   );
 
   return (
-    <div className="space-y-4 p-4">
+        <div className="space-y-4 p-4">
       <h2 className="text-xl font-bold">
         เงื่อนไขการรับสมัคร · SA-40E.4 {activeYear ? `(ปีการศึกษา ${activeYear})` : ""}
       </h2>
+
+      <ClubYearCopyPanel onCopied={() => void load()} />
       <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
         กติกาที่ยืนยันใช้ตรวจคำขอและการอนุมัติ ไม่เปลี่ยนสมาชิกเดิม ·
         จำนวนรับด้านล่างเป็นข้อเสนอระดับชุมนุม ไม่ใช่โควตาแยกกลุ่ม

@@ -21,8 +21,7 @@ const adminMenus: MenuItem[] = [
   { icon: "🔍", title: "ตรวจสอบนักเรียนรายบุคคล", href: "/admin/student-lookup" }, // ⬅️ เพิ่มบรรทัดนี้
   { icon: "🔐", title: "บัญชีนักเรียน", href: "/admin/student-accounts" },
   { icon: "👩‍🏫", title: "ทะเบียนครูและครูที่ปรึกษา", href: "/admin/teachers" },
-  { icon: "📚", title: "ตรวจสอบทะเบียนชุมนุม", href: "/admin/clubs" },
-  { icon: "🔎", title: "ตรวจสอบความพร้อมทะเบียน", href: "/admin/club-health" },
+  { icon: "📚", title: "จัดการข้อมูลชุมนุม", href: "/admin/clubs" },
   { icon: "📋", title: "ติดตามการเช็คชื่อชุมนุม", href: "/admin/club-attendance" },
   { icon: "✅", title: "ติดตามและประเมินชุมนุม", href: "/admin/club-evaluation" },
   { icon: "📨", title: "คำขอเข้าชุมนุม", href: "/admin/club-requests" },

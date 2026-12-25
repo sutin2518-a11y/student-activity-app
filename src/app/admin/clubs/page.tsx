@@ -1,5 +1,5 @@
-import ClubRegistryClient from "./ClubRegistryClient";
+import SimpleClubManager from "@/components/sa/SimpleClubManager";
 
 export default function AdminClubsPage() {
-  return <ClubRegistryClient />;
+  return <SimpleClubManager />;
 }
