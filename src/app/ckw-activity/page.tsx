@@ -366,17 +366,17 @@ function ThaiDateRangePicker({
 }
 
 const IMG = {
-  club: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_46 PM-1.png"),
-  uniform: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_47 PM-2.png"),
-  volunteer: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_48 PM-3.png"),
-  rotc: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_49 PM-4.png"),
-  myClass: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_51 PM-5.png"),
-  register: encodeURI("/images/ChatGPT Image Dec 24, 2026, 09_04_58 PM-2.png"),
-  news: encodeURI("/images/ChatGPT Image Dec 24, 2026, 09_04_56 PM-1.png"),
-  calendar: encodeURI("/images/ChatGPT Image Dec 24, 2026, 09_05_00 PM-4.png"),
-  evalClub: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_53 PM-7.png"),
-  evalUniform: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_54 PM-8.png"),
-  evalVolunteer: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_55 PM-9.png"),
+  club: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_46 PM-1.webp"),
+  uniform: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_47 PM-2.webp"),
+  volunteer: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_48 PM-3.webp"),
+  rotc: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_49 PM-4.webp"),
+  myClass: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_51 PM-5.webp"),
+  register: encodeURI("/images/ChatGPT Image Dec 24, 2026, 09_04_58 PM-2.webp"),
+  news: encodeURI("/images/ChatGPT Image Dec 24, 2026, 09_04_56 PM-1.webp"),
+  calendar: encodeURI("/images/ChatGPT Image Dec 24, 2026, 09_05_00 PM-4.webp"),
+  evalClub: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_53 PM-7.webp"),
+  evalUniform: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_54 PM-8.webp"),
+  evalVolunteer: encodeURI("/images/ChatGPT Image Dec 24, 2026, 08_01_55 PM-9.webp"),
 };
 
 const teacherCore: MenuItem[] = [
