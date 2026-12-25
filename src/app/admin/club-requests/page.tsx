@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { requestClub, type ClubRequest } from "@/lib/sa-club-request-client";
+import ClubRegWindowSwitch from "@/components/sa/ClubRegWindowSwitch";
 
 type Master = {
   student_id_card: string;
@@ -188,6 +189,8 @@ export default function AdminClubRequests() {
           SA-39G · ปีการศึกษา 2569 · ตรวจและอนุมัติเป็นรายบุคคล
         </p>
       </header>
+
+      <ClubRegWindowSwitch />
 
       <section className="rounded-xl border bg-white p-3 flex flex-wrap items-center gap-2">
         <select

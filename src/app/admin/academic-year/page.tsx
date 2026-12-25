@@ -10,6 +10,7 @@ import AcademicYearRosterBulk from "./AcademicYearRosterBulk";
 import AcademicYearRosterReview from "./AcademicYearRosterReview";
 import { supabase } from "@/lib/supabase";
 import { formatThaiBuddhistDateRange } from "@/lib/sa49/buddhist-date";
+import ClubRegWindowSwitch from "@/components/sa/ClubRegWindowSwitch";
 
 type YearRow = { academic_year: number; label: string | null; opens_on: string | null; closes_on: string | null };
 type Data = {
