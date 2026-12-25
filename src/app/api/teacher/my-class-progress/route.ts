@@ -156,7 +156,11 @@ export async function GET(req: NextRequest) {
       return reply({
         academicYear: year,
         semester,
-        rooms: assignedRooms.map((r) => ({ ...r, students: [] })),
+        rooms: assignedRooms.map((r) => ({
+          ...r,
+          withUniform: uniformApplies(gradeNumber(r.grade) ?? 0),
+          students: [],
+        })),
       });
     }
 
@@ -179,7 +183,7 @@ export async function GET(req: NextRequest) {
         .in("student_id", studentCards),
       db
         .from("sa43_social_records")
-        .select("student_card,status,participated,approved_minutes,minutes_total")
+        .select("student_card,status,participated,approved_minutes,minutes_total,semester")
         .eq("academic_year", year)
         .in("student_card", studentCards),
       semester
@@ -311,6 +315,8 @@ export async function GET(req: NextRequest) {
       { approvedMinutes: number; approvedCount: number; pendingCount: number }
     >();
     for (const r of socialRes.data ?? []) {
+      // หากระบุภาคเรียนปัจจุบัน และเรคคอร์ดมีเลขภาคเรียน ให้กรองเฉพาะภาคเรียนปัจจุบัน
+      if (semester && r.semester != null && Number(r.semester) !== semester) continue;
       const card = clean(r.student_card);
       if (!socialByCard.has(card)) {
         socialByCard.set(card, { approvedMinutes: 0, approvedCount: 0, pendingCount: 0 });
@@ -380,7 +386,7 @@ export async function GET(req: NextRequest) {
 
           // 1. ชุมนุม
           const clubName = clubByCard.get(card) ?? null;
-          let clubAtt = { present: 0, absent: 0, leave: 0, late: 0, total: 0 };
+          const clubAtt = { present: 0, absent: 0, leave: 0, late: 0, total: 0 };
           if (clubName) {
             const sess = clubSessByTitle.get(clubName) ?? [];
             clubAtt.total = sess.length;
@@ -402,7 +408,7 @@ export async function GET(req: NextRequest) {
 
           // 2. เครื่องแบบ (ม.ต้น)
           const uniformName = withUniform ? uniformByCard.get(card) ?? null : null;
-          let uniformAtt = { present: 0, absent: 0, leave: 0, sick: 0, total: 0 };
+          const uniformAtt = { present: 0, absent: 0, leave: 0, sick: 0, total: 0 };
           if (withUniform && uniformName) {
             const sess = uniformSessByKey.get(`${uniformName}|${rm.grade}`) ?? [];
             uniformAtt.total = sess.length;

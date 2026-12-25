@@ -53,13 +53,24 @@ type ProgressResult = {
   rooms: RoomProgress[];
 };
 
-type FilterKey = "all" | "no_club" | "zero_vol" | "attention";
+type FilterKey = "all" | "no_club" | "vol_incomplete" | "attention";
 
 function fmtHours(minutes: number) {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   if (h === 0 && m === 0) return "0 ชม.";
   return m > 0 ? `${h} ชม. ${m} น.` : `${h} ชม.`;
+}
+
+function getVolTargetHours(grade: string, semester: 1 | 2 | null): number {
+  const g = Number(grade);
+  const isLower = g >= 1 && g <= 3;
+  if (isLower) {
+    if (semester === 1) return 7;
+    if (semester === 2) return 8;
+    return 15;
+  }
+  return semester === 1 || semester === 2 ? 10 : 20;
 }
 
 function verdictBadge(v: Verdict) {
@@ -164,6 +175,8 @@ export default function MyClassPage() {
 
   const room = result?.rooms.find((r) => `${r.grade}/${r.room}` === selected);
   const allStudents = room?.students ?? [];
+  const volTargetHours = room ? getVolTargetHours(room.grade, result?.semester ?? null) : 10;
+  const volTargetMinutes = volTargetHours * 60;
   const q = search.trim().toLowerCase();
 
   const filteredStudents = allStudents.filter((s) => {
@@ -176,10 +189,11 @@ export default function MyClassPage() {
     if (!matchSearch) return false;
 
     if (filter === "no_club") return !s.club.name;
-    if (filter === "zero_vol") return s.volunteer.approvedMinutes === 0;
+    if (filter === "vol_incomplete") return s.volunteer.approvedMinutes < volTargetMinutes;
     if (filter === "attention") {
       return (
         !s.club.name ||
+        s.volunteer.approvedMinutes < volTargetMinutes ||
         s.club.evaluation === "FAIL" ||
         s.volunteer.evaluation === "FAIL" ||
         s.uniform?.evaluation === "FAIL"
@@ -190,12 +204,15 @@ export default function MyClassPage() {
 
   // สถิติสรุปห้อง
   const clubJoinedCount = allStudents.filter((s) => Boolean(s.club.name)).length;
-  const volHasHoursCount = allStudents.filter((s) => s.volunteer.approvedMinutes > 0).length;
+  const volPassHoursCount = allStudents.filter(
+    (s) => s.volunteer.approvedMinutes >= volTargetMinutes
+  ).length;
   const rotcCount = allStudents.filter((s) => Boolean(s.rotc)).length;
   const uniformJoinedCount = allStudents.filter((s) => Boolean(s.uniform?.name)).length;
   const attentionCount = allStudents.filter(
     (s) =>
       !s.club.name ||
+      s.volunteer.approvedMinutes < volTargetMinutes ||
       s.club.evaluation === "FAIL" ||
       s.volunteer.evaluation === "FAIL" ||
       s.uniform?.evaluation === "FAIL"
@@ -212,7 +229,7 @@ export default function MyClassPage() {
       "เวลาเรียนชุมนุม (มา/ทั้งหมด)",
       "ผลประเมินชุมนุม",
       ...(room.withUniform ? ["กิจกรรมเครื่องแบบ", "เวลาเรียนเครื่องแบบ", "ผลประเมินเครื่องแบบ"] : []),
-      "เพื่อสังคมฯ (ชม.)",
+      `เพื่อสังคมฯ (เกณฑ์ ${volTargetHours} ชม.)`,
       "เพื่อสังคมฯ (รอตรวจ)",
       "ผลประเมินเพื่อสังคมฯ",
       "นศท.",
@@ -233,14 +250,15 @@ export default function MyClassPage() {
             s.uniform ? verdictBadge(s.uniform.evaluation).text : "-",
           ]
         : []),
-      fmtHours(s.volunteer.approvedMinutes),
+      `${fmtHours(s.volunteer.approvedMinutes)} / ${volTargetHours} ชม.`,
       s.volunteer.pendingCount,
       verdictBadge(s.volunteer.evaluation).text,
       s.rotc ? `นศท. ปี ${s.rotc.trainingYear ?? "-"}` : "-",
       s.rotc && s.rotc.totalSessions > 0 ? `${s.rotc.present}/${s.rotc.totalSessions}` : "-",
     ]);
 
-    const csv = "\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+    const csv =
+      "\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -460,9 +478,11 @@ export default function MyClassPage() {
                   </div>
                 </div>
                 <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
-                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>🌱 มีชั่วโมงเพื่อสังคมฯ</div>
+                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>
+                    🌱 ครบเกณฑ์ ({volTargetHours} ชม.)
+                  </div>
                   <div style={{ fontSize: "18px", fontWeight: 800, color: "#15803d" }}>
-                    {volHasHoursCount}/{allStudents.length}
+                    {volPassHoursCount}/{allStudents.length}
                   </div>
                 </div>
                 <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
@@ -495,7 +515,10 @@ export default function MyClassPage() {
                     { key: "all", label: `ทั้งหมด (${allStudents.length})` },
                     { key: "attention", label: `ต้องติดตาม (${attentionCount})` },
                     { key: "no_club", label: `ไม่มีชุมนุม (${allStudents.length - clubJoinedCount})` },
-                    { key: "zero_vol", label: `เพื่อสังคมฯ 0 ชม. (${allStudents.length - volHasHoursCount})` },
+                    {
+                      key: "vol_incomplete",
+                      label: `เพื่อสังคมฯ ไม่ครบ (${allStudents.length - volPassHoursCount})`,
+                    },
                   ] as { key: FilterKey; label: string }[]
                 ).map((f) => {
                   const active = filter === f.key;
@@ -543,13 +566,21 @@ export default function MyClassPage() {
                   <h2 style={{ margin: 0, fontSize: "13px", fontWeight: 800 }}>
                     ตารางความก้าวหน้า ม.{room.grade}/{room.room}
                   </h2>
-                  <span style={{ fontSize: "11px", fontWeight: 700, background: "rgba(255,255,255,0.2)", padding: "2px 8px", borderRadius: "9999px" }}>
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      background: "rgba(255,255,255,0.2)",
+                      padding: "2px 8px",
+                      borderRadius: "9999px",
+                    }}
+                  >
                     {filteredStudents.length} คน
                   </span>
                 </div>
 
                 <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px", minWidth: "620px" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px", minWidth: "640px" }}>
                     <thead>
                       <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0", color: "#475569" }}>
                         <th style={{ padding: "8px 6px", textAlign: "center", width: "44px" }}>เลขที่</th>
@@ -558,7 +589,9 @@ export default function MyClassPage() {
                         {room.withUniform && (
                           <th style={{ padding: "8px 8px", textAlign: "left", minWidth: "110px" }}>เครื่องแบบ</th>
                         )}
-                        <th style={{ padding: "8px 8px", textAlign: "left", minWidth: "105px" }}>เพื่อสังคมฯ</th>
+                        <th style={{ padding: "8px 8px", textAlign: "left", minWidth: "125px" }}>
+                          เพื่อสังคมฯ ({volTargetHours} ชม.)
+                        </th>
                         <th style={{ padding: "8px 8px", textAlign: "left", minWidth: "90px" }}>นศท.</th>
                       </tr>
                     </thead>
@@ -567,6 +600,7 @@ export default function MyClassPage() {
                         const clubV = verdictBadge(s.club.evaluation);
                         const volV = verdictBadge(s.volunteer.evaluation);
                         const uniV = s.uniform ? verdictBadge(s.uniform.evaluation) : null;
+                        const volPass = s.volunteer.approvedMinutes >= volTargetMinutes;
                         return (
                           <tr
                             key={s.student_card}
@@ -607,8 +641,8 @@ export default function MyClassPage() {
                               </td>
                             )}
                             <td style={{ padding: "8px 8px" }}>
-                              <div style={{ fontWeight: 700, color: s.volunteer.approvedMinutes > 0 ? "#15803d" : "#b45309" }}>
-                                {fmtHours(s.volunteer.approvedMinutes)}
+                              <div style={{ fontWeight: 700, color: volPass ? "#15803d" : "#b45309" }}>
+                                {fmtHours(s.volunteer.approvedMinutes)} / {volTargetHours} ชม.
                               </div>
                               <div style={{ fontSize: "11px", color: "#64748b" }}>
                                 {s.volunteer.pendingCount > 0 ? `รอตรวจ ${s.volunteer.pendingCount} · ` : ""}
@@ -709,7 +743,9 @@ export default function MyClassPage() {
                     มา {activeStudent.club.attendance.present} · ขาด {activeStudent.club.attendance.absent} · ลา {activeStudent.club.attendance.leave} · สาย {activeStudent.club.attendance.late} (รวม {activeStudent.club.attendance.total} ครั้ง)
                   </div>
                 )}
-                <div style={{ fontSize: "12px" }}>ผลประเมิน: <strong>{verdictBadge(activeStudent.club.evaluation).text}</strong></div>
+                <div style={{ fontSize: "12px" }}>
+                  ผลประเมิน: <strong>{verdictBadge(activeStudent.club.evaluation).text}</strong>
+                </div>
               </div>
               {activeStudent.uniform && (
                 <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
@@ -720,15 +756,21 @@ export default function MyClassPage() {
                       มา {activeStudent.uniform.attendance.present} · ขาด {activeStudent.uniform.attendance.absent} · ลา {activeStudent.uniform.attendance.leave} · ป่วย {activeStudent.uniform.attendance.sick}
                     </div>
                   )}
-                  <div style={{ fontSize: "12px" }}>ผลประเมิน: <strong>{verdictBadge(activeStudent.uniform.evaluation).text}</strong></div>
+                  <div style={{ fontSize: "12px" }}>
+                    ผลประเมิน: <strong>{verdictBadge(activeStudent.uniform.evaluation).text}</strong>
+                  </div>
                 </div>
               )}
               <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
-                <div style={{ fontSize: "12px", fontWeight: 800, color: "#15803d" }}>3. เพื่อสังคมและสาธารณประโยชน์</div>
-                <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>
-                  สะสม {fmtHours(activeStudent.volunteer.approvedMinutes)} (อนุมัติ {activeStudent.volunteer.approvedCount} · รอตรวจ {activeStudent.volunteer.pendingCount})
+                <div style={{ fontSize: "12px", fontWeight: 800, color: "#15803d" }}>
+                  3. เพื่อสังคมและสาธารณประโยชน์ (เกณฑ์ {volTargetHours} ชม.)
                 </div>
-                <div style={{ fontSize: "12px" }}>ผลประเมิน: <strong>{verdictBadge(activeStudent.volunteer.evaluation).text}</strong></div>
+                <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>
+                  สะสม {fmtHours(activeStudent.volunteer.approvedMinutes)} / {volTargetHours} ชม. (อนุมัติ {activeStudent.volunteer.approvedCount} · รอตรวจ {activeStudent.volunteer.pendingCount})
+                </div>
+                <div style={{ fontSize: "12px" }}>
+                  ผลประเมิน: <strong>{verdictBadge(activeStudent.volunteer.evaluation).text}</strong>
+                </div>
               </div>
               <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
                 <div style={{ fontSize: "12px", fontWeight: 800, color: "#1e40af" }}>4. นศท.</div>
@@ -832,7 +874,7 @@ export default function MyClassPage() {
               <section className="overflow-hidden rounded-2xl border bg-white shadow-sm">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
                   <h2 className="font-bold">
-                    ม.{room.grade}/{room.room} · {filteredStudents.length}/{room.students.length} คน
+                    ม.{room.grade}/{room.room} · {filteredStudents.length}/{room.students.length} คน · เกณฑ์เพื่อสังคมฯ {volTargetHours} ชม.
                   </h2>
                   <input
                     aria-label="ค้นหานักเรียน"
@@ -850,7 +892,7 @@ export default function MyClassPage() {
                         <th className="px-3 py-3">ชื่อ–สกุล</th>
                         <th className="px-3 py-3">ชุมนุม</th>
                         {room.withUniform && <th className="px-3 py-3">เครื่องแบบ (ม.ต้น)</th>}
-                        <th className="px-3 py-3">เพื่อสังคมฯ</th>
+                        <th className="px-3 py-3">เพื่อสังคมฯ ({volTargetHours} ชม.)</th>
                         <th className="px-3 py-3">นศท.</th>
                       </tr>
                     </thead>
@@ -859,6 +901,7 @@ export default function MyClassPage() {
                         const clubV = verdictBadge(s.club.evaluation);
                         const volV = verdictBadge(s.volunteer.evaluation);
                         const uniV = s.uniform ? verdictBadge(s.uniform.evaluation) : null;
+                        const volPass = s.volunteer.approvedMinutes >= volTargetMinutes;
                         return (
                           <tr key={s.student_card} className="border-t hover:bg-slate-50">
                             <td className="px-3 py-3 text-center font-bold">{s.no ?? "—"}</td>
@@ -889,8 +932,14 @@ export default function MyClassPage() {
                               </td>
                             )}
                             <td className="px-3 py-3">
-                              <div className="font-semibold text-emerald-700">
-                                {fmtHours(s.volunteer.approvedMinutes)}
+                              <div
+                                className={
+                                  volPass
+                                    ? "font-semibold text-emerald-700"
+                                    : "font-semibold text-amber-700"
+                                }
+                              >
+                                {fmtHours(s.volunteer.approvedMinutes)} / {volTargetHours} ชม.
                               </div>
                               <div className="text-xs text-slate-500">
                                 {s.volunteer.pendingCount > 0 ? `รอตรวจ ${s.volunteer.pendingCount} · ` : ""}
