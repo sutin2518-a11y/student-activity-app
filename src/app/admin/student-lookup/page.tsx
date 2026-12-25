@@ -24,6 +24,19 @@ type VolunteerTermSummary = {
   items: Record<string, unknown>[];
 };
 
+type HistoryRow = {
+  year: string;
+  clubNames: string[];
+  clubEval: EvalPair;
+  uniformEval: EvalPair;
+  volunteerMinutes1: number;
+  volunteerMinutes2: number;
+  volunteerEval: EvalPair;
+  rotcEnrolled: boolean;
+  rotcTerm1Passed: boolean | null;
+  rotcTerm2Passed: boolean | null;
+};
+
 type DetailPayload = {
   year: string;
   student: {
@@ -71,6 +84,17 @@ type DetailPayload = {
       term2_extra?: number;
     } | null;
   };
+  cumulative: {
+    totalYears: number;
+    totalVolunteerMinutes: number;
+    volunteerTargetMinutes: number;
+    stageLabel: string;
+    clubPassedTerms: number;
+    uniformPassedTerms: number;
+    volunteerPassedTerms: number;
+    rotcPassedTerms: number;
+    history: HistoryRow[];
+  };
 };
 
 const reqLabels: Record<"PENDING" | "APPROVED" | "REJECTED", string> = {
@@ -79,24 +103,25 @@ const reqLabels: Record<"PENDING" | "APPROVED" | "REJECTED", string> = {
   REJECTED: "ไม่อนุมัติ",
 };
 
-function EvalBadge({ value }: { value: string | null }) {
+function EvalBadge({ value, compact = false }: { value: string | null; compact?: boolean }) {
+  const pad = compact ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-0.5 text-xs";
   if (value === "PASS") {
     return (
-      <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
-        ผ่าน (ผ)
+      <span className={`rounded-full bg-emerald-100 font-bold text-emerald-800 ${pad}`}>
+        {compact ? "ผ" : "ผ่าน (ผ)"}
       </span>
     );
   }
   if (value === "FAIL") {
     return (
-      <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700">
-        ไม่ผ่าน (มผ)
+      <span className={`rounded-full bg-red-100 font-bold text-red-700 ${pad}`}>
+        {compact ? "มผ" : "ไม่ผ่าน (มผ)"}
       </span>
     );
   }
   return (
-    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-      ยังไม่ประเมิน
+    <span className={`rounded-full bg-slate-100 font-semibold text-slate-500 ${pad}`}>
+      {compact ? "–" : "ยังไม่ประเมิน"}
     </span>
   );
 }
@@ -104,7 +129,7 @@ function EvalBadge({ value }: { value: string | null }) {
 function formatMinutes(mins: number) {
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return m > 0 ? `${h} ชม. ${m} นาที` : `${h} ชั่วโมง`;
+  return m > 0 ? `${h} ชม. ${m} นาที` : `${h} ชม.`;
 }
 
 async function fetchLookup<T>(query: string): Promise<T> {
@@ -189,14 +214,31 @@ export default function AdminStudentLookupPage() {
     return () => clearTimeout(timer);
   }, [q, runSearch]);
 
+  const showUniformEval =
+    detail &&
+    (detail.isJuniorHigh ||
+      detail.uniform.memberships.length > 0 ||
+      detail.uniform.evaluations[1] !== null ||
+      detail.uniform.evaluations[2] !== null);
+
+  const volProgressPct = detail
+    ? Math.min(
+        100,
+        Math.round(
+          (100 * detail.cumulative.totalVolunteerMinutes) /
+            Math.max(1, detail.cumulative.volunteerTargetMinutes),
+        ),
+      )
+    : 0;
+
   return (
     <main className="mx-auto max-w-5xl space-y-4 text-slate-800">
-      <header className="rounded-xl bg-blue-950 p-4 text-white shadow print:bg-white print:text-slate-900 print:border print:shadow-none">
+      <header className="rounded-xl bg-blue-950 p-4 text-white shadow print:border print:bg-white print:text-slate-900 print:shadow-none">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-xl font-bold">🔍 ตรวจสอบข้อมูลนักเรียนรายบุคคล</h1>
             <p className="text-xs text-blue-200 print:text-slate-600">
-              ครบทุกด้าน: ชุมนุม · เครื่องแบบ ม.ต้น · กิจกรรมเพื่อสังคมฯ · นศท. · ปีการศึกษา {year}
+              ครบทุกด้าน: ชุมนุม · เครื่องแบบ ม.ต้น · กิจกรรมเพื่อสังคมฯ · นศท. · สะสมตลอดช่วงชั้น
             </p>
           </div>
           {detail && (
@@ -217,9 +259,9 @@ export default function AdminStudentLookupPage() {
           e.preventDefault();
           void runSearch(q, true);
         }}
-        className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 print:hidden"
+        className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm print:hidden"
       >
-        <div className="flex flex-col sm:flex-row gap-2">
+        <div className="flex flex-col gap-2 sm:flex-row">
           <input
             type="text"
             value={q}
@@ -261,7 +303,8 @@ export default function AdminStudentLookupPage() {
         {q.trim() && !searching && !searchError && (
           <div className="space-y-1.5">
             <p className="text-xs font-semibold text-slate-500">
-              พบ {results.length} รายการ {results.length === 30 ? "(แสดงสูงสุด 30 คน พิมพ์เพิ่มเพื่อกรอง)" : ""}
+              พบ {results.length} รายการ{" "}
+              {results.length === 30 ? "(แสดงสูงสุด 30 คน พิมพ์เพิ่มเพื่อกรอง)" : ""}
             </p>
             {results.length === 0 ? (
               <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">
@@ -297,7 +340,9 @@ export default function AdminStudentLookupPage() {
                       </div>
                       <span
                         className={`rounded-full px-2.5 py-1 text-xs font-bold ${
-                          hasClub ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-700"
+                          hasClub
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-red-100 text-red-700"
                         }`}
                       >
                         {hasClub ? `✓ ${item.clubs.join(" / ")}` : "✕ ยังไม่มีชุมนุม"}
@@ -313,7 +358,7 @@ export default function AdminStudentLookupPage() {
 
       {loadingDetail && (
         <p role="status" className="rounded-xl border bg-white p-4 text-sm text-slate-600">
-          กำลังโหลดข้อมูลกิจกรรมครบทุกด้าน...
+          กำลังโหลดข้อมูลกิจกรรมครบทุกด้านและประวัติสะสม...
         </p>
       )}
       {detailError && (
@@ -322,14 +367,16 @@ export default function AdminStudentLookupPage() {
         </p>
       )}
 
-      {/* รายงานข้อมูลนักเรียนรายบุคคลครบทั้ง 4 ด้าน */}
+      {/* รายงานข้อมูลนักเรียนรายบุคคลครบทั้ง 4 ด้าน + สะสมตลอดช่วงชั้น */}
       {detail && !loadingDetail && (
         <div className="space-y-4">
           {/* 1. ข้อมูลทะเบียนกลาง */}
-          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
+          <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <p className="text-xs font-semibold text-blue-700">ข้อมูลทะเบียนนักเรียนกลาง</p>
+                <p className="text-xs font-semibold text-blue-700">
+                  ข้อมูลทะเบียนนักเรียนกลาง · {detail.cumulative.stageLabel}
+                </p>
                 <h2 className="text-lg font-extrabold text-slate-900">
                   {detail.student.full_name || "(ไม่ระบุชื่อ)"}
                 </h2>
@@ -339,11 +386,15 @@ export default function AdminStudentLookupPage() {
                     {detail.student.grade_level ?? "–"}/{detail.student.classroom ?? "–"}
                   </strong>
                   {detail.student.student_number != null && (
-                    <> · เลขที่ <strong>{String(detail.student.student_number)}</strong></>
+                    <>
+                      {" "}
+                      · เลขที่ <strong>{String(detail.student.student_number)}</strong>
+                    </>
                   )}
                 </p>
                 <p className="text-xs text-slate-500">
-                  บัญชีโรงเรียน: {detail.student.student_id_card}@chiangkham.ac.th
+                  บัญชีโรงเรียน: {detail.student.student_id_card}@chiangkham.ac.th · ปีการศึกษาปัจจุบัน{" "}
+                  {detail.year}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -372,11 +423,13 @@ export default function AdminStudentLookupPage() {
             )}
           </section>
 
-          {/* กริดสรุป 4 กิจกรรม */}
+          {/* 2. กริดสรุป 4 กิจกรรม (ปีการศึกษาปัจจุบัน) */}
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {/* ด้านที่ 1: ชุมนุม */}
-            <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-              <h3 className="font-bold text-slate-900">📚 1. กิจกรรมชุมนุม</h3>
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <h3 className="font-bold text-slate-900">
+                📚 1. กิจกรรมชุมนุม (ปี {detail.year})
+              </h3>
               {detail.club.memberships.length > 0 ? (
                 <div className="space-y-1.5">
                   {detail.club.memberships.map((c, idx) => (
@@ -392,8 +445,10 @@ export default function AdminStudentLookupPage() {
                   ))}
                 </div>
               ) : (
-                <div className="rounded-lg border border-red-200 bg-red-50 p-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-extrabold text-red-800">✕ ยังไม่มีชุมนุมในปี {detail.year}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 p-3">
+                  <p className="text-xs font-extrabold text-red-800">
+                    ✕ ยังไม่มีชุมนุมในปี {detail.year}
+                  </p>
                   <Link
                     href="/student/club"
                     className="rounded-md bg-red-700 px-3 py-1 text-xs font-bold text-white print:hidden"
@@ -415,7 +470,7 @@ export default function AdminStudentLookupPage() {
             </section>
 
             {/* ด้านที่ 2: กิจกรรมเครื่องแบบ ม.ต้น */}
-            <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <h3 className="font-bold text-slate-900">🎽 2. กิจกรรมเครื่องแบบ (ม.ต้น)</h3>
               {!detail.isJuniorHigh && detail.uniform.memberships.length === 0 ? (
                 <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
@@ -430,7 +485,13 @@ export default function AdminStudentLookupPage() {
                     >
                       <p className="text-xs font-bold text-blue-700">✓ ลงทะเบียนเครื่องแบบแล้ว</p>
                       <p className="font-extrabold text-blue-950">
-                        {String(u.uniform_type ?? u.activity_type ?? u.group_name ?? u.unit_name ?? "มีข้อมูลในทะเบียนเครื่องแบบ")}
+                        {String(
+                          u.uniform_type ??
+                            u.activity_type ??
+                            u.group_name ??
+                            u.unit_name ??
+                            "มีข้อมูลในทะเบียนเครื่องแบบ",
+                        )}
                         {u.troop || u.unit ? ` · ${String(u.troop ?? u.unit)}` : ""}
                       </p>
                     </div>
@@ -441,39 +502,45 @@ export default function AdminStudentLookupPage() {
                   ✕ ยังไม่พบข้อมูลในทะเบียนเครื่องแบบ ม.ต้น
                 </p>
               )}
-              <div className="flex flex-wrap gap-3 border-t pt-2 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-slate-500">เทอม 1:</span>
-                  <EvalBadge value={detail.uniform.evaluations[1]} />
+              {showUniformEval && (
+                <div className="flex flex-wrap gap-3 border-t pt-2 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500">เทอม 1:</span>
+                    <EvalBadge value={detail.uniform.evaluations[1]} />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500">เทอม 2:</span>
+                    <EvalBadge value={detail.uniform.evaluations[2]} />
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-slate-500">เทอม 2:</span>
-                  <EvalBadge value={detail.uniform.evaluations[2]} />
-                </div>
-              </div>
+              )}
             </section>
 
             {/* ด้านที่ 3: กิจกรรมเพื่อสังคมฯ (จิตอาสา) */}
-            <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-              <h3 className="font-bold text-slate-900">🤝 3. กิจกรรมเพื่อสังคมฯ (จิตอาสา)</h3>
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <h3 className="font-bold text-slate-900">
+                🤝 3. กิจกรรมเพื่อสังคมฯ (ปี {detail.year})
+              </h3>
               <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-lg bg-slate-50 p-2.5 space-y-1">
+                <div className="space-y-1 rounded-lg bg-slate-50 p-2.5">
                   <p className="font-bold text-slate-700">ภาคเรียนที่ 1</p>
                   <p className="text-sm font-extrabold text-emerald-800">
                     {formatMinutes(detail.volunteer.term1.approvedMinutes)}
                   </p>
                   <p className="text-slate-500">
-                    รับรอง {detail.volunteer.term1.approvedCount} · รอตรวจ {detail.volunteer.term1.pending}
+                    รับรอง {detail.volunteer.term1.approvedCount} · รอตรวจ{" "}
+                    {detail.volunteer.term1.pending}
                   </p>
                   <EvalBadge value={detail.volunteer.evaluations[1]} />
                 </div>
-                <div className="rounded-lg bg-slate-50 p-2.5 space-y-1">
+                <div className="space-y-1 rounded-lg bg-slate-50 p-2.5">
                   <p className="font-bold text-slate-700">ภาคเรียนที่ 2</p>
                   <p className="text-sm font-extrabold text-emerald-800">
                     {formatMinutes(detail.volunteer.term2.approvedMinutes)}
                   </p>
                   <p className="text-slate-500">
-                    รับรอง {detail.volunteer.term2.approvedCount} · รอตรวจ {detail.volunteer.term2.pending}
+                    รับรอง {detail.volunteer.term2.approvedCount} · รอตรวจ{" "}
+                    {detail.volunteer.term2.pending}
                   </p>
                   <EvalBadge value={detail.volunteer.evaluations[2]} />
                 </div>
@@ -481,7 +548,7 @@ export default function AdminStudentLookupPage() {
             </section>
 
             {/* ด้านที่ 4: นศท. (ROTC) */}
-            <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+            <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <h3 className="font-bold text-slate-900">🪖 4. นักศึกษาวิชาทหาร (นศท.)</h3>
               {!detail.rotc.enrolled ? (
                 <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">
@@ -494,12 +561,12 @@ export default function AdminStudentLookupPage() {
                   </p>
                   {detail.rotc.progress && (
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div className="rounded-lg bg-slate-50 p-2.5 space-y-1">
+                      <div className="space-y-1 rounded-lg bg-slate-50 p-2.5">
                         <p className="font-bold text-slate-700">เทอม 1 (ลำดับ 1–5)</p>
                         <p>นับแล้ว {detail.rotc.progress.term1_counted ?? 0} กิจกรรม</p>
                         <EvalBadge value={detail.rotc.progress.term1_passed ? "PASS" : null} />
                       </div>
-                      <div className="rounded-lg bg-slate-50 p-2.5 space-y-1">
+                      <div className="space-y-1 rounded-lg bg-slate-50 p-2.5">
                         <p className="font-bold text-slate-700">เทอม 2 (ลำดับ 6–10)</p>
                         <p>
                           นับแล้ว {detail.rotc.progress.term2_counted ?? 0} กิจกรรม
@@ -516,8 +583,127 @@ export default function AdminStudentLookupPage() {
             </section>
           </div>
 
-          {/* ประวัติคำขอเข้าชุมนุม */}
-          <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5">
+          {/* 3. สรุปสะสมทุกปีการศึกษาจนจบช่วงชั้น */}
+          <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-slate-900">
+                  📊 สรุปผลสะสมทุกปีการศึกษา ({detail.cumulative.stageLabel})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  รวมข้อมูลสะสม {detail.cumulative.totalYears} ปีการศึกษา เพื่อใช้ตรวจสอบจบช่วงชั้น
+                </p>
+              </div>
+              <span
+                className={`rounded-full px-3 py-1 text-xs font-bold ${
+                  detail.cumulative.totalVolunteerMinutes >=
+                  detail.cumulative.volunteerTargetMinutes
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-amber-100 text-amber-900"
+                }`}
+              >
+                จิตอาสาสะสม {formatMinutes(detail.cumulative.totalVolunteerMinutes)} /{" "}
+                {formatMinutes(detail.cumulative.volunteerTargetMinutes)}
+              </span>
+            </div>
+
+            {/* แถบความก้าวหน้าชั่วโมงจิตอาสาสะสม */}
+            <div className="space-y-1">
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div
+                  className={`h-full transition-all ${
+                    volProgressPct >= 100 ? "bg-emerald-600" : "bg-blue-600"
+                  }`}
+                  style={{ width: `${volProgressPct}%` }}
+                />
+              </div>
+              <div className="flex flex-wrap justify-between gap-2 text-[11px] text-slate-500">
+                <span>
+                  เกณฑ์จบช่วงชั้น: {detail.isJuniorHigh ? "ม.ต้น 45 ชม." : "ม.ปลาย 60 ชม."} ({volProgressPct}%)
+                </span>
+                <span>
+                  ผ่านสะสม — ชุมนุม {detail.cumulative.clubPassedTerms} เทอม · จิตอาสา{" "}
+                  {detail.cumulative.volunteerPassedTerms} เทอม
+                  {detail.isJuniorHigh
+                    ? ` · เครื่องแบบ ${detail.cumulative.uniformPassedTerms} เทอม`
+                    : ""}
+                  {detail.cumulative.rotcPassedTerms > 0
+                    ? ` · นศท. ${detail.cumulative.rotcPassedTerms} เทอม`
+                    : ""}
+                </span>
+              </div>
+            </div>
+
+            {/* ตารางประวัติสะสมรายปี */}
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600">
+                  <tr>
+                    <th className="px-3 py-2 font-bold">ปีการศึกษา</th>
+                    <th className="px-3 py-2 font-bold">ชุมนุม (ท.1 / ท.2)</th>
+                    <th className="px-3 py-2 font-bold">เครื่องแบบ (ท.1 / ท.2)</th>
+                    <th className="px-3 py-2 font-bold">จิตอาสา (ชม. · ท.1 / ท.2)</th>
+                    <th className="px-3 py-2 font-bold">นศท. (ท.1 / ท.2)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {detail.cumulative.history.map((h) => (
+                    <tr key={h.year} className={h.year === detail.year ? "bg-blue-50/40" : ""}>
+                      <td className="px-3 py-2.5 font-bold text-slate-900">
+                        {h.year}
+                        {h.year === detail.year && (
+                          <span className="ml-1.5 rounded bg-blue-100 px-1.5 py-0.5 text-[10px] text-blue-800">
+                            ปัจจุบัน
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 space-y-1">
+                        <p className="font-semibold text-slate-800">
+                          {h.clubNames.length > 0 ? h.clubNames.join(" / ") : "–"}
+                        </p>
+                        <div className="flex gap-1">
+                          <EvalBadge value={h.clubEval[1]} compact />
+                          <EvalBadge value={h.clubEval[2]} compact />
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {h.uniformEval[1] || h.uniformEval[2] ? (
+                          <div className="flex gap-1">
+                            <EvalBadge value={h.uniformEval[1]} compact />
+                            <EvalBadge value={h.uniformEval[2]} compact />
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">–</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 space-y-1">
+                        <p className="font-semibold text-emerald-800">
+                          {formatMinutes(h.volunteerMinutes1 + h.volunteerMinutes2)}
+                        </p>
+                        <div className="flex gap-1">
+                          <EvalBadge value={h.volunteerEval[1]} compact />
+                          <EvalBadge value={h.volunteerEval[2]} compact />
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        {h.rotcEnrolled ? (
+                          <div className="flex gap-1">
+                            <EvalBadge value={h.rotcTerm1Passed ? "PASS" : null} compact />
+                            <EvalBadge value={h.rotcTerm2Passed ? "PASS" : null} compact />
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">–</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* 4. ประวัติคำขอเข้าชุมนุม */}
+          <section className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-bold text-slate-900">
                 📨 ประวัติคำขอเข้าชุมนุม ({detail.club.requests.length} รายการ)
@@ -536,7 +722,7 @@ export default function AdminStudentLookupPage() {
             ) : (
               <div className="divide-y rounded-lg border border-slate-200">
                 {detail.club.requests.map((r) => (
-                  <div key={r.id} className="p-3 text-sm space-y-1">
+                  <div key={r.id} className="space-y-1 p-3 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-bold text-slate-900">{r.source_title}</p>
                       <span

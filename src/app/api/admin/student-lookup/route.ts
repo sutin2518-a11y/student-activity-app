@@ -22,22 +22,33 @@ class Denied extends Error {
 
 const clean = (v: unknown) => String(v ?? "").trim();
 
-function findEvalResult(
-  rows: { semester?: number; results?: Record<string, string> | null }[] | null | undefined,
+type EvalRow = {
+  academic_year?: string | number | null;
+  semester?: number | null;
+  results?: Record<string, string> | null;
+};
+
+type EvalPair = { 1: string | null; 2: string | null };
+
+function buildEvalMapByYear(
+  rows: EvalRow[] | null | undefined,
   keys: string[],
-) {
-  const byTerm: Record<1 | 2, string | null> = { 1: null, 2: null };
+): Map<string, EvalPair> {
+  const map = new Map<string, EvalPair>();
   for (const row of rows ?? []) {
+    const yr = clean(row.academic_year);
     const sem = row.semester === 2 ? 2 : row.semester === 1 ? 1 : null;
-    if (!sem || !row.results || typeof row.results !== "object") continue;
+    if (!yr || !sem || !row.results || typeof row.results !== "object") continue;
     for (const k of keys) {
       if (k && row.results[k]) {
-        byTerm[sem] = row.results[k];
+        const pair = map.get(yr) ?? { 1: null, 2: null };
+        pair[sem] = row.results[k];
+        map.set(yr, pair);
         break;
       }
     }
   }
-  return byTerm;
+  return map;
 }
 
 async function requireAdminContext(req: NextRequest) {
@@ -94,7 +105,7 @@ export async function GET(req: NextRequest) {
     const p = req.nextUrl.searchParams;
     const mode = p.get("mode") || "search";
 
-    // โหมด 1: ค้นหารายชื่อนักเรียนพร้อมสถานะชุมนุมแบบย่อ
+    // โหมด 1: ค้นหารายชื่อนักเรียนพร้อมสถานะชุมนุมปีปัจจุบันแบบย่อ
     if (mode === "search") {
       const q = clean(p.get("q"));
       if (!q) return reply({ year, items: [] });
@@ -157,7 +168,7 @@ export async function GET(req: NextRequest) {
       return reply({ year, items });
     }
 
-    // โหมด 2: ดูข้อมูลนักเรียนรายบุคคลครบทั้ง 4 กิจกรรม (ชุมนุม · เครื่องแบบ · จิตอาสา · นศท.)
+    // โหมด 2: ดูข้อมูลนักเรียนรายบุคคลครบทั้ง 4 กิจกรรม + สะสมทุกปีการศึกษาจนจบช่วงชั้น
     if (mode === "detail") {
       const code = clean(p.get("code"));
       if (!/^\d{4,12}$/.test(code)) throw new Denied("รหัสนักเรียนไม่ถูกต้อง", 400);
@@ -174,22 +185,18 @@ export async function GET(req: NextRequest) {
 
       const idKeys = [...new Set([code, clean(student.id)].filter(Boolean))];
 
+      // ดึงข้อมูลทุกปีการศึกษาของนักเรียนคนนี้ในครั้งเดียว
       const [
-        clubsRes,
+        allClubsRes,
         requestsRes,
-        clubEvalRes,
+        allClubEvalRes,
         uniformRes,
-        uniformEvalRes,
-        volunteerRes,
-        volunteerEvalRes,
-        rotcStudentRes,
-        rotcProgressRes,
+        allUniformEvalRes,
+        allVolunteerRes,
+        allVolunteerEvalRes,
+        allRotcStudentsRes,
       ] = await Promise.all([
-        client
-          .from("club_activities")
-          .select("*")
-          .eq("academic_year", year)
-          .in("student_id", idKeys),
+        client.from("club_activities").select("*").in("student_id", idKeys),
         client
           .from("sa39g_club_requests")
           .select(
@@ -198,47 +205,60 @@ export async function GET(req: NextRequest) {
           .eq("academic_year", year)
           .eq("student_code", code)
           .order("created_at", { ascending: false }),
-        client
-          .from("sa39d_club_evaluations")
-          .select("semester,results")
-          .eq("academic_year", year),
-        client
-          .from("uniform_activities")
-          .select("*")
-          .in("student_id_card", idKeys),
-        client
-          .from("sa49_uniform_evaluations")
-          .select("semester,results")
-          .eq("academic_year", year),
+        client.from("sa39d_club_evaluations").select("academic_year,semester,results"),
+        client.from("uniform_activities").select("*").in("student_id_card", idKeys),
+        client.from("sa49_uniform_evaluations").select("academic_year,semester,results"),
         client
           .from("sa43_social_records")
           .select("*")
-          .eq("academic_year", year)
           .eq("student_card", code)
+          .order("academic_year", { ascending: true })
           .order("semester", { ascending: true })
           .order("created_at", { ascending: false }),
-        client
-          .from("sa49_volunteer_evaluations")
-          .select("semester,results")
-          .eq("academic_year", year),
-        client
-          .from("sa_rotc_students")
-          .select("*")
-          .eq("academic_year", year)
-          .eq("student_code", code),
-        client.rpc("sa_rotc_term_progress", {
-          p_year: year,
-          p_student_codes: [code],
-        }),
+        client.from("sa49_volunteer_evaluations").select("academic_year,semester,results"),
+        client.from("sa_rotc_students").select("*").eq("student_code", code),
       ]);
 
       const gradeNum = clean(student.grade_level).replace(/[^0-9]/g, "");
       const isJuniorHigh = ["1", "2", "3"].includes(gradeNum);
 
-      // สรุปจิตอาสาแยกตามภาคเรียน
-      const volRecords = (volunteerRes.data ?? []) as Record<string, unknown>[];
-      const summarizeVol = (sem: 1 | 2) => {
-        const list = volRecords.filter((r) => Number(r.semester) === sem);
+      const allClubs = (allClubsRes.data ?? []) as Record<string, unknown>[];
+      const allVolRecords = (allVolunteerRes.data ?? []) as Record<string, unknown>[];
+      const allRotcStudents = (allRotcStudentsRes.data ?? []) as Record<string, unknown>[];
+
+      const clubEvalMap = buildEvalMapByYear(allClubEvalRes.data as EvalRow[] | null, idKeys);
+      const uniformEvalMap = buildEvalMapByYear(allUniformEvalRes.data as EvalRow[] | null, idKeys);
+      const volunteerEvalMap = buildEvalMapByYear(
+        allVolunteerEvalRes.data as EvalRow[] | null,
+        idKeys,
+      );
+
+      // ดึงความก้าวหน้า นศท. ทุกปีที่นักเรียนลงทะเบียน นศท.
+      const rotcYears = [
+        ...new Set(allRotcStudents.map((r) => clean(r.academic_year)).filter(Boolean)),
+      ];
+      const rotcProgressMap = new Map<string, Record<string, unknown>>();
+      if (rotcYears.length > 0) {
+        const rotcResults = await Promise.all(
+          rotcYears.map(async (yr) => {
+            const res = await client.rpc("sa_rotc_term_progress", {
+              p_year: yr,
+              p_student_codes: [code],
+            });
+            const row = Array.isArray(res.data) ? (res.data[0] as Record<string, unknown>) : null;
+            return { yr, row };
+          }),
+        );
+        for (const { yr, row } of rotcResults) {
+          if (row) rotcProgressMap.set(yr, row);
+        }
+      }
+
+      // ฟังก์ชันสรุปจิตอาสารายปี + รายเทอม
+      const summarizeVol = (targetYear: string, sem: 1 | 2) => {
+        const list = allVolRecords.filter(
+          (r) => clean(r.academic_year) === targetYear && Number(r.semester) === sem,
+        );
         let approvedMinutes = 0;
         let pending = 0;
         let rejected = 0;
@@ -254,10 +274,77 @@ export async function GET(req: NextRequest) {
         return { total: list.length, approvedCount, approvedMinutes, pending, rejected, items: list };
       };
 
-      const rotcList = rotcStudentRes.data ?? [];
-      const rotcProgressRow = Array.isArray(rotcProgressRes.data)
-        ? rotcProgressRes.data[0] ?? null
-        : null;
+      // รวบรวมปีการศึกษาทั้งหมดที่มีข้อมูลของนักเรียนคนนี้
+      const yearSet = new Set<string>([year]);
+      for (const c of allClubs) {
+        const yr = clean(c.academic_year);
+        if (yr) yearSet.add(yr);
+      }
+      for (const v of allVolRecords) {
+        const yr = clean(v.academic_year);
+        if (yr) yearSet.add(yr);
+      }
+      for (const r of allRotcStudents) {
+        const yr = clean(r.academic_year);
+        if (yr) yearSet.add(yr);
+      }
+      for (const yr of clubEvalMap.keys()) yearSet.add(yr);
+      for (const yr of uniformEvalMap.keys()) yearSet.add(yr);
+      for (const yr of volunteerEvalMap.keys()) yearSet.add(yr);
+
+      const sortedYears = [...yearSet].sort((a, b) => a.localeCompare(b));
+
+      let totalVolunteerMinutes = 0;
+      let clubPassedTerms = 0;
+      let uniformPassedTerms = 0;
+      let volunteerPassedTerms = 0;
+      let rotcPassedTerms = 0;
+
+      const history = sortedYears.map((yr) => {
+        const yrClubs = [
+          ...new Set(
+            allClubs
+              .filter((c) => clean(c.academic_year) === yr)
+              .map((c) => clean(c.club_name))
+              .filter(Boolean),
+          ),
+        ];
+        const clubEval = clubEvalMap.get(yr) ?? { 1: null, 2: null };
+        const uniformEval = uniformEvalMap.get(yr) ?? { 1: null, 2: null };
+        const volunteerEval = volunteerEvalMap.get(yr) ?? { 1: null, 2: null };
+        const vol1 = summarizeVol(yr, 1);
+        const vol2 = summarizeVol(yr, 2);
+        const rotcEnrolled = rotcYears.includes(yr);
+        const rotcProg = rotcProgressMap.get(yr) ?? null;
+        const rotcTerm1Passed = rotcEnrolled ? Boolean(rotcProg?.term1_passed) : null;
+        const rotcTerm2Passed = rotcEnrolled ? Boolean(rotcProg?.term2_passed) : null;
+
+        totalVolunteerMinutes += vol1.approvedMinutes + vol2.approvedMinutes;
+        if (clubEval[1] === "PASS") clubPassedTerms++;
+        if (clubEval[2] === "PASS") clubPassedTerms++;
+        if (uniformEval[1] === "PASS") uniformPassedTerms++;
+        if (uniformEval[2] === "PASS") uniformPassedTerms++;
+        if (volunteerEval[1] === "PASS") volunteerPassedTerms++;
+        if (volunteerEval[2] === "PASS") volunteerPassedTerms++;
+        if (rotcTerm1Passed) rotcPassedTerms++;
+        if (rotcTerm2Passed) rotcPassedTerms++;
+
+        return {
+          year: yr,
+          clubNames: yrClubs,
+          clubEval,
+          uniformEval,
+          volunteerMinutes1: vol1.approvedMinutes,
+          volunteerMinutes2: vol2.approvedMinutes,
+          volunteerEval,
+          rotcEnrolled,
+          rotcTerm1Passed,
+          rotcTerm2Passed,
+        };
+      });
+
+      const currentClubs = allClubs.filter((c) => clean(c.academic_year) === year);
+      const currentRotcRecords = allRotcStudents.filter((r) => clean(r.academic_year) === year);
 
       return reply({
         year,
@@ -265,23 +352,36 @@ export async function GET(req: NextRequest) {
         duplicateMaster: (studentRows?.length ?? 0) > 1,
         isJuniorHigh,
         club: {
-          memberships: clubsRes.data ?? [],
+          memberships: currentClubs,
           requests: requestsRes.data ?? [],
-          evaluations: findEvalResult(clubEvalRes.data, idKeys),
+          evaluations: clubEvalMap.get(year) ?? { 1: null, 2: null },
         },
         uniform: {
           memberships: uniformRes.data ?? [],
-          evaluations: findEvalResult(uniformEvalRes.data, idKeys),
+          evaluations: uniformEvalMap.get(year) ?? { 1: null, 2: null },
         },
         volunteer: {
-          term1: summarizeVol(1),
-          term2: summarizeVol(2),
-          evaluations: findEvalResult(volunteerEvalRes.data, idKeys),
+          term1: summarizeVol(year, 1),
+          term2: summarizeVol(year, 2),
+          evaluations: volunteerEvalMap.get(year) ?? { 1: null, 2: null },
         },
         rotc: {
-          enrolled: rotcList.length > 0,
-          records: rotcList,
-          progress: rotcProgressRow,
+          enrolled: currentRotcRecords.length > 0,
+          records: currentRotcRecords,
+          progress: rotcProgressMap.get(year) ?? null,
+        },
+        cumulative: {
+          totalYears: history.length,
+          totalVolunteerMinutes,
+          volunteerTargetMinutes: isJuniorHigh ? 45 * 60 : 60 * 60,
+          stageLabel: isJuniorHigh
+            ? "มัธยมศึกษาตอนต้น (ม.1–ม.3)"
+            : "มัธยมศึกษาตอนปลาย (ม.4–ม.6)",
+          clubPassedTerms,
+          uniformPassedTerms,
+          volunteerPassedTerms,
+          rotcPassedTerms,
+          history,
         },
       });
     }
