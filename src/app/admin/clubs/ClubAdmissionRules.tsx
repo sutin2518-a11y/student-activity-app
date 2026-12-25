@@ -1,9 +1,10 @@
 "use client";
-import {saConfirm} from "@/lib/sa-dialog";
 
+import { saConfirm } from "@/lib/sa-dialog";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { SearchableSelect } from "@/components/sa/ClubChoicePicker";
+
 type Club = {
   academic_year: string;
   order_no: number;
@@ -11,6 +12,7 @@ type Club = {
   is_active: boolean;
   transcription_reviewed: boolean;
 };
+
 type Adviser = {
   academic_year: string;
   order_no: number;
@@ -19,6 +21,7 @@ type Adviser = {
   is_active: boolean;
   review_status: string;
 };
+
 type Proposal = {
   order_no: number;
   title: string;
@@ -28,6 +31,7 @@ type Proposal = {
   candidates: string;
   groups: string;
 };
+
 type Rule = {
   order_no: number;
   registry_title: string;
@@ -38,7 +42,9 @@ type Rule = {
   revision: number;
   updated_at: string;
 };
+
 const field = "w-full rounded-xl border border-slate-300 p-3 text-sm";
+
 async function request(body?: unknown) {
   const { data } = await supabase.auth.getSession();
   if (!data.session) throw new Error("กรุณาเข้าสู่ระบบ");
@@ -55,14 +61,18 @@ async function request(body?: unknown) {
   if (!r.ok) throw new Error(j.error || "ไม่สำเร็จ");
   return j;
 }
+
 export default function ClubAdmissionRules({
   clubs,
   advisers,
+  academicYear,
 }: {
   clubs: Club[];
   advisers: Adviser[];
+  academicYear?: string;
 }) {
-  const [rules, setRules] = useState<Rule[]>([]),
+  const [year, setYear] = useState(academicYear || ""),
+    [rules, setRules] = useState<Rule[]>([]),
     [proposals, setProposals] = useState<Proposal[]>([]),
     [ready, setReady] = useState(false),
     [busy, setBusy] = useState(false),
@@ -73,12 +83,14 @@ export default function ClubAdmissionRules({
     [condition, setCondition] = useState(""),
     [capacity, setCapacity] = useState(""),
     [reason, setReason] = useState("");
+
   async function load() {
     setBusy(true);
     setReady(false);
     setError("");
     try {
       const j = await request();
+      if (typeof j.year === "string" && j.year) setYear(j.year);
       setRules(j.rules);
       setProposals(j.proposals);
       setReady(true);
@@ -88,21 +100,25 @@ export default function ClubAdmissionRules({
       setBusy(false);
     }
   }
+
   useEffect(() => {
     void load();
   }, []);
-  const current = clubs.filter((c) => c.academic_year === "2569");
+
+  const activeYear = academicYear || year || clubs[0]?.academic_year || "2569";
+  const current = clubs.filter((c) => c.academic_year === activeYear);
   const club = current.find((c) => String(c.order_no) === selected);
   const rule = rules.find((r) => r.order_no === club?.order_no);
   const proposal = proposals.find(
     (p) => p.order_no === club?.order_no && p.title === club?.title,
   );
+
   const count = (id: number) =>
     new Set(
       advisers
         .filter(
           (a) =>
-            a.academic_year === "2569" &&
+            a.academic_year === activeYear &&
             a.order_no === id &&
             a.approved &&
             a.is_active &&
@@ -111,6 +127,7 @@ export default function ClubAdmissionRules({
         )
         .map((a) => String(a.candidate_master_teacher_id)),
     ).size;
+
   const confirmed = (c: Club) =>
     rules.some(
       (r) =>
@@ -120,6 +137,7 @@ export default function ClubAdmissionRules({
     ) &&
     c.is_active &&
     c.transcription_reviewed;
+
   function choose(id: string) {
     setSelected(id);
     setNotice("");
@@ -136,13 +154,14 @@ export default function ClubAdmissionRules({
     );
     setReason(r?.capacity_reason ?? "");
   }
+
   async function save(confirm: boolean) {
     if (!club || busy || !ready) return;
     if (
       confirm &&
-      !await saConfirm(
+      !(await saConfirm(
         "ยืนยันว่าได้ตรวจเงื่อนไขกับแหล่งข้อมูลและทุกกลุ่มสมัครของชุมนุมนี้แล้ว? ใช้ตรวจคำขอใหม่และตอนอนุมัติ",
-      )
+      ))
     )
       return;
     setBusy(true);
@@ -163,7 +182,9 @@ export default function ClubAdmissionRules({
         j.rule,
       ]);
       setNotice(
-        confirm ? "ยืนยันเงื่อนไขแล้ว (ใช้ตรวจคำขอใหม่และตอนอนุมัติ)" : "บันทึกร่างแล้ว",
+        confirm
+          ? "ยืนยันเงื่อนไขแล้ว (ใช้ตรวจคำขอใหม่และตอนอนุมัติ)"
+          : "บันทึกร่างแล้ว",
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : "บันทึกไม่ได้");
@@ -171,13 +192,14 @@ export default function ClubAdmissionRules({
       setBusy(false);
     }
   }
+
   async function importExcel() {
     if (
       busy ||
       !ready ||
-      !await saConfirm(
+      !(await saConfirm(
         "นำเข้าและยืนยันเงื่อนไขจาก Excel ทั้งหมดที่จับคู่ได้? จะไม่ทับข้อมูลที่บันทึกแล้ว เงื่อนไขที่ยืนยันมีผลกับคำขอและการอนุมัติ",
-      )
+      ))
     )
       return;
     setBusy(true);
@@ -196,14 +218,18 @@ export default function ClubAdmissionRules({
       setBusy(false);
     }
   }
+
   const visible = current.filter(
     (c) =>
       filter === "all" ||
       (filter === "confirmed" ? confirmed(c) : !confirmed(c)),
   );
+
   return (
     <div className="space-y-4 p-4">
-      <h2 className="text-xl font-bold">เงื่อนไขการรับสมัคร · SA-40E.4</h2>
+      <h2 className="text-xl font-bold">
+        เงื่อนไขการรับสมัคร · SA-40E.4 {activeYear ? `(ปีการศึกษา ${activeYear})` : ""}
+      </h2>
       <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
         กติกาที่ยืนยันใช้ตรวจคำขอและการอนุมัติ ไม่เปลี่ยนสมาชิกเดิม ·
         จำนวนรับด้านล่างเป็นข้อเสนอระดับชุมนุม ไม่ใช่โควตาแยกกลุ่ม
@@ -213,7 +239,7 @@ export default function ClubAdmissionRules({
         disabled={busy}
         className="rounded-xl border px-3 py-2"
         onClick={async () => {
-          if (selected && !await saConfirm("รีเฟรชและยกเลิกการแก้ไขที่ยังไม่บันทึก?"))
+          if (selected && !(await saConfirm("รีเฟรชและยกเลิกการแก้ไขที่ยังไม่บันทึก?")))
             return;
           setSelected("");
           void load();
@@ -281,7 +307,7 @@ export default function ClubAdmissionRules({
             onChange={async (id) => {
               if (
                 !selected ||
-                await saConfirm("เปลี่ยนชุมนุม? ข้อมูลที่ยังไม่บันทึกจะไม่ถูกเก็บ")
+                (await saConfirm("เปลี่ยนชุมนุม? ข้อมูลที่ยังไม่บันทึกจะไม่ถูกเก็บ"))
               )
                 choose(id);
             }}

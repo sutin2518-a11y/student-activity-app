@@ -238,6 +238,8 @@ export default function StudentClubRequest() {
   const [catalogBusy, setCatalogBusy] = useState(false);
   const [classInfo, setClassInfo] = useState("");
   const [admin, setAdmin] = useState(false);
+  const [academicYear, setAcademicYear] = useState("2569");
+  const [regularRegOpen, setRegularRegOpen] = useState(false);
 
   const seq = useRef(0);
   const account = useRef<string | null>(null);
@@ -250,6 +252,7 @@ export default function StudentClubRequest() {
     setCatalogError("");
     setCatalogBusy(false);
     setAdmin(false);
+    setRegularRegOpen(false);
     setEmail("");
     setRequest(null);
     setItems(null);
@@ -272,6 +275,7 @@ export default function StudentClubRequest() {
       account.current = data.session?.user.id ?? null;
       if (!data.session) {
         setAdmin(false);
+        setRegularRegOpen(false);
         setEmail("");
         setRequest(null);
         return;
@@ -282,6 +286,8 @@ export default function StudentClubRequest() {
         request: ClubRequest | null;
         email: string;
         admin?: boolean;
+        academicYear?: string;
+        regularRegOpen?: boolean;
         student?: Identity;
       }>("", { action: "OPEN_CLUB", includeCatalog }, data.session.access_token);
       if (n !== seq.current) return;
@@ -303,6 +309,8 @@ export default function StudentClubRequest() {
           setChoice(null);
           setItems(null);
         }
+        if (r.academicYear) setAcademicYear(r.academicYear);
+        setRegularRegOpen(r.regularRegOpen === true);
         setAdmin(r.admin === true);
         setEmail(r.email);
         setRequest(r.request);
@@ -310,6 +318,7 @@ export default function StudentClubRequest() {
     } catch (e) {
       if (n === seq.current) {
         setAdmin(false);
+        setRegularRegOpen(false);
         setEmail("");
         setRequest(null);
         setError(e instanceof Error ? e.message : "โหลดไม่สำเร็จ");
@@ -389,6 +398,7 @@ export default function StudentClubRequest() {
     e.preventDefault();
     if (
       admin ||
+      regularRegOpen ||
       lock.current ||
       busy ||
       !choice ||
@@ -427,6 +437,7 @@ export default function StudentClubRequest() {
 
   const selectedRow = choice ? catalogRows.find((r) => r.order_no === choice.order_no) : null;
   const selectedIsFull = selectedRow ? Number(selectedRow.vacancy) <= 0 : false;
+  const canStudentSubmit = !admin && !regularRegOpen && (!request || request.status === "REJECTED");
 
   return (
     <main className={isAppMode ? "min-h-0 bg-transparent text-slate-800" : "min-h-screen bg-slate-50 p-3 text-slate-800"}>
@@ -437,7 +448,7 @@ export default function StudentClubRequest() {
               ← กลับหน้าหลัก
             </Link>
             <h1 className="text-xl font-bold">ขอเข้าชุมนุมหลังปิดรับสมัคร</h1>
-            <p className="text-xs">โรงเรียนเชียงคำวิทยาคม · ปีการศึกษา 2569</p>
+            <p className="text-xs">โรงเรียนเชียงคำวิทยาคม · ปีการศึกษา {academicYear}</p>
           </header>
         )}
 
@@ -522,6 +533,23 @@ export default function StudentClubRequest() {
               </>
             )}
 
+            {/* ป้ายแจ้งปิดระบบช่วงเปิดลงทะเบียนต้นปีการศึกษา */}
+            {regularRegOpen && (
+              <section
+                role="status"
+                className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-sm space-y-1"
+              >
+                <p className="text-sm font-extrabold">
+                  🔒 ปิดระบบขอเข้าชุมนุมหลังปิดรับสมัครชั่วคราว
+                </p>
+                <p className="text-xs leading-relaxed text-amber-900 sm:text-sm">
+                  {admin
+                    ? `ขณะนี้สวิตช์ลงทะเบียนต้นปีการศึกษา ${academicYear} เปิดอยู่ — ฝั่งนักเรียนจะเห็นป้ายปิดระบบและไม่สามารถส่งคำขอได้ (โหมดแอดมินยังเพิ่มนักเรียนเข้าชุมนุมได้ตามปกติ)`
+                    : `ขณะนี้อยู่ในช่วงเปิดรับลงทะเบียนชุมนุมต้นปีการศึกษา ${academicYear} กรุณาลงทะเบียนผ่านระบบปกติ ระบบขอเข้าชุมนุมหลังปิดรับสมัครจะเปิดใช้งานอีกครั้งเมื่อปิดรอบลงทะเบียนต้นปีการศึกษาแล้ว`}
+                </p>
+              </section>
+            )}
+
             {request && (
               <section className="space-y-1.5 rounded-xl border bg-white p-3.5 sm:p-4">
                 <h2 className="text-sm font-bold">คำขอล่าสุด</h2>
@@ -541,9 +569,9 @@ export default function StudentClubRequest() {
               </section>
             )}
 
-                        <ClubAdmissionCatalog
+            <ClubAdmissionCatalog
               key={email}
-              allowFull={admin}   // ⬅️ เพิ่มแค่บรรทัดนี้บรรทัดเดียวครับ
+              allowFull={admin}
               source={{
                 rows: catalogRows,
                 error: catalogError,
@@ -552,7 +580,7 @@ export default function StudentClubRequest() {
               }}
               disabled={busy}
               onChoose={
-                admin || !request || request.status === "REJECTED"
+                admin || canStudentSubmit
                   ? (c, all) => {
                       setItems(admin ? eligibleChoices(catalogRows, true) : all);
                       setChoice(c);
@@ -561,7 +589,6 @@ export default function StudentClubRequest() {
                   : undefined
               }
             />
-
 
             {admin && (
               <section id="club-admin-form" className="space-y-3 rounded-xl border bg-white p-4">
@@ -601,7 +628,7 @@ export default function StudentClubRequest() {
               </section>
             )}
 
-            {!admin && (!request || request.status === "REJECTED") && (
+            {canStudentSubmit && (
               <form id="club-request-form" onSubmit={submit} className="space-y-3 rounded-xl border bg-white p-3.5 sm:p-4">
                 <p className="text-sm font-semibold">ชุมนุมที่ต้องการ</p>
                 {items === null ? (
@@ -646,7 +673,7 @@ export default function StudentClubRequest() {
       </div>
 
       {/* ==================== POPUP กรอกข้อมูลทันทีตรงจุดกด ==================== */}
-      {modalOpen && choice && (
+      {modalOpen && choice && (admin || canStudentSubmit) && (
         <div
           role="dialog"
           aria-modal="true"
