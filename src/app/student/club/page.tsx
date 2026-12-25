@@ -16,7 +16,17 @@ const labels = {
   REJECTED: "ไม่อนุมัติ",
 };
 
-function AdminAssign({ choice, busy }: { choice: ClubChoice | null; busy: boolean }) {
+function AdminAssign({
+  choice,
+  busy,
+  isFull = false,
+  onAssigned,
+}: {
+  choice: ClubChoice | null;
+  busy: boolean;
+  isFull?: boolean;
+  onAssigned?: () => void;
+}) {
   type Student = {
     student_id_card: string;
     full_name: string | null;
@@ -71,13 +81,18 @@ function AdminAssign({ choice, busy }: { choice: ClubChoice | null; busy: boolea
     setNotice("");
     try {
       const { items: clubs } = await requestClub<{
-        items: { order_no: number; condition_text: string | null }[];
+        items: { order_no: number; condition_text: string | null; vacancy?: number | null }[];
       }>("?mode=admission-preview");
-      const rule = clubs.find((x) => x.order_no === choice.order_no)?.condition_text;
+      const target = clubs.find((x) => x.order_no === choice.order_no);
+      const rule = target?.condition_text;
       if (!rule) throw new Error("ยังไม่ยืนยันเงื่อนไข");
+      const overQuotaNote =
+        isFull || (target?.vacancy != null && Number(target.vacancy) <= 0)
+          ? "\n⚠️ ชุมนุมนี้เต็มแล้ว — กำลังเพิ่มเกินจำนวนรับด้วยสิทธิ์แอดมิน"
+          : "";
       if (
         !(await saConfirm(
-          `ตรวจคุณสมบัติแล้วตามเงื่อนไข ${rule}\nยืนยันเพิ่ม ${selected.full_name} (${selected.student_id_card}) เข้า ${choice.club_name} ทันที? กรุณาตรวจจำนวนรับและคุณสมบัติก่อนยืนยัน`
+          `ตรวจคุณสมบัติแล้วตามเงื่อนไข ${rule}${overQuotaNote}\nยืนยันเพิ่ม ${selected.full_name} (${selected.student_id_card}) เข้า ${choice.club_name} ทันที?`
         ))
       ) {
         return;
@@ -94,6 +109,7 @@ function AdminAssign({ choice, busy }: { choice: ClubChoice | null; busy: boolea
       setSelected(null);
       setQ("");
       setOpen(false);
+      onAssigned?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
     } finally {
@@ -108,6 +124,11 @@ function AdminAssign({ choice, busy }: { choice: ClubChoice | null; busy: boolea
       <p className="text-xs text-amber-800">
         บันทึกเข้าทะเบียนทันที ไม่ใช่คำขอรออนุมัติ เฉพาะนักเรียนที่ยังไม่มีชุมนุม
       </p>
+      {isFull && choice && (
+        <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-900">
+          ⚠️ ชุมนุมนี้เต็มแล้ว — สามารถเพิ่มเกินจำนวนรับได้ด้วยสิทธิ์แอดมิน
+        </p>
+      )}
       <div className="relative">
         <div className="flex rounded-lg border">
           <input
@@ -147,7 +168,7 @@ function AdminAssign({ choice, busy }: { choice: ClubChoice | null; busy: boolea
           </button>
         </div>
         {open && (
-          <div id="sa39-admin-students" role="listbox" className="max-h-64 overflow-auto rounded-lg border bg-white shadow">
+          <div id="sa39-admin-students" role="listbox" className="max-h-60 overflow-auto rounded-lg border bg-white shadow">
             {loading ? (
               <p className="p-3 text-sm">กำลังค้นหา...</p>
             ) : (
@@ -201,6 +222,7 @@ export default function StudentClubRequest() {
   const pathname = usePathname();
   const isAppMode = pathname?.startsWith("/ckw-activity") ?? false;
   const [menuOpen, setMenuOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
 
   const [email, setEmail] = useState("");
   const [request, setRequest] = useState<ClubRequest | null>(null);
@@ -232,6 +254,7 @@ export default function StudentClubRequest() {
     setRequest(null);
     setItems(null);
     setChoice(null);
+    setModalOpen(false);
     setCode("");
     setName("");
     setReason("");
@@ -320,9 +343,9 @@ export default function StudentClubRequest() {
     };
   }, [invalidate]);
 
-  function eligibleChoices(rows: AdmissionCatalogRow[]) {
+  function eligibleChoices(rows: AdmissionCatalogRow[], allowFull = false) {
     return rows
-      .filter((row) => ["OK", "REVIEW"].includes(row.eligibility) && Number(row.vacancy) > 0)
+      .filter((row) => ["OK", "REVIEW"].includes(row.eligibility) && (allowFull || Number(row.vacancy) > 0))
       .flatMap((row) => row.choices);
   }
 
@@ -336,7 +359,7 @@ export default function StudentClubRequest() {
       const r = await requestClub<{ items: AdmissionCatalogRow[] }>("?mode=admission-preview");
       if (n !== seq.current) return;
       setCatalogRows(r.items);
-      const choices = eligibleChoices(r.items);
+      const choices = eligibleChoices(r.items, admin);
       if (openPicker || items !== null) setItems(choices);
       setChoice((old) =>
         old
@@ -359,7 +382,7 @@ export default function StudentClubRequest() {
 
   function catalog() {
     if (catalogError) void reloadCatalog(true);
-    else setItems(eligibleChoices(catalogRows));
+    else setItems(eligibleChoices(catalogRows, admin));
   }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -388,6 +411,7 @@ export default function StudentClubRequest() {
         source_title: choice.source_title,
       });
       if (n === seq.current) {
+        setModalOpen(false);
         setItems(null);
         setChoice(null);
         setReason("");
@@ -400,6 +424,9 @@ export default function StudentClubRequest() {
       if (n === seq.current) setBusy(false);
     }
   }
+
+  const selectedRow = choice ? catalogRows.find((r) => r.order_no === choice.order_no) : null;
+  const selectedIsFull = selectedRow ? Number(selectedRow.vacancy) <= 0 : false;
 
   return (
     <main className={isAppMode ? "min-h-0 bg-transparent text-slate-800" : "min-h-screen bg-slate-50 p-3 text-slate-800"}>
@@ -439,7 +466,6 @@ export default function StudentClubRequest() {
         ) : (
           <>
             {isAppMode ? (
-              /* โหมดแอปฯ มือถือ: แถวเดียวกะทัดรัด + เมนู ☰ */
               <section className="rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm">
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
@@ -505,8 +531,8 @@ export default function StudentClubRequest() {
                     request.status === "APPROVED"
                       ? "text-sm font-bold text-emerald-700"
                       : request.status === "REJECTED"
-                      ? "text-sm font-bold text-red-700"
-                      : "text-sm font-bold text-amber-700"
+                        ? "text-sm font-bold text-red-700"
+                        : "text-sm font-bold text-amber-700"
                   }
                 >
                   {labels[request.status]}
@@ -515,8 +541,9 @@ export default function StudentClubRequest() {
               </section>
             )}
 
-            <ClubAdmissionCatalog
+                        <ClubAdmissionCatalog
               key={email}
+              allowFull={admin}   // ⬅️ เพิ่มแค่บรรทัดนี้บรรทัดเดียวครับ
               source={{
                 rows: catalogRows,
                 error: catalogError,
@@ -527,15 +554,14 @@ export default function StudentClubRequest() {
               onChoose={
                 admin || !request || request.status === "REJECTED"
                   ? (c, all) => {
-                      setItems(all);
+                      setItems(admin ? eligibleChoices(catalogRows, true) : all);
                       setChoice(c);
-                      document
-                        .getElementById(admin ? "club-admin-form" : "club-request-form")
-                        ?.scrollIntoView({ behavior: "smooth" });
+                      setModalOpen(true);
                     }
                   : undefined
               }
             />
+
 
             {admin && (
               <section id="club-admin-form" className="space-y-3 rounded-xl border bg-white p-4">
@@ -561,12 +587,17 @@ export default function StudentClubRequest() {
                     onClick={() => void catalog()}
                     className="w-full rounded-lg border p-3 text-left text-sm"
                   >
-                    ดูรายการชุมนุม ▾
+                    ดูรายการชุมนุม (รวมชุมนุมที่เต็มแล้ว) ▾
                   </button>
                 ) : (
                   <ClubChoicePicker items={items} value={choice} onChange={setChoice} disabled={busy} />
                 )}
-                <AdminAssign choice={choice} busy={busy} />
+                <AdminAssign
+                  choice={choice}
+                  busy={busy}
+                  isFull={selectedIsFull}
+                  onAssigned={() => void reloadCatalog()}
+                />
               </section>
             )}
 
@@ -613,6 +644,100 @@ export default function StudentClubRequest() {
           </>
         )}
       </div>
+
+      {/* ==================== POPUP กรอกข้อมูลทันทีตรงจุดกด ==================== */}
+      {modalOpen && choice && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setModalOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 60,
+            background: "rgba(15, 23, 42, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "480px",
+              maxHeight: "88vh",
+              overflowY: "auto",
+              background: "#ffffff",
+              borderRadius: "18px",
+              padding: "16px",
+              boxShadow: "0 16px 40px rgba(0,0,0,0.28)",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "10px", marginBottom: "10px" }}>
+              <div style={{ minWidth: 0 }}>
+                <p style={{ margin: 0, fontSize: "11px", fontWeight: 700, color: "#9f1239" }}>
+                  {admin ? "เพิ่มนักเรียนเข้าชุมนุม (แอดมิน)" : "ส่งคำขอเข้าชุมนุม"}
+                </p>
+                <h2 style={{ margin: "2px 0 0", fontSize: "16px", fontWeight: 800, color: "#0f172a" }}>
+                  {choice.club_name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="ปิดหน้าต่าง"
+                onClick={() => setModalOpen(false)}
+                style={{
+                  flexShrink: 0,
+                  width: "30px",
+                  height: "30px",
+                  borderRadius: "9999px",
+                  border: "none",
+                  background: "#f1f5f9",
+                  color: "#334155",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            {admin ? (
+              <AdminAssign
+                choice={choice}
+                busy={busy}
+                isFull={selectedIsFull}
+                onAssigned={() => {
+                  void reloadCatalog();
+                }}
+              />
+            ) : (
+              <form onSubmit={submit} className="space-y-3 border-t pt-3">
+                <label className="block text-sm font-semibold">
+                  เหตุผลในการขอเข้าชุมนุม
+                  <textarea
+                    required
+                    maxLength={500}
+                    rows={3}
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="เช่น ย้ายเข้าใหม่ ยังไม่มีชุมนุม"
+                    className="mt-1 block w-full rounded-lg border p-2.5 text-sm font-normal"
+                  />
+                </label>
+                <button
+                  disabled={busy || !choice}
+                  className="min-h-11 w-full rounded-lg bg-red-700 p-3 font-bold text-white disabled:opacity-50"
+                >
+                  {busy ? "กำลังดำเนินการ..." : "ยืนยันส่งคำขอ"}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }
