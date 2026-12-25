@@ -418,7 +418,7 @@ export default function TeacherClubPage() {
                     onClick={() => void navLink("/teacher/club/rules")}
                     className="flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-2 font-semibold text-slate-800"
                   >
-                    แก้เงื่อนไขรับสมัคร
+                    ตั้งค่า/แก้ไขข้อมูลชุมนุม
                   </button>
                   <button
                     type="button"
@@ -479,7 +479,7 @@ export default function TeacherClubPage() {
                   }}
                   className="rounded-lg border border-white/60 px-3 py-2 text-sm"
                 >
-                  แก้เงื่อนไขรับสมัคร
+                  ตั้งค่า/แก้ไขข้อมูลชุมนุม
                 </Link>
                 <Link
                   prefetch={false}
