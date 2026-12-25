@@ -988,23 +988,26 @@ export default function CkwActivityPage() {
             boxShadow: "0 6px 16px rgba(136,19,55,0.22)",
           }}
         >
-          <div
+                    <div
             aria-hidden="true"
             style={{
               position: "absolute",
               top: 0,
               right: 0,
               bottom: 0,
-              width: "58%",
+              width: "62%",
               backgroundImage: "url('/images/banner.jpg')",
               backgroundSize: "cover",
               backgroundPosition: "right center",
-              opacity: 0.42,
-              WebkitMaskImage: "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 55%, #000 100%)",
-              maskImage: "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 55%, #000 100%)",
+              opacity: 1,
+              WebkitMaskImage:
+                "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 22%, #000 32%, #000 100%)",
+              maskImage:
+                "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 22%, #000 32%, #000 100%)",
               pointerEvents: "none",
             }}
           />
+
 
           <svg
             aria-hidden="true"
