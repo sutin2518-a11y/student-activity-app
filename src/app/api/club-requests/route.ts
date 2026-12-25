@@ -3,10 +3,14 @@ import { timed, contextReady, countCalls } from "@/lib/ckw-perf/sa50-server";
 import { testProfiles } from "@/lib/sa-student-test";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import nodemailer from "nodemailer";
+
+
 const TABLE = "sa39g_club_requests";
 const fields =
   "id,student_code,claimed_name,order_no,source_title,reason,status,created_at,decided_at,decision_note";
 const adminFields = `${fields},requester_email` as const;
+
 const reply = (body: unknown, status = 200) =>
   NextResponse.json(body, {
     status,
@@ -16,6 +20,7 @@ const reply = (body: unknown, status = 200) =>
       "X-Content-Type-Options": "nosniff",
     },
   });
+
 class Denied extends Error {
   constructor(
     message: string,
@@ -24,10 +29,76 @@ class Denied extends Error {
     super(message);
   }
 }
+
 const clean = (v: unknown) => String(v ?? "").trim();
 const uuid = (v: unknown) =>
   typeof v === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+
+function escHtml(s: string) {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// ส่งอีเมลแจ้งเตือนแอดมินผ่าน Google Workspace (Gmail SMTP)
+async function notifyAdminEmail(params: {
+  origin: string;
+  year: string;
+  studentCode: string;
+  studentName: string;
+  gradeRoom: string;
+  clubTitle: string;
+  reason: string;
+}) {
+  const gmailUser = process.env.GMAIL_USER;
+  const gmailPass = process.env.GMAIL_APP_PASSWORD;
+  const toList = (process.env.CLUB_NOTIFY_EMAILS || process.env.STUDENT_ADMIN_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim())
+    .filter(Boolean);
+  if (!gmailUser || !gmailPass || toList.length === 0) return;
+
+  const reviewUrl = `${(process.env.NEXT_PUBLIC_SITE_URL || params.origin).replace(/\/$/, "")}/admin/club-requests`;
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: "smtp.gmail.com",
+      port: 465,
+      secure: true,
+      auth: {
+        user: gmailUser,
+        pass: gmailPass.replace(/\s+/g, ""),
+      },
+    });
+
+    await transporter.sendMail({
+      from: `"CKW Activity โรงเรียนเชียงคำวิทยาคม" <${gmailUser}>`,
+      to: toList.join(", "),
+      subject: `[CKW Activity] คำขอเข้าชุมนุมใหม่: ${params.studentName} (${params.studentCode})`,
+      html: `
+        <div style="font-family:sans-serif;line-height:1.6;color:#0f172a;max-width:520px">
+          <h2 style="color:#881337;margin:0 0 12px">📨 มีคำขอเข้าชุมนุมใหม่ (ปีการศึกษา ${escHtml(params.year)})</h2>
+          <p style="margin:4px 0"><strong>นักเรียน:</strong> ${escHtml(params.studentName)} (รหัส ${escHtml(params.studentCode)})</p>
+          <p style="margin:4px 0"><strong>ชั้น/ห้อง:</strong> ${escHtml(params.gradeRoom)}</p>
+          <p style="margin:4px 0"><strong>ชุมนุมที่ขอเข้า:</strong> ${escHtml(params.clubTitle)}</p>
+          <p style="margin:4px 0"><strong>เหตุผล:</strong> ${escHtml(params.reason)}</p>
+          <p style="margin:18px 0 0">
+            <a href="${escHtml(reviewUrl)}" style="display:inline-block;background:#881337;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700">
+              เปิดหน้าตรวจสอบและอนุมัติคำขอ →
+            </a>
+          </p>
+        </div>
+      `,
+    });
+  } catch (err) {
+    console.error("Club Gmail notify error:", err instanceof Error ? err.message : "unknown");
+  }
+}
+
+
 async function context(req: NextRequest) {
   const token = /^Bearer\s+([^\s]+)$/i.exec(
     req.headers.get("authorization") || "",
@@ -56,19 +127,22 @@ async function context(req: NextRequest) {
     !user.identities?.some((i) => i.provider === "google")
   )
     throw new Denied("ใช้บัญชี Google Workspace โรงเรียนที่ยืนยันแล้วเท่านั้น");
+
   const client = createClient(url, secret, { auth, global: countCalls(req) });
-  const [profile, years] = await Promise.all([
+  const [profile, settingsRes] = await Promise.all([
     client.from("profiles").select("role").eq("id", user.id).maybeSingle(),
-    client.from("system_settings").select("academic_year").limit(2),
+    client.from("system_settings").select("*").limit(2),
   ]);
-  if (profile.error || years.error) throw new Error("identity lookup");
-  if (
-    !years.data?.length ||
-    years.data.some(
-      (r: { academic_year: unknown }) => clean(r.academic_year) !== "2569",
-    )
-  )
+  if (profile.error || settingsRes.error) throw new Error("identity lookup");
+
+  const settingsRows = (settingsRes.data ?? []) as Record<string, unknown>[];
+  const years = [...new Set(settingsRows.map((r) => clean(r.academic_year)).filter(Boolean))];
+  if (years.length !== 1 || !/^25\d{2}$/.test(years[0])) {
     throw new Denied("ยังไม่รองรับปีการศึกษานี้", 409);
+  }
+  const year = years[0];
+  const regularRegOpen = settingsRows.some((r) => r.club_regular_reg_open === true);
+
   const role = clean(profile.data?.role),
     admin =
       role === "admin" &&
@@ -88,12 +162,15 @@ async function context(req: NextRequest) {
     if (d.data?.length) throw new Denied("หน้านี้สำหรับนักเรียนหรือแอดมิน");
   }
   contextReady(req);
-  return { client, userId: user.id, email, admin };
+  return { client, userId: user.id, email, admin, year, regularRegOpen };
 }
+
 type Context = Awaited<ReturnType<typeof context>>;
+
 function requireAdmin(ctx: Context) {
   if (!ctx.admin) throw new Denied("สำหรับแอดมินเท่านั้น");
 }
+
 const errors: Record<string, string> = {
   SA40E4_LINK: "บัญชียังไม่เชื่อมกับรหัสนี้ กรุณาติดต่อแอดมิน",
   SA40E4_DENY: "ชั้นหรือห้องไม่ตรงตามเงื่อนไข หรือข้อมูลทะเบียนไม่ครบ",
@@ -113,6 +190,7 @@ const errors: Record<string, string> = {
   SA39G_INVALID: "ข้อมูลไม่ถูกต้อง",
   SA39G_IDENTITY_MISMATCH: "รหัสที่ระบุไม่ตรงกับบัญชีที่เชื่อมทะเบียนแล้ว กรุณาติดต่อแอดมิน",
 };
+
 function fail(e: unknown) {
   if (e instanceof Denied) return reply({ error: e.message }, e.status);
   console.error(
@@ -121,6 +199,7 @@ function fail(e: unknown) {
   );
   return reply({ error: "เชื่อมต่อระบบคำขอไม่สำเร็จ กรุณาลองใหม่" }, 500);
 }
+
 async function handleGET(req: NextRequest) {
   try {
     const ctx = await context(req),
@@ -169,6 +248,7 @@ async function handleGET(req: NextRequest) {
             : rows,
       });
     }
+
     if (mode === "students") {
       requireAdmin(ctx);
       const q = clean(p.get("q"));
@@ -191,6 +271,7 @@ async function handleGET(req: NextRequest) {
       if (error) throw new Error("students");
       return reply({ items: data ?? [] });
     }
+
     if (mode === "queue") {
       requireAdmin(ctx);
       const status = p.get("status") || "PENDING",
@@ -203,14 +284,15 @@ async function handleGET(req: NextRequest) {
       const { data, error, count } = await ctx.client
         .from(TABLE)
         .select(adminFields, { count: "exact" })
-        .eq("academic_year", "2569")
+        .eq("academic_year", ctx.year)
         .eq("status", status)
         .order("created_at", { ascending: false })
         .order("id")
         .range((page - 1) * 50, page * 50 - 1);
       if (error) throw new Error("queue");
-      return reply({ items: data ?? [], total: count ?? 0 });
+      return reply({ items: data ?? [], total: count ?? 0, academicYear: ctx.year });
     }
+
     if (mode === "inspect") {
       requireAdmin(ctx);
       const id = p.get("id");
@@ -219,7 +301,7 @@ async function handleGET(req: NextRequest) {
         .from(TABLE)
         .select(adminFields)
         .eq("id", id)
-        .eq("academic_year", "2569")
+        .eq("academic_year", ctx.year)
         .maybeSingle();
       if (error) throw new Error("request");
       if (!r) throw new Denied("ไม่พบคำขอ", 404);
@@ -232,7 +314,7 @@ async function handleGET(req: NextRequest) {
         ctx.client
           .from("club_activities")
           .select("club_name")
-          .eq("academic_year", "2569")
+          .eq("academic_year", ctx.year)
           .eq("student_id", r.student_code)
           .limit(2),
       ]);
@@ -240,7 +322,7 @@ async function handleGET(req: NextRequest) {
       const rules = await ctx.client
         .from("sa40e2_club_rules")
         .select("condition_text")
-        .eq("academic_year", "2569")
+        .eq("academic_year", ctx.year)
         .eq("order_no", r.order_no)
         .eq("confirmed", true)
         .maybeSingle();
@@ -252,27 +334,42 @@ async function handleGET(req: NextRequest) {
         membership: roster.data ?? [],
       });
     }
+
     if (mode === "mine") {
       if (ctx.admin)
-        return reply({ request: null, email: ctx.email, admin: true });
+        return reply({
+          request: null,
+          email: ctx.email,
+          admin: true,
+          academicYear: ctx.year,
+          regularRegOpen: ctx.regularRegOpen,
+        });
       return reply(await latestRequest(ctx));
     }
+
     throw new Denied("คำขอไม่ถูกต้อง", 400);
   } catch (e) {
     return fail(e);
   }
 }
+
 async function latestRequest(ctx: Context) {
   const { data, error } = await ctx.client
     .from(TABLE)
     .select(fields)
-    .eq("academic_year", "2569")
+    .eq("academic_year", ctx.year)
     .eq("requester", ctx.userId)
     .order("created_at", { ascending: false })
     .limit(1);
   if (error) throw new Error("mine");
-  return { request: data?.[0] ?? null, email: ctx.email };
+  return {
+    request: data?.[0] ?? null,
+    email: ctx.email,
+    academicYear: ctx.year,
+    regularRegOpen: ctx.regularRegOpen,
+  };
 }
+
 async function studentIdentity(ctx: Context) {
   if (
     ctx.admin ||
@@ -305,7 +402,7 @@ async function studentIdentity(ctx: Context) {
     throw new Denied("บัญชีไม่ตรงทะเบียน", 409);
   return data;
 }
-// Match admission-preview. Failure of the catalog must not hide a pending request.
+
 async function openCatalog(ctx: Context) {
   try {
     const { data, error } = await ctx.client.rpc("sa40e4_catalog", {
@@ -319,6 +416,7 @@ async function openCatalog(ctx: Context) {
     return null;
   }
 }
+
 async function handlePOST(req: NextRequest) {
   try {
     const ctx = await context(req);
@@ -335,7 +433,7 @@ async function handlePOST(req: NextRequest) {
     if (!body || typeof body !== "object" || Array.isArray(body))
       throw new Denied("ข้อมูลไม่ถูกต้อง", 400);
     const action = body.action;
-    // SELF can link an account, so keep this a POST. Admin never calls the student link RPC.
+
     if (action === "OPEN_CLUB") {
       const include = body.includeCatalog === true;
       if (ctx.admin)
@@ -343,10 +441,11 @@ async function handlePOST(req: NextRequest) {
           request: null,
           email: ctx.email,
           admin: true,
+          academicYear: ctx.year,
+          regularRegOpen: ctx.regularRegOpen,
           catalog: include ? await openCatalog(ctx) : undefined,
         });
       const student = await studentIdentity(ctx);
-      // The catalog may depend on the student link. Both reads can now run concurrently.
       const [result, catalog] = await Promise.all([
         latestRequest(ctx),
         include ? openCatalog(ctx) : undefined,
@@ -363,10 +462,20 @@ async function handlePOST(req: NextRequest) {
         },
       });
     }
+
     if (action === "LINK_STUDENT") return reply(await studentIdentity(ctx));
+
     let payload: Record<string, unknown>;
+    let notifyPayload: Parameters<typeof notifyAdminEmail>[0] | null = null;
+
     if (action === "SUBMIT") {
       if (ctx.admin) throw new Denied("ใช้บัญชีนักเรียนเพื่อยื่นคำขอ");
+      if (ctx.regularRegOpen) {
+        throw new Denied(
+          "ขณะนี้อยู่ในช่วงเปิดรับลงทะเบียนชุมนุมต้นปีการศึกษา กรุณาลงทะเบียนผ่านระบบปกติ (ระบบขอเข้าชุมนุมหลังปิดรับสมัครจะเปิดเมื่อปิดรอบลงทะเบียนต้นปี)",
+          403,
+        );
+      }
       const verified = await studentIdentity(ctx);
       const code = clean(verified.code),
         name = clean(verified.name),
@@ -392,6 +501,15 @@ async function handlePOST(req: NextRequest) {
         order_no: order,
         source_title: source,
       };
+      notifyPayload = {
+        origin: req.nextUrl.origin,
+        year: ctx.year,
+        studentCode: code,
+        studentName: name,
+        gradeRoom: `ม.${clean(verified.grade)}/${clean(verified.room)}`,
+        clubTitle: source,
+        reason,
+      };
     } else if (action === "ASSIGN") {
       requireAdmin(ctx);
       const code = clean(body.student_code),
@@ -409,7 +527,7 @@ async function handlePOST(req: NextRequest) {
       const pending = await ctx.client
         .from(TABLE)
         .select("id")
-        .eq("academic_year", "2569")
+        .eq("academic_year", ctx.year)
         .eq("student_code", code)
         .eq("status", "PENDING")
         .limit(1);
@@ -431,8 +549,10 @@ async function handlePOST(req: NextRequest) {
         throw new Denied("กรุณาระบุเหตุผลไม่เกิน 500 ตัวอักษร", 400);
       payload = { request_id: body.request_id, confirmed: true, note };
     } else throw new Denied("คำขอไม่ถูกต้อง", 400);
+
     if (ctx.admin && typeof body.verified_rule === "string")
       payload.verified_rule = body.verified_rule;
+
     const { data, error } = await ctx.client.rpc("sa39g_club_action", {
       p_action: action,
       p_actor: ctx.userId,
@@ -444,7 +564,11 @@ async function handlePOST(req: NextRequest) {
       if (message) throw new Denied(message, 409);
       throw new Error("mutation " + error.code);
     }
+
     invalidateRosters();
+    if (notifyPayload) {
+      await notifyAdminEmail(notifyPayload);
+    }
     return reply(data);
   } catch (e) {
     return fail(e);

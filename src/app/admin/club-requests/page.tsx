@@ -1,10 +1,11 @@
 "use client";
-import {saConfirm} from "@/lib/sa-dialog";
 
-import { useEffect, useRef, useState } from "react";
+import { saConfirm } from "@/lib/sa-dialog";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { requestClub, type ClubRequest } from "@/lib/sa-club-request-client";
+
 type Master = {
   student_id_card: string;
   full_name: string | null;
@@ -12,13 +13,16 @@ type Master = {
   classroom: string | null;
   is_active: boolean;
 };
+
 type Inspection = {
   rule: string | null;
   request: ClubRequest;
   master: Master[];
   membership: { club_name: string }[];
 };
+
 const labels = { PENDING: "รอตรวจ", APPROVED: "อนุมัติแล้ว", REJECTED: "ไม่อนุมัติ" };
+
 export default function AdminClubRequests() {
   const [status, setStatus] = useState<ClubRequest["status"]>("PENDING"),
     [page, setPage] = useState(1),
@@ -30,9 +34,11 @@ export default function AdminClubRequests() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+
   const seq = useRef(0),
     lock = useRef(false),
     account = useRef<string | null>(null);
+
   function clear() {
     ++seq.current;
     setItems(null);
@@ -43,29 +49,8 @@ export default function AdminClubRequests() {
     setError("");
     setBusy(false);
   }
-  useEffect(() => {
-    let alive = true;
-    void supabase.auth.getSession().then(({ data }) => {
-      if (alive) account.current = data.session?.user.id ?? null;
-    });
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, s) => {
-      if (
-        event === "SIGNED_OUT" ||
-        (event === "SIGNED_IN" && s?.user.id !== account.current)
-      ) {
-        clear();
-        account.current = s?.user.id ?? null;
-      }
-    });
-    return () => {
-      alive = false;
-      ++seq.current;
-      subscription.unsubscribe();
-    };
-  }, []);
-  async function load(s = status, p = page) {
+
+  const load = useCallback(async (s: ClubRequest["status"], p: number) => {
     const n = ++seq.current;
     setStatus(s);
     setPage(p);
@@ -77,12 +62,14 @@ export default function AdminClubRequests() {
     setItems(null);
     try {
       const r = await requestClub<{ items: ClubRequest[]; total: number }>(
-        "?" +
-          new URLSearchParams({ mode: "queue", status: s, page: String(p) }),
+        "?" + new URLSearchParams({ mode: "queue", status: s, page: String(p) }),
       );
       if (n === seq.current) {
         setItems(r.items);
         setTotal(r.total);
+        if (s === "PENDING") {
+          window.dispatchEvent(new CustomEvent("sa-club-requests-updated", { detail: r.total }));
+        }
       }
     } catch (e) {
       if (n === seq.current)
@@ -90,7 +77,35 @@ export default function AdminClubRequests() {
     } finally {
       if (n === seq.current) setBusy(false);
     }
-  }
+  }, []);
+
+  // โหลดรายการ "รอตรวจ" อัตโนมัติทันทีที่เปิดหน้า
+  useEffect(() => {
+    let alive = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!alive) return;
+      account.current = data.session?.user.id ?? null;
+      if (data.session) void load("PENDING", 1);
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, s) => {
+      if (
+        event === "SIGNED_OUT" ||
+        (event === "SIGNED_IN" && s?.user.id !== account.current)
+      ) {
+        clear();
+        account.current = s?.user.id ?? null;
+        if (s) void load("PENDING", 1);
+      }
+    });
+    return () => {
+      alive = false;
+      ++seq.current;
+      subscription.unsubscribe();
+    };
+  }, [load]);
+
   async function inspect(id: string) {
     const n = ++seq.current;
     setBusy(true);
@@ -110,11 +125,13 @@ export default function AdminClubRequests() {
       if (n === seq.current) setBusy(false);
     }
   }
+
   const matches =
     detail?.master.length === 1 &&
     detail.master[0].is_active &&
     (detail.master[0].full_name ?? "").replace(/\s+/g, "") ===
       detail.request.claimed_name.replace(/\s+/g, "");
+
   async function decide(action: "APPROVE" | "REJECT") {
     if (
       !detail ||
@@ -128,11 +145,11 @@ export default function AdminClubRequests() {
       return;
     const n = seq.current;
     if (
-      !await saConfirm(
+      !(await saConfirm(
         action === "APPROVE"
           ? "ตรวจคุณสมบัติตามเงื่อนไขครบแล้ว และยืนยันเพิ่มนักเรียนเข้าชุมนุมจริง?"
           : "ยืนยันไม่อนุมัติคำขอนี้?",
-      )
+      ))
     )
       return;
     lock.current = true;
@@ -162,6 +179,7 @@ export default function AdminClubRequests() {
       if (n === seq.current) setBusy(false);
     }
   }
+
   return (
     <main className="mx-auto max-w-5xl space-y-3 p-3 text-slate-800">
       <header className="rounded-xl bg-blue-950 p-4 text-white">
@@ -170,17 +188,15 @@ export default function AdminClubRequests() {
           SA-39G · ปีการศึกษา 2569 · ตรวจและอนุมัติเป็นรายบุคคล
         </p>
       </header>
+
       <section className="rounded-xl border bg-white p-3 flex flex-wrap items-center gap-2">
         <select
           aria-label="สถานะคำขอ"
           value={status}
           disabled={busy}
           onChange={(e) => {
-            setStatus(e.target.value as ClubRequest["status"]);
-            setPage(1);
-            setItems(null);
-            setDetail(null);
-            setConfirmed(false);
+            const nextStatus = e.target.value as ClubRequest["status"];
+            void load(nextStatus, 1);
           }}
           className="rounded-lg border p-2"
         >
@@ -205,19 +221,14 @@ export default function AdminClubRequests() {
           ทะเบียนนักเรียนกลาง
         </Link>
       </section>
+
       {error && (
-        <p
-          role="alert"
-          className="rounded-lg bg-red-50 p-3 text-red-800 text-sm"
-        >
+        <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800 text-sm">
           {error}
         </p>
       )}
       {notice && (
-        <p
-          role="status"
-          className="rounded-lg bg-emerald-50 p-3 text-emerald-800 text-sm"
-        >
+        <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-800 text-sm">
           {notice}
         </p>
       )}
@@ -226,6 +237,7 @@ export default function AdminClubRequests() {
           กำลังดำเนินการ...
         </p>
       )}
+
       {items && (
         <section className="rounded-xl border bg-white p-3 space-y-2">
           <p className="text-sm font-bold">
@@ -275,12 +287,11 @@ export default function AdminClubRequests() {
           </div>
         </section>
       )}
+
       {detail && (
         <section className="rounded-xl border bg-white p-4 space-y-3">
           <div className="flex justify-between gap-2">
-            <h2 className="font-bold">
-              ตรวจคำขอ {detail.request.claimed_name}
-            </h2>
+            <h2 className="font-bold">ตรวจคำขอ {detail.request.claimed_name}</h2>
             <button
               disabled={busy}
               onClick={() => {
@@ -296,8 +307,7 @@ export default function AdminClubRequests() {
             รหัส {detail.request.student_code} · {detail.request.requester_email}
           </p>
           <p className="text-sm">
-            กลุ่มสมัคร: {detail.request.source_title} (ทะเบียน{" "}
-            {detail.request.order_no})
+            กลุ่มสมัคร: {detail.request.source_title} (ทะเบียน {detail.request.order_no})
           </p>
           <p className="whitespace-pre-wrap bg-amber-50 p-3">
             ตรวจคุณสมบัติก่อนอนุมัติ · {detail.rule ?? "ยังไม่ยืนยันกติกา"}
