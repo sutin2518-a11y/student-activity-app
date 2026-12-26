@@ -38,6 +38,7 @@ const teacherTabs:{key:Tab;title:string;icon:string}[]=[
 ];
 const studentTabs=[{key:"dashboard" as Tab,title:"ภาพรวมของฉัน",icon:"📊"},{key:"book" as Tab,title:"ผลกิจกรรมของฉัน",icon:"📘"},
   {key:"activities" as Tab,title:"สมัครจิตอาสา",icon:"🤝"},{key:"volunteers" as Tab,title:"ประวัติ/ส่งหลักฐาน",icon:"📷"}];
+
 const STATUS:Record<string,string>={PRESENT:"มาปกติ",ABSENT:"ขาด",LEAVE:"ลา",SICK:"ป่วย",
   PENDING:"รออนุมัติ",APPROVED:"อนุมัติแล้ว",REJECTED:"ไม่อนุมัติ",NOT_SUBMITTED:"ยังไม่ส่งหลักฐาน",
   REVIEW:"รอตรวจหลักฐาน",PASSED:"ผ่าน",FAILED:"ไม่ผ่าน",OPEN:"เปิดรับสมัคร",CLOSED:"ปิดรับสมัคร"};
@@ -48,6 +49,7 @@ const minutesText=(value:unknown)=>{
   return n%60===0?`${n/60} ชม.`:`${Math.floor(n/60)} ชม. ${n%60} นาที`;
 };
 const dayNow=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Bangkok"});
+
 const defaultStudent={student_code:"",full_name:"",grade_level:"4",classroom:"",class_no:"",training_year:1,company:"1",platoon:"1",squad:"1",email:""};
 const defaultActivity={title:"",activity_type:"INTERNAL",activity_date:"",start_time:"08:00",end_time:"12:00",minutes:240,
   location:"",capacity:50,company:"ทุกกองร้อย",status:"OPEN",
@@ -74,7 +76,7 @@ function RotcTermProgress({book}:{book:Row}){
       {([1,2] as const).map(term=>{
         const isActive=semester===term;
         const termCount=Number(term===1?progress.term1_counted:progress.term2_counted)||0;
-        const termPassed=Boolean(term===1?progress.term1_passed:progress.term2_passed);
+        const termPassed=Boolean(term===1?progress.term1_passed:progress.term1_passed);
         return <button key={term} type="button" aria-pressed={isActive} onClick={()=>setSemester(term)}
           className={`rounded-xl border-2 p-3 text-left transition-colors ${isActive?"border-green-800 bg-emerald-50":"border-slate-200 bg-white hover:border-green-400"}`}>
           <span className="block text-sm font-black text-slate-900">ภาคเรียนที่ {term}</span>
@@ -652,16 +654,11 @@ export default function RotcPage(){
     if(mode==="YEAR" && ![1,2,3].includes(Number(editingActivity.audience_year))){
       await Swal.fire({icon:"warning",title:"เลือกชั้นปี นศท.",text:"กรุณาเลือกชั้นปี 1, 2 หรือ 3"});return;
     }
-    if(mode==="YEAR" && editingActivity.company!=="ทุกกองร้อย" &&
-      ![String(editingActivity.audience_year),"4"].includes(String(editingActivity.company))){
-      await Swal.fire({icon:"warning",title:"กองร้อยไม่ตรงกับชั้นปี",text:`นศท. ปี ${editingActivity.audience_year} เลือกได้เฉพาะกองร้อย ${editingActivity.audience_year} หรือกองร้อย 4`});return;
-    }
     if(mode==="YEAR" && (audienceLoading||audienceError)){
       await Swal.fire({icon:"warning",title:"ตรวจทะเบียนไม่สำเร็จ",text:audienceError||"กำลังโหลดรายชื่อนักเรียน"});return;
     }
     if(mode==="YEAR" && !audienceStudents.some(st=>Number(st.training_year)===Number(editingActivity.audience_year)
-      && [String(editingActivity.audience_year),"4"].includes(String(st.company))
-      && (!editingActivity.audience_company||editingActivity.audience_company==="ทุกกองร้อย"||st.company===editingActivity.audience_company))){
+      && (!editingActivity.audience_company||editingActivity.audience_company==="ทุกกองร้อย"||String(st.company)===String(editingActivity.audience_company)))){
       await Swal.fire({icon:"warning",title:"ไม่มีนักเรียนในกลุ่มเป้าหมาย",text:"ตรวจชั้นปีและกองร้อยในทะเบียน นศท. ก่อนบันทึก"});return;
     }
     if(mode==="INDIVIDUAL"&&!(editingActivity.audience_student_codes||[]).length){
@@ -973,7 +970,6 @@ export default function RotcPage(){
   const reportPageCount=Math.max(1,Math.ceil(reportFilteredRows.length/reportPageSize));
   const reportSafePage=Math.min(reportPreviewPage,reportPageCount-1);
   const reportDisplayedRows=reportFilteredRows.slice(reportSafePage*reportPageSize,(reportSafePage+1)*reportPageSize);
-
   const recipientSearch=audienceSearch.trim().toLocaleLowerCase("th-TH");
   const visibleAudienceStudents=audienceStudents.filter(st=>
     !recipientSearch||`${st.student_code} ${st.full_name}`.toLocaleLowerCase("th-TH").includes(recipientSearch));
@@ -989,7 +985,6 @@ export default function RotcPage(){
       return {...current,audience_student_codes:[...selected]};
     });
   };
-
   useEffect(()=>{if(selectAllRef.current)selectAllRef.current.indeterminate=selectedCount>0&&!allSelected;},[selectedCount,allSelected]);
 
   return (
@@ -1008,7 +1003,6 @@ export default function RotcPage(){
             {boot.isAdmin?(boot.adminScope==="rotc"?"แอดมินหลัก นศท. · ทุกกองร้อย":"ผู้ดูแลระบบหลัก · ทุกกองร้อย"):boot.role==="teacher"?`ครูผู้กำกับ ${boot.teacherName}`:`นศท. ${boot.student?.full_name||""}`}<span className="block text-xs text-green-100">ปีการศึกษา {boot.year}</span></div>}
         </div>
       </header>}
-
       <div className={isAppMode?"space-y-2.5":"mx-auto max-w-6xl space-y-4 px-3 py-5 sm:px-5"}>
         {booting?<div className="rounded-2xl border border-green-200 bg-white p-8 text-center font-semibold text-green-900">กำลังเปิดระบบ นศท. …</div>:
           loginError?<Panel title="เข้าสู่ระบบ นศท."><p className="mb-4 text-red-800">{loginError}</p><Link href="/login" className={btn}>เข้าสู่ระบบ Google Workspace</Link></Panel>:
@@ -1058,14 +1052,11 @@ export default function RotcPage(){
                 className={`shrink-0 rounded-xl px-3 py-2.5 text-sm font-bold ${tab===item.key?"bg-green-800 text-white":"bg-green-50 text-green-950 hover:bg-green-100"}`}>{item.icon} {item.title}</button>)}
             </nav>
           )}
-
           {error&&<div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-semibold text-red-900">{error}</div>}
           {loading&&<div role="status" className="text-xs font-medium text-green-900">กำลังอ่านข้อมูลเฉพาะเมนูนี้…</div>}
-
           {tab==="dashboard"&&boot.role==="student"&&data&&<RotcStudentDashboard book={data} navigate={(next)=>void selectTab(next)}/>}
           {tab==="dashboard"&&boot.role==="teacher"&&<RotcDashboard stats={data as DashboardStats|null} year={boot.year}
             allCompanies={boot.company==="ทุกกองร้อย"} loading={loading} refresh={()=>void reload("dashboard",true)} onOpenDetail={setDetail}/>}
-
           {tab==="attendance"&&boot.role==="teacher"&&<Panel title="เช็กชื่อ นศท. ประจำวัน" side={<button className={altBtn} disabled={loading||busyAction||attendanceDirty||unitsLoading||!unitOptions.length||!filters.day||!filters.company||!filters.platoon||!filters.squad} onClick={()=>void loadAttendance()}>🔍 เรียกรายชื่อ</button>}>
             <fieldset disabled={loading||busyAction||attendanceDirty||unitsLoading||!unitOptions.length} className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Field title="วันที่"><input className={inputCls} type="date" value={filters.day} onChange={e=>{setAttendance(null);bulkOriginalRef.current=null;attendanceOriginalRef.current.clear();setFilters({...filters,day:e.target.value})}}/></Field>
@@ -1136,7 +1127,6 @@ export default function RotcPage(){
               </div></>}
             {!attendance&&!isAppMode&&<p className="mt-4 text-sm text-slate-600">เลือกวันที่และสังกัด จากนั้นกดเรียกรายชื่อ ข้อมูลไม่ถูกโหลดทั้งโรงเรียนโดยอัตโนมัติ</p>}
           </Panel>}
-
           {tab==="students"&&boot.role==="teacher"&&<Panel title="ทะเบียนนักศึกษาวิชาทหาร" side={<button className={btn} onClick={()=>setEditingStudent({...defaultStudent,company:boot.company==="ทุกกองร้อย"?"1":boot.company})}>+ เพิ่ม นศท.</button>}>
             <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 md:p-4">
               <h3 className="mb-3 text-sm font-black text-green-950">🔎 กรองทะเบียนก่อนดาวน์โหลด Excel</h3>
@@ -1179,7 +1169,6 @@ export default function RotcPage(){
               </tr>)}</tbody></table></div>
             <div className="mt-4 flex items-center justify-between text-sm"><span>ตรงตามตัวกรอง {data?.total??"–"} คน</span><div className="flex gap-2"><button className={altBtn} disabled={page===0} onClick={()=>{setChosen([]);setPage(page-1)}}>ก่อนหน้า</button><span className="p-2">หน้า {page+1}</span><button className={altBtn} disabled={(page+1)*50>=(data?.total||0)} onClick={()=>{setChosen([]);setPage(page+1)}}>ถัดไป</button></div></div>
           </Panel>}
-
           {tab==="activities"&&<Panel title={boot.role==="teacher"?(showActivityHistory?"กิจกรรมจิตอาสาทั้งหมด / ประวัติ":"ประกาศกิจกรรมจิตอาสา — รายการหลัก"):"กิจกรรมจิตอาสาที่เปิดรับสมัคร"} side={boot.role==="teacher"?<div className="flex flex-wrap gap-2">
             <button type="button" className={altBtn} aria-pressed={showActivityHistory} onClick={()=>setShowActivityHistory(v=>!v)}>{showActivityHistory?"← กลับรายการหลัก":`📚 ดูทุกกิจกรรม / ประวัติ (${Array.isArray(data)?data.length:0})`}</button>
             <button type="button" className={btn} onClick={()=>{setAudienceSearch("");setEditingActivity({...defaultActivity,activity_date:dayNow(),
@@ -1188,7 +1177,7 @@ export default function RotcPage(){
               audience_company:boot.company==="ทุกกองร้อย"?"":boot.company});}}>+ ประกาศกิจกรรม</button>
           </div>:undefined}>
             {boot.isAdmin&&<div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
-              <span className="text-sm font-bold text-amber-950">แก้ชื่อผู้ประกาศที่แสดงไม่ถูกต้อง: เลือกเฉพาะรายการที่ตรวจสอบแล้ว</span>
+              <span className="text-sm font-bold text-amber-950">แม่แอดมินกดปุ่ม &ldquo;แก้ไข&rdquo; ในแต่ละประกาศได้ทันที · แถบนี้ใช้เฉพาะเมื่อต้องการโอนชื่อผู้ประกาศ</span>
               <span className="text-sm text-amber-950">เลือกแล้ว {selectedAnnouncements.length} รายการ</span>
               <button type="button" className={altBtn} disabled={!selectedAnnouncements.length||busyAction} onClick={()=>void assignActivityOwner()}>
                 👤 แก้ผู้ประกาศรายการที่เลือก ({selectedAnnouncements.length})</button>
@@ -1209,7 +1198,7 @@ export default function RotcPage(){
               <div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><Pill status={act.status}/>{act.archived_at&&<span className="rounded-lg bg-slate-200 px-2 py-1 text-xs font-bold text-slate-800">ซ่อนจากรายการหลัก</span>}</div><span className={`text-xs font-semibold ${act.status==="OPEN"&&!act.archived_at?"text-white":"text-green-900"}`}>{minutesText(act.minutes)}</span></div>
               <h3 className={`mt-2 font-black ${act.status==="OPEN"&&!act.archived_at?"text-white":"text-slate-900"}`}>{act.title}</h3><p className={`mt-1 text-sm ${act.status==="OPEN"&&!act.archived_at?"text-emerald-50":"text-slate-700"}`}>{act.activity_date} · {act.location}</p>
               <p className={`mt-1 text-xs ${act.status==="OPEN"&&!act.archived_at?"text-emerald-50":"text-slate-700"}`}>
-                {act.audience_type==="YEAR"?`เฉพาะ นศท. ชั้นปีที่ ${act.audience_year} · ${act.audience_company?`กองร้อย ${act.audience_company}`:`กองร้อย ${act.audience_year} และ 4`}`:
+                {act.audience_type==="YEAR"?`เฉพาะ นศท. ชั้นปีที่ ${act.audience_year} · ${act.audience_company?`กองร้อย ${act.audience_company}`:"ทุกกองร้อย"}`:
                   act.audience_type==="INDIVIDUAL"?`เฉพาะรายชื่อที่เลือก ${act.audience_student_codes?.length||0} คน`:
                   act.audience_type==="SQUAD"?`กองร้อย ${act.audience_company} หมวด ${act.audience_platoon} หมู่ ${act.audience_squad}`:
                   act.audience_type==="PLATOON"?`กองร้อย ${act.audience_company} หมวด ${act.audience_platoon}`:
@@ -1236,7 +1225,7 @@ export default function RotcPage(){
               </>:<button type="button" className="rounded-xl bg-white px-4 py-2 text-sm font-black text-emerald-950 shadow hover:bg-emerald-100 disabled:opacity-50" disabled={busyAction||act.registered>=act.capacity} onClick={async()=>{if(!await saConfirm(`สมัครกิจกรรม ${act.title} หรือไม่?`))return;const r=await mutate({action:"signup",activityId:act.id});if(r)void reload("activities",true);}}>สมัครกิจกรรม</button>}</div>
             </div>)}{!loading&&Array.isArray(data)&&!data.some((act:Row)=>boot.role!=="teacher"||showActivityHistory||!act.archived_at)&&<div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-slate-700 md:col-span-2"><p>ไม่มีประกาศในรายการหลัก</p>{boot.role==="teacher"&&<button type="button" className="mt-3 font-bold text-green-800 underline" onClick={()=>setShowActivityHistory(true)}>เปิดดูทุกกิจกรรมและประวัติที่ซ่อน</button>}</div>}</div>
           </Panel>}
-
+          {/* === วางโค้ด ท่อนที่ 2/2 ต่อจากบรรทัดนี้ === */}
           {tab==="volunteers"&&<div className="space-y-4">
             {boot.role==="student"&&<Panel title="บันทึกจิตอาสาที่ทำด้วยตนเอง">
               <form className="grid gap-3 md:grid-cols-2" onSubmit={async e=>{e.preventDefault();const r=await mutate({...volForm,action:"selfVolunteer"});if(r){setVolForm({...defaultVolunteer,activity_date:dayNow()});void reload("volunteers",true);}}}>
@@ -1287,7 +1276,6 @@ export default function RotcPage(){
               <div className="mt-4 flex justify-between"><button className={altBtn} disabled={page===0} onClick={()=>{setChosen([]);setPage(page-1)}}>ก่อนหน้า</button><span className="p-2 text-sm">หน้า {page+1}</span><button className={altBtn} disabled={!Array.isArray(data)||data.length<100} onClick={()=>{setChosen([]);setPage(page+1)}}>ถัดไป</button></div>
             </Panel>
           </div>}
-
           {tab==="evaluations"&&boot.role==="teacher"&&<Panel title={`ผลประเมิน นศท. ภาคเรียนที่ ${evaluationSemester}`}>
             {!isAppMode&&<p className="mb-3 text-sm font-semibold text-slate-700">
               ประเมินเป็นรายภาคเรียน เทอม 1 นับกิจกรรมที่ตรวจผ่านลำดับ 1–5 และเทอม 2 นับลำดับ 6–10
@@ -1325,7 +1313,6 @@ export default function RotcPage(){
             {!loading&&!error&&data?.rows?.length===0&&<p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">ไม่มีรายชื่อในชั้นปีที่เลือก หรือยังไม่ได้กำหนดสิทธิ์ดูชั้นปีนี้</p>}
             <div className="mt-4 flex items-center justify-between"><span className="text-sm">{data?.total??0} คน · ประเมินภาคเรียนที่ {evaluationSemester}</span><div className="flex gap-2"><button className={altBtn} disabled={page===0||loading} onClick={()=>setPage(page-1)}>ก่อนหน้า</button><span className="p-2 text-sm">หน้า {page+1}</span><button className={altBtn} disabled={loading||(page+1)*50>=(data?.total||0)} onClick={()=>setPage(page+1)}>ถัดไป</button></div></div>
           </Panel>}
-
           {tab==="reports"&&boot.role==="teacher"&&<Panel title="รายงานการเข้าร่วมกิจกรรมจิตอาสา (Excel / CSV)">
             <Field title="เลือกกิจกรรม"><select className={inputCls} value={reportId} onChange={e=>{
               setReportId(e.target.value);setReportPreview(null);setReportPreviewError("");
@@ -1400,7 +1387,6 @@ export default function RotcPage(){
             </section>}
             {!isAppMode&&<p className="mt-3 text-xs text-slate-600">Excel (.xlsx) โหลดไลบรารีเฉพาะเมื่อกดดาวน์โหลด · การบันทึก PDF ใช้หน้าพิมพ์ของเบราว์เซอร์</p>}
           </Panel>}
-
           {tab==="instructors"&&boot.role==="teacher"&&boot.isAdmin&&<Panel title="จัดการครูผู้กำกับ นศท." side={<button className={btn} type="button" disabled={busyAction} onClick={()=>setEditingInstructor({...defaultInstructor})}>+ เพิ่มครูผู้กำกับ</button>}>
             {!isAppMode&&<p className="mb-3 text-sm text-slate-700">แอดมินสามารถกำหนดกองร้อยและเปิดหรือปิดสิทธิ์ได้ การเพิ่มอีเมลเพียงอย่างเดียวไม่ใช่การสร้างบัญชี Google Workspace ใหม่</p>}
             <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-sm"><thead className="bg-emerald-100"><tr><th className="p-3 text-left">ครูผู้กำกับ</th><th className="p-3 text-left">อีเมลโรงเรียน</th><th className="p-3 text-left">กองร้อย</th><th className="p-3 text-left">ชั้นปีที่ประเมิน</th><th className="p-3 text-left">สิทธิ์</th><th className="p-3">จัดการ</th></tr></thead><tbody>
@@ -1408,7 +1394,6 @@ export default function RotcPage(){
             </tbody></table></div>
             {!loading&&(!data?.rows||data.rows.length===0)&&<p className="mt-3 text-sm text-slate-700">ยังไม่มีครูผู้กำกับในทะเบียน</p>}
           </Panel>}
-
           {tab==="book"&&<Panel title={boot.role==="teacher"?"ประวัติและผลกิจกรรม นศท.":"ผลกิจกรรมของฉัน"} side={<button type="button" className={altBtn} onClick={()=>void reload("book",true)} disabled={loading||(boot.role==="teacher"&&bookCode.length!==5)}>↻ รีเฟรชข้อมูล</button>}>
             {boot.role==="teacher"&&<div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:p-4">
               <h3 className="font-black text-green-950">🔍 ค้นหานักศึกษาวิชาทหาร</h3>
@@ -1440,12 +1425,11 @@ export default function RotcPage(){
               <div className="rounded-xl bg-green-100 p-4"><h3 className="text-xl font-black text-green-950">{data.student.full_name}</h3><p className="text-sm text-green-950">รหัส {data.student.student_code} · ม.{data.student.grade_level}/{data.student.classroom} · กองร้อย {data.student.company} หมวด {data.student.platoon} หมู่ {data.student.squad}</p></div>
               <div className="rounded-xl border border-green-300 bg-green-50 p-4"><h3 className="font-black text-green-950">ผลประเมินรายภาคเรียน</h3><p className="mt-1 text-sm text-green-950">เลือกภาคเรียนด้านล่างเพื่อดูผลเฉพาะเทอมนั้น · ชั่วโมงรับรองรวมทุกกิจกรรม {minutesText(data.evaluation?.awardedMinutes||0)}</p></div>
               <RotcTermProgress book={data}/>
-              <div><h3 className="mb-2 font-black text-slate-900">สถิติการมาเรียน</h3><div className="grid grid-cols-2 gap-2 md:grid-cols-4">{["PRESENT","ABSENT","LEAVE","SICK"].map(status=><div key={status} className="rounded-xl border border-slate-200 p-3 text-center"><p className="text-xs text-slate-600">{label(status)}</p><strong className="text-2xl text-green-900">{data.attendanceSummary?.[status]||0}</strong></div>)}</div></div>
+              <div><h3 className="mb-2 font-black text-slate-900">สถิติการมาเรียน</h3><div className="grid grid-cols-2 gap-2 md:grid-cols-4">{["PRESENT","ABSENT","LEAVE","SICK"].map(status=><div key={status} className="rounded-xl border border-slate-200 p-3 text-center"><p className="text-xs text-slate-600">{label(status)}</p><strong className="text-2xl text-green-950">{data.attendanceSummary?.[status]||0}</strong></div>)}</div></div>
               <div><h3 className="mb-2 font-black text-slate-900">ประวัติเช็กชื่อ</h3>{(data.attendance||[]).length>0?<div className="max-h-60 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-100"><tr><th className="p-3 text-left">วันที่</th><th className="p-3 text-left">สถานะ</th></tr></thead><tbody>{data.attendance.map((a:Row,i:number)=><tr key={i} className="border-b"><td className="p-3">{Array.isArray(a.sa_rotc_sessions)?a.sa_rotc_sessions[0]?.session_date:a.sa_rotc_sessions?.session_date}</td><td className="p-3"><Pill status={a.status}/></td></tr>)}</tbody></table></div>:<p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">ยังไม่มีประวัติเช็กชื่อในปีการศึกษานี้</p>}</div>
               <div><h3 className="mb-2 font-black text-slate-900">ประวัติจิตอาสา</h3>{(data.volunteers||[]).length>0?<div className="max-h-80 space-y-2 overflow-y-auto">{data.volunteers.map((v:Row)=><div className="rounded-xl border border-slate-200 p-3" key={v.id}><p className="font-semibold text-slate-900">{v.activity_name}</p><p className="text-sm text-slate-700">{v.activity_date} · ขอ {minutesText(v.minutes_requested)} · รับรอง {v.minutes_awarded==null?"ยังไม่รับรอง":minutesText(v.minutes_awarded)}</p><div className="mt-2 flex gap-2"><Pill status={v.pre_status}/><Pill status={v.post_status}/></div></div>)}</div>:<p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">ยังไม่มีประวัติจิตอาสาในปีการศึกษานี้</p>}</div>
             </div>}
           </Panel>}
-
           {editingInstructor&&boot.role==="teacher"&&boot.isAdmin&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="จัดการครูผู้กำกับ">
             <div className="w-full max-w-lg space-y-3 rounded-2xl bg-white p-5 shadow-2xl">
               <h3 className="text-xl font-black text-slate-900">จัดการบัญชีครูผู้กำกับ</h3>
@@ -1460,7 +1444,6 @@ export default function RotcPage(){
               <p className="text-xs text-slate-600">เมื่อเปลี่ยนสิทธิ์ ครูต้องเปิดหน้าใหม่หรือเข้าสู่ระบบใหม่เพื่อรับสิทธิ์ล่าสุด</p>
               <div className="flex justify-end gap-2"><button className={altBtn} type="button" onClick={()=>setEditingInstructor(null)}>ยกเลิก</button><button className={btn} type="button" disabled={busyAction} onClick={()=>void saveInstructor()}>บันทึกครูผู้กำกับ</button></div>
             </div></div>}
-
           {editingStudent&&boot.role==="teacher"&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="แก้ไขทะเบียน นศท.">
             <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-2xl bg-white p-5 shadow-2xl"><h3 className="mb-4 text-xl font-black">ข้อมูลนักศึกษาวิชาทหาร</h3><div className="grid grid-cols-2 gap-3">
               {([["student_code","รหัส นศท. 5 หลัก"],["full_name","ชื่อ-สกุล"],["grade_level","ระดับชั้น"],["classroom","ห้อง"],["class_no","เลขที่"],["company","กองร้อย"],["platoon","หมวด"],["squad","หมู่"]] as const).map(([key,title])=><Field key={key} title={title}><input className={inputCls} value={editingStudent[key]||""} maxLength={key==="student_code"?5:160} disabled={key==="student_code"&&Boolean(editingStudent.created_at)} onChange={e=>setEditingStudent({...editingStudent,[key]:e.target.value})}/></Field>)}
@@ -1468,10 +1451,9 @@ export default function RotcPage(){
                 <option value="">ยังไม่ระบุ</option>{[1,2,3].map(y=><option key={y} value={y}>นศท. ชั้นปีที่ {y}</option>)}
               </select></Field>
             </div><div className="mt-5 flex justify-end gap-2"><button className={altBtn} onClick={()=>setEditingStudent(null)}>ยกเลิก</button><button className={btn} disabled={busyAction} onClick={()=>void saveStudent()}>บันทึก</button></div></div></div>}
-
           {editingActivity&&boot.role==="teacher"&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="แก้ไขประกาศจิตอาสา">
             <div className="max-h-[90vh] w-full max-w-xl overflow-auto rounded-2xl bg-white p-5 shadow-2xl"><h3 className="mb-2 text-xl font-black">ประกาศกิจกรรมจิตอาสา</h3>
-              <p className="mb-3 rounded-lg bg-emerald-50 p-3 text-xs font-bold text-emerald-950">แก้ประกาศที่เผยแพร่แล้วได้สำหรับเจ้าของประกาศหรือแอดมิน · หากมีผู้สมัครที่อนุมัติแล้ว ประวัติเดิมจะไม่ถูกแก้ย้อนหลัง · การเปลี่ยนเป้าหมายต้องไม่ตัดสิทธิ์ผู้สมัครที่มีอยู่</p><div className="grid grid-cols-2 gap-3">
+              <p className="mb-3 rounded-lg bg-emerald-50 p-3 text-xs font-bold text-emerald-950">ผู้ประกาศและแม่แอดมิน (แอดมินหลัก) แก้ไขประกาศได้ทุกเมื่อแม้มีผู้สมัครแล้ว · รายการที่อนุมัติแล้วจะคงประวัติเดิมไว้ ไม่ถูกแก้ย้อนหลัง</p><div className="grid grid-cols-2 gap-3">
               <div className="col-span-2"><Field title="ชื่อกิจกรรม"><input className={inputCls} required value={editingActivity.title} onChange={e=>setEditingActivity({...editingActivity,title:e.target.value})}/></Field></div>
               <Field title="ประเภท"><select className={inputCls} value={editingActivity.activity_type} onChange={e=>setEditingActivity({...editingActivity,activity_type:e.target.value})}><option value="INTERNAL">ภายในโรงเรียน</option><option value="EXTERNAL">ภายนอกโรงเรียน</option></select></Field>
               <Field title="วันที่จัด"><input className={inputCls} type="date" value={editingActivity.activity_date} onChange={e=>setEditingActivity({...editingActivity,activity_date:e.target.value})}/></Field>
@@ -1490,7 +1472,7 @@ export default function RotcPage(){
                     audience_platoon:"",audience_squad:"",audience_student_codes:mode==="INDIVIDUAL"?editingActivity.audience_student_codes||[]:[]});
                 }}>
                   <option value="ALL">ทั่วไป — ทุกกองร้อย</option>
-                  <option value="YEAR">เฉพาะชั้นปี นศท. 1–3 (รวมกองร้อย 4)</option>
+                  <option value="YEAR">เฉพาะชั้นปี นศท. 1–3 (รองรับทุกชั้น ม.4–ม.6)</option>
                   <option value="COMPANY">เฉพาะกองร้อย</option>
                   <option value="PLATOON">เฉพาะกองร้อยและหมวด</option>
                   <option value="SQUAD">เฉพาะกองร้อย หมวด และหมู่</option>
@@ -1500,40 +1482,32 @@ export default function RotcPage(){
                   <Field title="ชั้นปี นศท. ที่รับประกาศ"><select className={inputCls} value={editingActivity.audience_year||""}
                     onChange={e=>{
                       const nextYear=Number(e.target.value);
-                      const allowed=[String(nextYear),"4"];
                       const currentCompany=String(editingActivity.audience_company||"");
-                      const nextCompany=currentCompany&&!allowed.includes(currentCompany)
-                        ?(boot.company==="ทุกกองร้อย"?"":boot.company):currentCompany;
+                      const nextCompany=boot.company==="ทุกกองร้อย"?currentCompany:boot.company;
                       setEditingActivity({...editingActivity,audience_year:nextYear,
                         audience_company:nextCompany,company:nextCompany||"ทุกกองร้อย"});
                     }}>
-                    {[1,2,3].filter(y=>boot.company==="ทุกกองร้อย"||boot.company==="4"||boot.company===String(y))
-                      .map(y=><option key={y} value={y}>ชั้นปีที่ {y}</option>)}
+                    {[1,2,3].map(y=><option key={y} value={y}>นศท. ชั้นปีที่ {y}</option>)}
                   </select></Field>
                   <Field title="ขอบเขตกองร้อย"><select className={inputCls} value={editingActivity.audience_company||"ทุกกองร้อย"}
                     onChange={e=>setEditingActivity({...editingActivity,
                       audience_company:e.target.value==="ทุกกองร้อย"?"":e.target.value,
                       company:e.target.value})}>
-                    {boot.company==="ทุกกองร้อย"&&<option value="ทุกกองร้อย">ทั้งหมด (กองร้อย {editingActivity.audience_year} ชาย + กองร้อย 4 หญิง)</option>}
-                    {[String(editingActivity.audience_year),"4"].filter((co,index,list)=>list.indexOf(co)===index
-                      && (boot.company==="ทุกกองร้อย"||co===boot.company))
-                      .map(co=><option key={co} value={co}>กองร้อย {co} ({co==="4"?`หญิงปี ${editingActivity.audience_year}`:`ชายปี ${editingActivity.audience_year}`})</option>)}
+                    {boot.company==="ทุกกองร้อย"&&<option value="ทุกกองร้อย">ทุกกองร้อย (รวมทุกชั้น ม.4–ม.6 ที่เรียนปี {editingActivity.audience_year})</option>}
+                    {(boot.company==="ทุกกองร้อย"?["1","2","3","4"]:[boot.company]).map(co=><option key={co} value={co}>เฉพาะกองร้อย {co}</option>)}
                   </select></Field>
                   {(()=>{
-                    const allowed=[String(editingActivity.audience_year),"4"];
                     const matches=audienceStudents.filter(st=>Number(st.training_year)===Number(editingActivity.audience_year)
-                      && allowed.includes(String(st.company))
-                      && (!editingActivity.audience_company||st.company===editingActivity.audience_company));
-                    const anomalies=audienceStudents.filter(st=>Number(st.training_year)===Number(editingActivity.audience_year)
-                      && !allowed.includes(String(st.company)));
+                      && (!editingActivity.audience_company||editingActivity.audience_company==="ทุกกองร้อย"||String(st.company)===String(editingActivity.audience_company)));
                     const groupCounts=[...new Set(matches.map(st=>String(st.company)))].sort((a,b)=>a.localeCompare(b,"th",{numeric:true}))
-                      .map(co=>`กองร้อย ${co}: ${matches.filter(st=>st.company===co).length} คน`);
+                      .map(co=>`กองร้อย ${co}: ${matches.filter(st=>String(st.company)===co).length} คน`);
+                    const gradeCounts=[...new Set(matches.map(st=>String(st.grade_level||"")))].filter(Boolean).sort((a,b)=>a.localeCompare(b,"th",{numeric:true}))
+                      .map(gr=>`ม.${gr}: ${matches.filter(st=>String(st.grade_level)===gr).length} คน`);
                     return <p className="rounded-lg border border-emerald-200 bg-white p-3 text-sm font-semibold text-green-950 sm:col-span-2">
-                      {audienceLoading?"กำลังตรวจจำนวนผู้รับ…":`เป้าหมายชั้นปีที่ ${editingActivity.audience_year}: ${matches.length} คน`}
-                      {!audienceLoading&&groupCounts.length>0&&<span className="mt-1 block text-xs text-slate-700">{groupCounts.join(" · ")}</span>}
-                      {!audienceLoading&&matches.length===0&&<span className="mt-1 block text-xs text-red-700">ไม่พบรายชื่อที่ตรงชั้นปีและกองร้อย กรุณาตรวจทะเบียนก่อนบันทึก</span>}
-                      {!audienceLoading&&anomalies.length>0&&<span className="mt-1 block text-xs text-amber-900">พบ {anomalies.length} รายการชั้นปี/กองร้อยไม่ตรงโครงสร้างโรงเรียน จึงไม่รวมในผู้รับ กรุณาตรวจทะเบียน</span>}
-                      <span className="mt-1 block text-xs font-normal text-slate-600">กองร้อย 1=ชายปี 1, 2=ชายปี 2, 3=ชายปี 3, 4=หญิงคละปี 1–3 · ใช้ชั้นปีจากทะเบียนจริง · ประกาศเดิมที่มีผู้สมัครแล้วอาจมีข้อจำกัดการเปลี่ยนเป้าหมาย</span>
+                      {audienceLoading?"กำลังตรวจจำนวนผู้รับ…":`เป้าหมาย นศท. ชั้นปีที่ ${editingActivity.audience_year}: ${matches.length} คน (รวมทุกชั้น ม.4–ม.6 ที่เรียนชั้นปีนี้)`}
+                      {!audienceLoading&&groupCounts.length>0&&<span className="mt-1 block text-xs text-slate-700">{groupCounts.join(" · ")}{gradeCounts.length>0?` (${gradeCounts.join(", ")})`:""}</span>}
+                      {!audienceLoading&&matches.length===0&&<span className="mt-1 block text-xs text-red-700">ไม่พบรายชื่อ นศท. ชั้นปีที่ {editingActivity.audience_year} ในขอบเขตกองร้อยที่เลือก</span>}
+                      <span className="mt-1 block text-xs font-normal text-slate-600">ยึดตาม “ชั้นปี นศท.” ในทะเบียนเป็นหลัก (รองรับ ม.5–ม.6 ที่เรียนช้าครบทุกคน) · ผู้ประกาศและแม่แอดมินแก้ไขได้ตลอดเวลา</span>
                     </p>;
                   })()}
                 </div>}
@@ -1602,10 +1576,8 @@ export default function RotcPage(){
               </div>
               <Field title="สถานะ"><select className={inputCls} value={editingActivity.status} onChange={e=>setEditingActivity({...editingActivity,status:e.target.value})}><option value="OPEN">เปิดรับสมัคร</option><option value="CLOSED">ปิดรับสมัคร</option></select></Field>
             </div><div className="mt-5 flex justify-end gap-2"><button className={altBtn} onClick={()=>setEditingActivity(null)}>ยกเลิก</button><button className={btn} disabled={busyAction} onClick={()=>void saveActivity()}>บันทึกกิจกรรม</button></div></div></div>}
-
           {detail&&boot.role==="teacher"&&tab==="dashboard"&&data&&<DashboardDetail detail={detail} stats={data as DashboardStats}
             close={()=>setDetail(null)} navigate={(next,filter)=>void selectTab(next,filter||"")}/>}
-
           {uploadId&&boot.role==="student"&&<div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="อัปโหลดหลักฐาน"><div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
             <h3 className="mb-3 text-xl font-black">📷 ส่งภาพหลักฐานจิตอาสา</h3><p className="mb-3 text-sm text-slate-700">ครั้งละไม่เกิน 5 ภาพ JPG, PNG หรือ WebP ภาพละไม่เกิน 5 MB</p>
             <input type="file" className={inputCls} accept="image/jpeg,image/png,image/webp" multiple onChange={e=>setFiles(Array.from(e.target.files||[]))}/>
