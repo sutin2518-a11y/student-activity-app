@@ -354,6 +354,9 @@ export default function RotcPage(){
   reportSelectedRef.current=reportId;
   const [files,setFiles]=useState<File[]>([]);
   const [uploadId,setUploadId]=useState("");
+  const [evidenceMap,setEvidenceMap]=useState<Record<string,{url:string;viewUrl?:string}[]>>({});
+  const [evidenceLoadingId,setEvidenceLoadingId]=useState("");
+
   const [busyAction,setBusyAction]=useState(false);
   const userRef=useRef("");
   const cacheRef=useRef(new Map<string,{at:number;value:any}>());
@@ -775,18 +778,38 @@ export default function RotcPage(){
     if(answer)void reload("volunteers",true);
   };
 
-  const openEvidence=async(id:string)=>{
+    const openEvidence=async(id:string,inlineOnly=false)=>{
+    const renderPopup=(items:{url:string;viewUrl?:string}[])=>{
+      const esc=(s:string)=>s.replace(/&/g,"&amp;").replace(/"/g,"&quot;");
+      const html=items.map((x,i)=>{
+        const imgUrl=esc(x.url);
+        const linkUrl=esc(x.viewUrl||x.url);
+        return `<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><span style="font-size:12px;font-weight:bold;color:#14532d">ภาพหลักฐานที่ ${i+1}</span><a target="_blank" rel="noopener noreferrer" href="${linkUrl}" style="font-size:12px;color:#1d4ed8;text-decoration:underline">เปิดไฟล์ต้นฉบับ / Drive ↗</a></div><a target="_blank" rel="noopener noreferrer" href="${linkUrl}"><img src="${imgUrl}" referrerpolicy="no-referrer" alt="หลักฐานที่ ${i+1}" style="width:100%;max-height:420px;object-fit:contain;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc"/></a></div>`;
+      }).join("");
+      return Swal.fire({title:"ภาพหลักฐานกิจกรรม",width:680,html:`<div style="max-height:70vh;overflow:auto;text-align:left">${html}</div>`,confirmButtonText:"ปิด"});
+    };
     try{
+      if(evidenceMap[id]?.length){
+        if(!inlineOnly)await renderPopup(evidenceMap[id]);
+        return;
+      }
+      setEvidenceLoadingId(id);
       const {data:{session}}=await supabase.auth.getSession();
       if(!session)throw new Error("กรุณาเข้าสู่ระบบ");
       const response=await fetch(`/api/rotc/evidence?id=${encodeURIComponent(id)}`,{headers:{Authorization:`Bearer ${session.access_token}`},cache:"no-store"});
       const body=await response.json();
       if(!response.ok)throw new Error(body.error||"เปิดหลักฐานไม่ได้");
-      if(!body.images?.length)return Swal.fire("ยังไม่มีภาพหลักฐาน","นักเรียนยังไม่ได้แนบภาพ","info");
-      const list=(body.images as {url:string}[]).map((x,i)=>`<a target="_blank" rel="noopener noreferrer" href="${x.url.replace(/&/g,"&amp;").replace(/"/g,"&quot;")}" style="display:block;padding:8px;margin:6px;background:#e8f5e9;border-radius:10px;color:#14532d">ดูภาพหลักฐานที่ ${i+1}</a>`).join("");
-      await Swal.fire({title:"หลักฐานกิจกรรม",html:list,confirmButtonText:"ปิด"});
-    }catch(e){await Swal.fire("เปิดหลักฐานไม่สำเร็จ",friendly(e),"error");}
+      const items=((body.images||[]) as {url:string;viewUrl?:string}[]).filter(x=>x?.url);
+      if(!items.length){
+        if(!inlineOnly)await Swal.fire("ยังไม่มีภาพหลักฐาน","นักเรียนยังไม่ได้แนบภาพ","info");
+        return;
+      }
+      setEvidenceMap(prev=>({...prev,[id]:items}));
+      if(!inlineOnly)await renderPopup(items);
+    }catch(e){if(!inlineOnly)await Swal.fire("เปิดหลักฐานไม่สำเร็จ",friendly(e),"error");}
+    finally{setEvidenceLoadingId("");}
   };
+
 
   const submitEvidence=async()=>{
     if(!uploadId||!files.length)return;
@@ -1236,10 +1259,12 @@ export default function RotcPage(){
                 <Field title="จำนวนชั่วโมง"><input type="number" min="0.5" max="24" step="0.5" className={inputCls} value={volForm.minutes/60} onChange={e=>setVolForm({...volForm,minutes:Math.round(Number(e.target.value)*60)})}/></Field>
                 <div className="flex items-end"><button disabled={busyAction} className={btn}>ส่งขออนุมัติ</button></div>
               </form></Panel>}
-            <Panel title={boot.role==="teacher"?"อนุมัติและตรวจหลักฐานจิตอาสา":"ประวัติกิจกรรมของฉัน"} side={boot.role==="teacher"?<div className="flex flex-wrap items-center gap-2">
+                        <Panel title={boot.role==="teacher"?"อนุมัติและตรวจหลักฐานจิตอาสา":"ประวัติกิจกรรมของฉัน"} side={boot.role==="teacher"?<div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-bold text-green-950" role="status">เลือกแล้ว {chosen.length} รายการ</span>
               <button type="button" className={btn} disabled={!chosen.length||busyAction||loading} onClick={()=>void bulkApprove("APPROVED")}>✓ อนุมัติที่เลือก ({chosen.length})</button>
-              <button type="button" className={altBtn} disabled={!chosen.length||busyAction||loading} onClick={()=>void bulkApprove("REJECTED")}>✕ ไม่อนุมัติ ({chosen.length})</button></div>:undefined}>
+              <button type="button" className={altBtn} disabled={!chosen.length||busyAction||loading} onClick={()=>void bulkApprove("REJECTED")}>✕ ไม่อนุมัติ ({chosen.length})</button>
+              <a href="https://drive.google.com/drive/folders/1MYAO8S5W-aYhb-mmqpONFzsc3dr7vbxM" target="_blank" rel="noopener noreferrer" className={altBtn}>📂 โฟลเดอร์รูป Drive</a>
+            </div>:undefined}>
               {boot.role==="teacher"&&<div className="mb-4 max-w-sm"><Field title="กรองสถานะรายการจิตอาสา"><select className={inputCls} aria-label="กรองสถานะจิตอาสา" value={volunteerFilter}
                 onChange={e=>{setPage(0);setChosen([]);setVolunteerFilter(e.target.value)}}>
                 <option value="">ทุกรายการ</option><option value="PENDING">รออนุมัติ</option><option value="APPROVED">อนุมัติแล้ว</option>
@@ -1257,25 +1282,65 @@ export default function RotcPage(){
                   onClick={()=>setChosen([])}>ยกเลิกการเลือกทั้งหมด</button>
                 <span className="text-xs font-semibold text-slate-700">เลือกแล้ว {selectedCount}/{selectableIds.length} · เฉพาะรายการที่เห็นในหน้านี้ ไม่รวมหน้าถัดไป</span>
               </div>}
-              <div className="space-y-3">{(Array.isArray(data)?data:[]).map((r:Row)=><div key={r.id} className="rounded-xl border border-slate-200 p-3">
-                <div className="flex items-start gap-2">{boot.role==="teacher"&&r.pre_status==="PENDING"&&<input type="checkbox" aria-label={`เลือกรายการ ${r.activity_name}`} className="mt-1 size-5" checked={chosen.includes(r.id)} onChange={e=>setChosen(p=>e.target.checked?[...p,r.id]:p.filter(x=>x!==r.id))}/>}
-                  <div className="min-w-0 flex-1"><strong>{r.activity_name}</strong><p className="text-sm text-slate-700">{boot.role==="teacher"?`${r.student_name} (${r.student_code}) · `:""}{r.activity_date} · {minutesText(r.minutes_requested)}</p>
-                    <div className="mt-1 flex flex-wrap gap-2"><Pill status={r.pre_status}/><Pill status={r.post_status}/>{(r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0)>0&&<span className="text-xs text-slate-600">📷 {(r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0)} ภาพ</span>}</div>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {boot.role==="teacher"&&<><button className={altBtn} disabled={r.pre_status!=="PENDING"||busyAction} onClick={()=>void bulkApprove("APPROVED",[r.id])}>อนุมัติ</button><button className={altBtn} disabled={r.pre_status!=="PENDING"||busyAction} onClick={()=>void bulkApprove("REJECTED",[r.id])}>ปฏิเสธ</button><button className={altBtn} disabled={r.pre_status!=="APPROVED"||r.post_status!=="REVIEW"||busyAction} onClick={()=>void evaluate(r)}>ประเมินชั่วโมงจริง</button>
-                      {boot.isAdmin&&<><button className={altBtn} disabled={busyAction} type="button" onClick={()=>void correctReview(r)}>✏️ แก้ไขผลย้อนหลัง</button>
-                        <button className={altBtn} disabled={busyAction} type="button" onClick={()=>void showReviewAudit(r)}>📋 ประวัติแก้ไข</button></>}
-                      </>}
-                      {((r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0)>0)&&<button className={altBtn} onClick={()=>void openEvidence(r.id)}>ดูหลักฐาน</button>}
-                      {boot.role==="student"&&r.pre_status==="APPROVED"&&!["PASSED","FAILED"].includes(r.post_status)&&<button className={altBtn} onClick={()=>{setUploadId(r.id);setFiles([]);}}>📷 ส่งภาพหลักฐาน</button>}
+              <div className="space-y-3">{(Array.isArray(data)?data:[]).map((r:Row)=>{
+                const directImgs:{url:string;viewUrl?:string}[]=[
+                  ...(Array.isArray(r.evidence_paths)?r.evidence_paths:[])
+                    .filter((p:unknown):p is string=>typeof p==="string"&&(p.startsWith("gdrive:")||/^https:\/\/(drive\.google\.com|docs\.google\.com)\//i.test(p)))
+                    .map((p:string)=>{
+                      if(p.startsWith("gdrive:")){
+                        const dId=p.slice(7).trim();
+                        return {url:`https://drive.google.com/thumbnail?id=${encodeURIComponent(dId)}&sz=w800`,viewUrl:`https://drive.google.com/file/d/${encodeURIComponent(dId)}/view`};
+                      }
+                      return {url:p,viewUrl:p};
+                    }),
+                  ...(Array.isArray(r.legacy_evidence_urls)?r.legacy_evidence_urls:[])
+                    .filter((u:unknown):u is string=>typeof u==="string"&&/^https:\/\/(drive\.google\.com|docs\.google\.com)\//i.test(u))
+                    .map((u:string)=>({url:u,viewUrl:u})),
+                ];
+                const shownImgs=evidenceMap[r.id]?.length?evidenceMap[r.id]:directImgs;
+                const totalImgs=(r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0);
+
+                return <div key={r.id} className="rounded-xl border border-slate-200 p-3">
+                  <div className="flex items-start gap-2">{boot.role==="teacher"&&r.pre_status==="PENDING"&&<input type="checkbox" aria-label={`เลือกรายการ ${r.activity_name}`} className="mt-1 size-5" checked={chosen.includes(r.id)} onChange={e=>setChosen(p=>e.target.checked?[...p,r.id]:p.filter(x=>x!==r.id))}/>}
+                    <div className="min-w-0 flex-1">
+                      <strong>{r.activity_name}</strong>
+                      <p className="text-sm text-slate-700">
+                        {boot.role==="teacher"?`${r.student_name} (${r.student_code}) · `:""}
+                        {r.activity_date} · 📍 {r.location||"ไม่ระบุสถานที่"} · {minutesText(r.minutes_requested)}
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-2">
+                        <Pill status={r.pre_status}/><Pill status={r.post_status}/>
+                        {totalImgs>0&&<span className="rounded-lg bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-900">📷 ส่งรูปแล้ว {totalImgs} ภาพ</span>}
+                      </div>
+                      {shownImgs.length>0&&<div className="mt-2.5 flex flex-wrap gap-2">
+                        {shownImgs.map((img,idx)=><button key={idx} type="button" onClick={()=>void openEvidence(r.id,false)}
+                          className="overflow-hidden rounded-xl border border-emerald-300 bg-slate-50 shadow-sm hover:opacity-90">
+                          <img src={img.url} referrerPolicy="no-referrer" alt={`หลักฐาน ${idx+1}`} className="h-24 w-28 object-cover"/>
+                        </button>)}
+                      </div>}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {boot.role==="teacher"&&<><button className={altBtn} disabled={r.pre_status!=="PENDING"||busyAction} onClick={()=>void bulkApprove("APPROVED",[r.id])}>อนุมัติ</button><button className={altBtn} disabled={r.pre_status!=="PENDING"||busyAction} onClick={()=>void bulkApprove("REJECTED",[r.id])}>ปฏิเสธ</button><button className={altBtn} disabled={r.pre_status!=="APPROVED"||r.post_status!=="REVIEW"||busyAction} onClick={()=>void evaluate(r)}>ประเมินชั่วโมงจริง</button>
+                        {boot.isAdmin&&<><button className={altBtn} disabled={busyAction} type="button" onClick={()=>void correctReview(r)}>✏️ แก้ไขผลย้อนหลัง</button>
+                          <button className={altBtn} disabled={busyAction} type="button" onClick={()=>void showReviewAudit(r)}>📋 ประวัติแก้ไข</button></>}
+                        </>}
+                        {totalImgs>0&&<>
+                          {shownImgs.length<totalImgs&&<button type="button" className={altBtn} disabled={evidenceLoadingId===r.id} onClick={()=>void openEvidence(r.id,true)}>
+                            {evidenceLoadingId===r.id?"กำลังโหลดรูป…":"🖼️ แสดงรูปในหน้านี้"}
+                          </button>}
+                          <button type="button" className={altBtn} onClick={()=>void openEvidence(r.id,false)}>🔍 ขยายดูภาพหลักฐาน</button>
+                        </>}
+                        {boot.role==="student"&&r.pre_status==="APPROVED"&&!["PASSED","FAILED"].includes(r.post_status)&&<button className={altBtn} onClick={()=>{setUploadId(r.id);setFiles([]);}}>📷 ส่งภาพหลักฐาน</button>}
+                      </div>
                     </div>
                   </div>
-                </div></div>)}
+                </div>;
+              })}
                 {!loading&&(!Array.isArray(data)||data.length===0)&&<p className="text-sm text-slate-600">ยังไม่มีรายการจิตอาสา</p>}
               </div>
               <div className="mt-4 flex justify-between"><button className={altBtn} disabled={page===0} onClick={()=>{setChosen([]);setPage(page-1)}}>ก่อนหน้า</button><span className="p-2 text-sm">หน้า {page+1}</span><button className={altBtn} disabled={!Array.isArray(data)||data.length<100} onClick={()=>{setChosen([]);setPage(page+1)}}>ถัดไป</button></div>
             </Panel>
           </div>}
+
           {tab==="evaluations"&&boot.role==="teacher"&&<Panel title={`ผลประเมิน นศท. ภาคเรียนที่ ${evaluationSemester}`}>
             {!isAppMode&&<p className="mb-3 text-sm font-semibold text-slate-700">
               ประเมินเป็นรายภาคเรียน เทอม 1 นับกิจกรรมที่ตรวจผ่านลำดับ 1–5 และเทอม 2 นับลำดับ 6–10
