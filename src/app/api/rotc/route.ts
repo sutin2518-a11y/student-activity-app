@@ -8,12 +8,9 @@ const uuid=(value:unknown)=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-
 const nonempty=(value:unknown,max=200)=>clean(value).length>0&&clean(value).length<=max;
 
 type StudentFilter={grade?:string;company?:string;platoon?:string;squad?:string;search?:string};
-// The term RPC is untyped in supabase-js; declare its known fields so Map.get()
-// retains its result type under strict TypeScript checking (Next.js build).
 type RotcTermProgress={student_code:string;year_passed:boolean;[key:string]:unknown};
 type RotcEvaluationOwner={student_code:string;company:string;training_year:number|null};
 const studentColumns="academic_year,student_code,full_name,grade_level,classroom,class_no,company,platoon,squad,training_year,email,created_at";
-// SA55.10.10: centralized audience rules. Signup is rechecked atomically by SQL.
 type RotcAudience="ALL"|"COMPANY"|"PLATOON"|"SQUAD"|"INDIVIDUAL"|"YEAR";
 const audiences:RotcAudience[]=["ALL","COMPANY","PLATOON","SQUAD","INDIVIDUAL","YEAR"];
 
@@ -23,7 +20,6 @@ function allowedActivity(a:any,student:any):boolean {
   const company=String(a.audience_company||(a.company!=="ทุกกองร้อย"?a.company:""));
   if(mode==="ALL")return true;
   if(mode==="INDIVIDUAL")return Array.isArray(a.audience_student_codes)&&a.audience_student_codes.includes(student.student_code);
-  // โหมด YEAR ยึดตาม training_year (1–3) เป็นหลัก รองรับ นศท. เรียนช้าครบทุกกองร้อย (1–4)
   if(mode==="YEAR")return [1,2,3].includes(Number(a.audience_year)) &&
     Number(student.training_year)===Number(a.audience_year) &&
     (!a.audience_company || a.audience_company==="ทุกกองร้อย" || a.audience_company===student.company);
@@ -38,7 +34,6 @@ function scopedStudentQuery(actor:RotcActor,filters:StudentFilter={},withCount=f
   let q=actor.db.from("sa_rotc_students")
     .select(studentColumns,withCount?{count:"exact"}:undefined)
     .eq("academic_year",actor.year);
-  // Never trust browser-supplied company: every list/export is scoped again on the server.
   if(!actor.isAdmin&&actor.company!=="ทุกกองร้อย")q=q.eq("company",actor.company);
   if(filters.company&&filters.company!=="ทุกกองร้อย")q=q.eq("company",filters.company);
   if(filters.grade)q=q.eq("grade_level",filters.grade);
@@ -64,7 +59,6 @@ async function studentList(actor:RotcActor,page=0,filters:StudentFilter={}){
   const r=await scopedStudentQuery(actor,filters,true).order("student_code").range(page*limit,page*limit+limit-1);
   return {rows:dbResult(r.data,r.error)||[],total:r.count||0,page};
 }
-// Export all matching records with stable pagination; never silently truncate to the UI page size.
 async function allScopedStudents(actor:RotcActor,filters:StudentFilter={}){
   const rows:Record<string,any>[]=[];
   const batch=500;
@@ -112,8 +106,6 @@ async function getBook(actor:RotcActor,code:string){
   return {student,termProgress,attendance:records,attendanceSummary:totals.attendance||{PRESENT:0,ABSENT:0,LEAVE:0,SICK:0},volunteers:volunteerRows,
     evaluation:{completed,threshold:10,passed:Boolean(termProgress?.year_passed),awardedMinutes:Number(totals.awardedMinutes)||0}};
 }
-// Keep semester-specific display fields in sync with the ROTC term-progress RPC.
-// Semester 1 = approved activities #1-5; semester 2 = #6-10 (regardless of date).
 function semesterEvaluationRow(student:Record<string,unknown>,progress:RotcTermProgress,semester:1|2){
   const term_counted=Number(semester===1?progress.term1_counted:progress.term2_counted)||0;
   const term_minutes=Number(semester===1?progress.term1_minutes:progress.term2_minutes)||0;
@@ -161,7 +153,6 @@ export async function GET(request:NextRequest){
       return send({rows,total:rows.length,year});
     }
     if(view==="bookCandidates"){
-      // Teacher-only, scoped to the instructor's company. No direct browser DB access.
       requireTeacher(actor);
       const term=clean(params.get("q")).replace(/[%,().]/g,"").slice(0,60);
       let q=actor.db.from("sa_rotc_students")
@@ -189,7 +180,7 @@ export async function GET(request:NextRequest){
       if(!actor.isAdmin)throw new RotcError("เฉพาะผู้ดูแลระบบ นศท.",403);
       const id=clean(params.get("id"));
       if(!uuid(id))throw new RotcError("รหัสรายการไม่ถูกต้อง");
-      await volunteer(actor,id); // Verify student/company scope before exposing history.
+      await volunteer(actor,id);
       const r=await actor.db.from("sa_rotc_review_audit")
         .select("id,changed_at,actor_email,reason,before_data,after_data")
         .eq("academic_year",year).eq("volunteer_id",id)
@@ -220,7 +211,6 @@ export async function GET(request:NextRequest){
     }
     if(view==="audienceOptions"){
       requireTeacher(actor);
-      // แอดมินดึงตัวเลือกได้ครบทุกกองร้อยเพื่อให้แก้ไขประกาศของครูผู้กำกับท่านอื่นได้ทุกโหมด
       const units=new Map<string,{company:string;platoon:string;squad:string}>();
       const students:{student_code:string;full_name:string;grade_level:string;training_year:number|null;company:string;platoon:string;squad:string}[]=[];
       for(let offset=0;offset<10000;offset+=500){
@@ -242,7 +232,6 @@ export async function GET(request:NextRequest){
       let q=actor.db.from("sa_rotc_activities").select("*").eq("academic_year",year);
       if(actor.role==="student")q=q.eq("status","OPEN").is("archived_at",null).in("company",[actor.company,"ทุกกองร้อย"]);
       else if(!actor.isAdmin&&actor.company!=="ทุกกองร้อย")q=q.in("company",[actor.company,"ทุกกองร้อย"]);
-      // Imported activities share the same transaction timestamp; use the event date as the secondary order.
       const r=await q.order("created_at",{ascending:false}).order("activity_date",{ascending:false}).order("id",{ascending:false}).limit(1000);
       const rows=dbResult(r.data,r.error)||[];
       const result=await actor.db.rpc("sa_rotc_activity_counts",{p_year:year});
@@ -254,7 +243,6 @@ export async function GET(request:NextRequest){
         const canManage=actor.role==="teacher"&&(actor.isAdmin||clean(a.announced_by||a.created_by).toLowerCase()===actorEmailLower);
         return {
           ...a,
-          // Other instructors may view announcement metadata, not the private selection of student IDs.
           audience_student_codes:canManage?a.audience_student_codes:[],
           can_manage:canManage,
           registered:counts[a.id]||0,
@@ -280,6 +268,94 @@ export async function GET(request:NextRequest){
       }
       return send(rows.map((r:any)=>({...r,student_name:names[r.student_code]||r.student_code})));
     }
+    if(view==="manageVolunteers"){
+      // สำหรับเมนูประเมินจิตอาสาโดยตรง และ เมนูลบจิตอาสารายบุคคล ของ ผกท.
+      requireTeacher(actor);
+      const page=limitPage(params.get("page"));
+      const activityId=clean(params.get("activityId"));
+      const companyParam=clean(params.get("company"));
+      const stage=clean(params.get("stage")||"ALL");
+      const term=clean(params.get("search")).replace(/[%,().]/g,"").slice(0,60);
+
+      let matchedCodes:string[]=[];
+      if(term){
+        let sq=actor.db.from("sa_rotc_students")
+          .select("student_code")
+          .eq("academic_year",year);
+        if(!actor.isAdmin&&actor.company!=="ทุกกองร้อย")sq=sq.eq("company",actor.company);
+        sq=sq.or(`student_code.ilike.%${term}%,full_name.ilike.%${term}%`).limit(300);
+        const sRes=await sq;
+        matchedCodes=(dbResult(sRes.data,sRes.error)||[])
+          .map((x:any)=>clean(x.student_code))
+          .filter(codeOk);
+      }
+
+      let q=actor.db.from("sa_rotc_volunteers")
+        .select("*",{count:"exact"})
+        .eq("academic_year",year);
+
+      if(!actor.isAdmin&&actor.company!=="ทุกกองร้อย")q=q.eq("company",actor.company);
+      if(companyParam&&companyParam!=="ทุกกองร้อย"){
+        const comp=companyId(companyParam);
+        if(!actor.isAdmin)requireTeacher(actor,comp);
+        q=q.eq("company",comp);
+      }
+
+      if(activityId==="SELF")q=q.is("activity_id",null);
+      else if(activityId){
+        if(!uuid(activityId))throw new RotcError("รหัสกิจกรรมสำหรับกรองไม่ถูกต้อง");
+        q=q.eq("activity_id",activityId);
+      }
+
+      if(stage==="UNGRADED")q=q.neq("pre_status","REJECTED").in("post_status",["NOT_SUBMITTED","REVIEW"]);
+      else if(stage==="PENDING")q=q.eq("pre_status","PENDING");
+      else if(stage==="PASSED")q=q.eq("pre_status","APPROVED").eq("post_status","PASSED");
+      else if(stage==="FAILED")q=q.eq("post_status","FAILED");
+      else if(stage==="REJECTED")q=q.eq("pre_status","REJECTED");
+
+      if(term){
+        if(matchedCodes.length>0){
+          q=q.or(`student_code.in.(${matchedCodes.join(",")}),activity_name.ilike.%${term}%`);
+        }else{
+          q=q.or(`student_code.ilike.%${term}%,activity_name.ilike.%${term}%`);
+        }
+      }
+
+      const res=await q.order("created_at",{ascending:false}).order("id",{ascending:false}).range(page*50,page*50+49);
+      const rows=dbResult(res.data,res.error)||[];
+      const codes=[...new Set(rows.map((x:any)=>String(x.student_code||"")).filter(Boolean))];
+      const stMap:Record<string,any>={};
+      if(codes.length){
+        const stRes=await actor.db.from("sa_rotc_students")
+          .select("student_code,full_name,grade_level,classroom,class_no,company,platoon,squad,training_year")
+          .eq("academic_year",year)
+          .in("student_code",codes);
+        for(const s of dbResult(stRes.data,stRes.error)||[]){
+          stMap[s.student_code]=s;
+        }
+      }
+
+      return send({
+        total:res.count||0,
+        page,
+        rows:rows.map((r:any)=>{
+          const st=stMap[r.student_code]||{};
+          const evCount=(Array.isArray(r.evidence_paths)?r.evidence_paths.length:0)+
+            (Array.isArray(r.legacy_evidence_urls)?r.legacy_evidence_urls.length:0);
+          return {
+            ...r,
+            student_name:st.full_name||r.student_name||r.student_code,
+            grade_level:st.grade_level||"",
+            classroom:st.classroom||"",
+            class_no:st.class_no||"",
+            platoon:st.platoon||"",
+            squad:st.squad||"",
+            training_year:st.training_year??null,
+            evidence_count:evCount,
+          };
+        }),
+      });
+    }
     if(view==="book"){
       const code=actor.role==="student"?actor.studentCode:clean(params.get("code"));
       if(!codeOk(code))throw new RotcError("กรุณาระบุรหัส นศท. 5 หลัก");
@@ -287,8 +363,6 @@ export async function GET(request:NextRequest){
     }
     if(view==="evaluations"){
       requireTeacher(actor);
-      // SA55.10.12: The client requests one semester at a time. Never return
-      // only term1_counted/term2_counted without the term_* fields it renders.
       const semesterParam=clean(params.get("semester")||"1");
       if(semesterParam!=="1"&&semesterParam!=="2")throw new RotcError("กรุณาเลือกภาคเรียนที่ 1 หรือ 2",400);
       const semester=Number(semesterParam) as 1|2;
@@ -310,8 +384,6 @@ export async function GET(request:NextRequest){
       const result=codes.length?await actor.db.rpc("sa_rotc_term_progress",{p_year:year,p_codes:codes}):{data:[],error:null};
       const progressRows=(dbResult(result.data,result.error)||[]) as RotcTermProgress[];
       const byCode=new Map<string,RotcTermProgress>(progressRows.map(r=>[r.student_code,r] as const));
-      // SQL returns one row for each requested student even for genuinely 0/5.
-      // Missing rows mean an RPC mismatch: never silently show 0/5 for all.
       if(codes.some((code:string)=>!byCode.has(code)))
         throw new RotcError("ผลประเมินจากฐานข้อมูลไม่ครบ กรุณาแจ้งผู้ดูแลเพื่อตรวจ RPC sa_rotc_term_progress",503);
       return send({total:roster.count||0,page,semester,threshold:5,
@@ -329,8 +401,6 @@ export async function GET(request:NextRequest){
       const act=await actor.db.from("sa_rotc_activities").select("*").eq("id",id).eq("academic_year",year).maybeSingle();
       const activity=dbResult(act.data,act.error);
       if(!activity)throw new RotcError("ไม่พบกิจกรรม",404);
-      // Shared activities can be reported by a teacher for their own company;
-      // the volunteer rows are still scoped to that teacher below.
       if(activity.company!=="ทุกกองร้อย"&&!actor.isAdmin)requireTeacher(actor,activity.company);
       let q=actor.db.from("sa_rotc_volunteers").select("student_code,pre_status,post_status,minutes_requested,minutes_awarded").eq("academic_year",year).eq("activity_id",id);
       if(!actor.isAdmin&&actor.company!=="ทุกกองร้อย")q=q.eq("company",actor.company);
@@ -384,7 +454,7 @@ export async function POST(request:NextRequest){
         !["NOT_SUBMITTED","REVIEW","PASSED","FAILED"].includes(post)||
         (mins!==null&&(!Number.isInteger(mins)||mins<0||mins>6000)))
         throw new RotcError("ข้อมูลแก้ไขหรือเหตุผลไม่ถูกต้อง");
-      const record=await volunteer(actor,id); // Verify owner and company on every edit.
+      const record=await volunteer(actor,id);
       if(!actor.isAdmin)requireTeacher(actor,record.company);
       const r=await actor.db.rpc("sa_rotc_correct_review",{
         p_year:year,p_id:id,p_actor_email:actor.email,p_reason:reason,
@@ -454,14 +524,14 @@ export async function POST(request:NextRequest){
       const requestedCodes=audience==="INDIVIDUAL"&&Array.isArray(body.audience_student_codes)?
         [...new Set((body.audience_student_codes as unknown[]).map(clean))]:[];
       if(audience==="INDIVIDUAL"){
-        if(!requestedCodes.length||requestedCodes.length>1000||requestedCodes.some(code=>!codeOk(code)))
+        if(!requestedCodes.length||requestedCodes.length>1000||requestedCodes.some((code:string)=>!codeOk(code)))
           throw new RotcError("กรุณาเลือกนักเรียนอย่างน้อยหนึ่งคน (สูงสุด 1,000 คน)");
         const permitted=await actor.db.from("sa_rotc_students")
           .select("student_code,company").eq("academic_year",year).in("student_code",requestedCodes);
-        const rows=dbResult(permitted.data,permitted.error)||[];
-        if(rows.length!==requestedCodes.length||rows.some(r=>!actor.isAdmin&&actor.company!=="ทุกกองร้อย"&&r.company!==actor.company))
+        const rows=(dbResult(permitted.data,permitted.error)||[]) as Record<string,any>[];
+        if(rows.length!==requestedCodes.length||rows.some((r:Record<string,any>)=>!actor.isAdmin&&actor.company!=="ทุกกองร้อย"&&r.company!==actor.company))
           throw new RotcError("มีรหัสนักเรียนไม่อยู่ในทะเบียนหรืออยู่นอกสิทธิ์ผู้ประกาศ",403);
-        const uniqCompanies=[...new Set(rows.map(r=>String(r.company||"")).filter(Boolean))];
+        const uniqCompanies=[...new Set(rows.map((r:Record<string,any>)=>String(r.company||"")).filter(Boolean))];
         targetCompany=uniqCompanies.length===1?uniqCompanies[0]:"ทุกกองร้อย";
       }
       if(audience==="YEAR"){
@@ -515,9 +585,6 @@ export async function POST(request:NextRequest){
       return send({ok:true});
     }
     if(action==="assignActivityOwner"){
-      // Only a ROTC/school administrator can correct the public announcer.
-      // The original created_by stays unchanged for provenance; the SQL RPC
-      // atomically updates announced_by and logs each reassignment.
       requireTeacher(actor);
       if(!actor.isAdmin)throw new RotcError("เฉพาะแอดมิน นศท. สามารถแก้ผู้ประกาศ",403);
       const ids=Array.isArray(body.ids)?body.ids.map(clean):[clean(body.id)];
@@ -582,7 +649,6 @@ export async function POST(request:NextRequest){
       const termCheck=await actor.db.from("sa_rotc_semesters").select("semester").eq("academic_year",year)
         .lte("start_date",actDate).gte("end_date",actDate).maybeSingle();
       if(!dbResult(termCheck.data,termCheck.error))throw new RotcError("วันที่ทำจิตอาสาไม่อยู่ในช่วงภาคเรียนที่ตั้งไว้ กรุณาตรวจวันที่ทำกิจกรรม");
-      // จำกัดส่งจิตอาสาทำเองไม่เกิน 1 กิจกรรมต่อวันต่อคน (ยกเว้นรายการที่ REJECTED หรือ FAILED)
       const dupCheck=await actor.db.from("sa_rotc_volunteers")
         .select("id,activity_name")
         .eq("academic_year",year)
@@ -592,7 +658,7 @@ export async function POST(request:NextRequest){
         .neq("pre_status","REJECTED")
         .neq("post_status","FAILED")
         .limit(1);
-      const existingSelf=dbResult(dupCheck.data,dupCheck.error)||[];
+      const existingSelf=(dbResult(dupCheck.data,dupCheck.error)||[]) as Record<string,any>[];
       if(existingSelf.length>0){
         throw new RotcError(`คุณส่งกิจกรรมจิตอาสาทำเองของวันที่ ${actDate} ไปแล้ว ("${existingSelf[0].activity_name}") ระบบจำกัดไม่เกิน 1 กิจกรรมต่อวัน`,409);
       }
@@ -615,17 +681,17 @@ export async function POST(request:NextRequest){
       if(action==="evaluate"&&!Number.isInteger(Number(body.minutes_awarded)))throw new RotcError("ชั่วโมงจริงต้องเป็นจำนวนนาทีเต็ม");
       if(action==="evaluate"&&(Number(body.minutes_awarded)<0||Number(body.minutes_awarded)>6000))throw new RotcError("จำนวนชั่วโมงจริงไม่ถูกต้อง");
       const rows=await actor.db.from("sa_rotc_volunteers").select("id,student_code,company,pre_status,post_status,evidence_paths,legacy_evidence_urls").eq("academic_year",year).in("id",ids);
-      const records=dbResult(rows.data,rows.error)||[];
+      const records=(dbResult(rows.data,rows.error)||[]) as Record<string,any>[];
       if(records.length!==ids.length)throw new RotcError("ไม่พบรายการที่เลือกทั้งหมด",409);
-      const owners=await actor.db.from("sa_rotc_students").select("student_code,company,training_year").eq("academic_year",year).in("student_code",records.map(r=>r.student_code));
+      const owners=await actor.db.from("sa_rotc_students").select("student_code,company,training_year").eq("academic_year",year).in("student_code",records.map((r:Record<string,any>)=>String(r.student_code)));
       const ownerRows=(dbResult(owners.data,owners.error)||[]) as RotcEvaluationOwner[];
-      const scope=new Map<string,RotcEvaluationOwner>(ownerRows.map(r=>[r.student_code,r] as const));
+      const scope=new Map<string,RotcEvaluationOwner>(ownerRows.map((r:RotcEvaluationOwner)=>[r.student_code,r] as const));
       for(const row of records){
-        const registeredStudent=scope.get(row.student_code);
+        const registeredStudent=scope.get(String(row.student_code));
         if(!registeredStudent)throw new RotcError("ไม่พบเจ้าของรายการ",409);
         if(!actor.isAdmin){
           requireTeacher(actor,registeredStudent.company);
-          requireTeacher(actor,row.company);
+          requireTeacher(actor,String(row.company||""));
         }
         if(action==="evaluate"&&!actor.isAdmin&&!actor.evaluationAll&&!actor.evaluationYears.includes(Number(registeredStudent.training_year)))
           throw new RotcError("ไม่มีสิทธิ์ประเมินชั้นปีนี้ กรุณาติดต่อผู้ดูแลให้กำหนดชั้นปีที่รับผิดชอบ",403);
@@ -634,7 +700,6 @@ export async function POST(request:NextRequest){
           !(row.evidence_paths?.length||row.legacy_evidence_urls?.length)||(status==="PASSED"&&Number(body.minutes_awarded)<=0)))
           throw new RotcError("ต้องอนุมัติ มีหลักฐาน และระบุนาทีที่ผ่านมากกว่า 0",409);
       }
-      // Single batch update with server-verified IDs; no direct client access to the table.
       const payload=action==="approve"?{pre_status:status,approver_email:actor.email,updated_at:new Date().toISOString()}:
         {post_status:status,minutes_awarded:Number(body.minutes_awarded),evaluator_email:actor.email,updated_at:new Date().toISOString()};
       let update=actor.db.from("sa_rotc_volunteers").update(payload).eq("academic_year",year).in("id",ids);
@@ -642,6 +707,252 @@ export async function POST(request:NextRequest){
       const result=await update.select("id");
       if(dbResult(result.data,result.error)?.length!==ids.length)throw new RotcError("ข้อมูลเปลี่ยน บางรายการอาจบันทึกแล้ว กรุณาโหลดใหม่",409);
       return send({ok:true,count:ids.length});
+    }
+    if(action==="directEvaluate"){
+      requireTeacher(actor);
+      const rawIds:unknown[]=Array.isArray(body.ids)?body.ids:[body.id];
+      const ids=[...new Set(rawIds.map((x:unknown)=>clean(x)).filter(Boolean))];
+      if(!ids.length||ids.length>100||ids.some((id:string)=>!uuid(id)))
+        throw new RotcError("เลือกรายการไม่ถูกต้อง (1–100 รายการ)");
+      const status=clean(body.status||"PASSED");
+      if(!["PASSED","FAILED"].includes(status))
+        throw new RotcError("สถานะผลการประเมินไม่ถูกต้อง");
+      const useReq=body.useRequestedMinutes===true;
+      const fixedMins=status==="FAILED"?0:Number(body.minutes_awarded);
+      if(status==="PASSED"&&!useReq&&!validMinutes(fixedMins))
+        throw new RotcError("กรุณาระบุชั่วโมงที่รับรองให้ถูกต้อง");
+
+      const rowsRes=await actor.db.from("sa_rotc_volunteers")
+        .select("id,student_code,company,minutes_requested,pre_status,post_status")
+        .eq("academic_year",year)
+        .in("id",ids);
+      const records=(dbResult(rowsRes.data,rowsRes.error)||[]) as Record<string,any>[];
+      if(records.length!==ids.length)
+        throw new RotcError("ไม่พบรายการที่เลือกทั้งหมด กรุณารีเฟรชหน้าจอ",409);
+
+      const stCodes=[...new Set(records.map((r:Record<string,any>)=>String(r.student_code||"")).filter(Boolean))];
+      const ownersRes=await actor.db.from("sa_rotc_students")
+        .select("student_code,company,training_year")
+        .eq("academic_year",year)
+        .in("student_code",stCodes);
+      const ownerRows=(dbResult(ownersRes.data,ownersRes.error)||[]) as RotcEvaluationOwner[];
+      const scope:Record<string,RotcEvaluationOwner>={};
+      for(const o of ownerRows)scope[o.student_code]=o;
+
+      for(const row of records){
+        const st=scope[String(row.student_code)];
+        if(!st)throw new RotcError(`ไม่พบข้อมูล นศท. รหัส ${row.student_code} ในทะเบียนปีนี้`,409);
+        if(!actor.isAdmin){
+          requireTeacher(actor,st.company);
+          requireTeacher(actor,String(row.company||""));
+        }
+        if(row.pre_status==="REJECTED")
+          throw new RotcError("มีรายการที่ถูกไม่อนุมัติไปแล้ว กรุณาเลือกเฉพาะรายการปกติ",409);
+      }
+
+      const nowIso=new Date().toISOString();
+      if(status==="PASSED"&&useReq){
+        const byMinutes:Record<number,string[]>={};
+        for(const row of records){
+          const mins=validMinutes(row.minutes_requested)?Number(row.minutes_requested):60;
+          if(!byMinutes[mins])byMinutes[mins]=[];
+          byMinutes[mins].push(String(row.id));
+        }
+        for(const [minsKey,groupIds] of Object.entries(byMinutes)){
+          const upd=await actor.db.from("sa_rotc_volunteers")
+            .update({
+              pre_status:"APPROVED",
+              approver_email:actor.email,
+              post_status:"PASSED",
+              minutes_awarded:Number(minsKey),
+              evaluator_email:actor.email,
+              updated_at:nowIso,
+            })
+            .eq("academic_year",year)
+            .in("id",groupIds);
+          dbResult(upd.data,upd.error);
+        }
+      }else{
+        const upd=await actor.db.from("sa_rotc_volunteers")
+          .update({
+            pre_status:"APPROVED",
+            approver_email:actor.email,
+            post_status:status,
+            minutes_awarded:status==="FAILED"?0:fixedMins,
+            evaluator_email:actor.email,
+            updated_at:nowIso,
+          })
+          .eq("academic_year",year)
+          .in("id",ids);
+        dbResult(upd.data,upd.error);
+      }
+      return send({ok:true,count:ids.length});
+    }
+    if(action==="directRecordAndPass"){
+      requireTeacher(actor);
+      const rawCodes:unknown[]=Array.isArray(body.student_codes)?body.student_codes:[];
+      const codes=[...new Set(rawCodes.map((c:unknown)=>clean(c)).filter(Boolean))];
+      if(!codes.length||codes.length>100||codes.some((c:string)=>!codeOk(c)))
+        throw new RotcError("กรุณาเลือก นศท. 1–100 คน ให้ถูกต้อง");
+      const awarded=Number(body.minutes_awarded);
+      if(!validMinutes(awarded))
+        throw new RotcError("จำนวนชั่วโมงที่รับรองไม่ถูกต้อง");
+
+      const stRes=await actor.db.from("sa_rotc_students")
+        .select("student_code,company,training_year")
+        .eq("academic_year",year)
+        .in("student_code",codes);
+      const stRows=(dbResult(stRes.data,stRes.error)||[]) as RotcEvaluationOwner[];
+      if(stRows.length!==codes.length)
+        throw new RotcError("มีรหัส นศท. บางคนไม่อยู่ในทะเบียนปีการศึกษานี้",404);
+      const stByCode:Record<string,RotcEvaluationOwner>={};
+      for(const s of stRows){
+        if(!actor.isAdmin)requireTeacher(actor,s.company);
+        stByCode[s.student_code]=s;
+      }
+
+      const actId=clean(body.activityId);
+      let actName="";
+      let actType="INTERNAL";
+      let actLoc="";
+      let actDate="";
+      let reqMins=awarded;
+
+      if(actId){
+        if(!uuid(actId))throw new RotcError("รหัสประกาศกิจกรรมไม่ถูกต้อง");
+        const actRes=await actor.db.from("sa_rotc_activities")
+          .select("id,title,activity_type,location,activity_date,minutes,company")
+          .eq("academic_year",year)
+          .eq("id",actId)
+          .maybeSingle();
+        const act=dbResult(actRes.data,actRes.error) as Record<string,any>|null;
+        if(!act)throw new RotcError("ไม่พบประกาศกิจกรรมที่เลือก",404);
+        if(act.company!=="ทุกกองร้อย"&&!actor.isAdmin)requireTeacher(actor,String(act.company||""));
+        actName=clean(act.title);
+        actType=clean(act.activity_type)||"INTERNAL";
+        actLoc=clean(act.location)||"-";
+        actDate=clean(act.activity_date);
+        reqMins=validMinutes(act.minutes)?Number(act.minutes):awarded;
+      }else{
+        actName=clean(body.activity_name);
+        actType=clean(body.activity_type)||"INTERNAL";
+        actLoc=clean(body.location);
+        actDate=clean(body.activity_date);
+        if(!nonempty(actName,200)||!nonempty(actLoc,200)||!["INTERNAL","EXTERNAL"].includes(actType)||!dateOk(actDate))
+          throw new RotcError("กรุณากรอกชื่อกิจกรรม ประเภท สถานที่ และวันที่ให้ครบถ้วน");
+      }
+
+      let existQuery=actor.db.from("sa_rotc_volunteers")
+        .select("id,student_code,post_status")
+        .eq("academic_year",year)
+        .in("student_code",codes);
+      if(actId)existQuery=existQuery.eq("activity_id",actId);
+      else existQuery=existQuery.is("activity_id",null).eq("activity_date",actDate).eq("activity_name",actName);
+
+      const existRes=await existQuery;
+      const existRows=(dbResult(existRes.data,existRes.error)||[]) as Record<string,any>[];
+      const existByCode:Record<string,Record<string,any>>={};
+      for(const r of existRows)existByCode[String(r.student_code)]=r;
+
+      const nowIso=new Date().toISOString();
+      const toUpdateIds:string[]=[];
+      const toInsert:Record<string,any>[]=[];
+      let skippedPassed=0;
+
+      for(const code of codes){
+        const ex=existByCode[code];
+        if(ex){
+          if(ex.post_status==="PASSED")skippedPassed++;
+          else toUpdateIds.push(String(ex.id));
+        }else{
+          toInsert.push({
+            academic_year:year,
+            student_code:code,
+            company:stByCode[code].company,
+            activity_id:actId||null,
+            activity_type:actType,
+            activity_name:actName,
+            location:actLoc,
+            activity_date:actDate,
+            minutes_requested:reqMins,
+            pre_status:"APPROVED",
+            approver_email:actor.email,
+            post_status:"PASSED",
+            minutes_awarded:awarded,
+            evaluator_email:actor.email,
+            updated_at:nowIso,
+          });
+        }
+      }
+
+      if(toUpdateIds.length>0){
+        const upd=await actor.db.from("sa_rotc_volunteers")
+          .update({
+            pre_status:"APPROVED",
+            approver_email:actor.email,
+            post_status:"PASSED",
+            minutes_awarded:awarded,
+            evaluator_email:actor.email,
+            updated_at:nowIso,
+          })
+          .eq("academic_year",year)
+          .in("id",toUpdateIds);
+        dbResult(upd.data,upd.error);
+      }
+
+      if(toInsert.length>0){
+        const ins=await actor.db.from("sa_rotc_volunteers").insert(toInsert);
+        if(ins.error?.message?.includes("ROTC_SELF_VOLUNTEER_DAILY_LIMIT")){
+          throw new RotcError("มี นศท. บางคนส่งจิตอาสาทำเองในวันที่เลือกไปแล้ว แนะนำให้เลือกจาก 'ประกาศกิจกรรม' แทนการกรอกเฉพาะกิจ",409);
+        }
+        dbResult(ins.data,ins.error);
+      }
+
+      return send({ok:true,inserted:toInsert.length,updated:toUpdateIds.length,skippedPassed});
+    }
+    if(action==="deleteVolunteer"){
+      requireTeacher(actor);
+      const rawIds:unknown[]=Array.isArray(body.ids)?body.ids:[body.id];
+      const ids=[...new Set(rawIds.map((x:unknown)=>clean(x)).filter(Boolean))];
+      if(!ids.length||ids.length>50||ids.some((id:string)=>!uuid(id)))
+        throw new RotcError("เลือกรายการที่ต้องการลบไม่ถูกต้อง (1–50 รายการ)");
+
+      const rowsRes=await actor.db.from("sa_rotc_volunteers")
+        .select("id,student_code,company,activity_name,pre_status,post_status")
+        .eq("academic_year",year)
+        .in("id",ids);
+      const records=(dbResult(rowsRes.data,rowsRes.error)||[]) as Record<string,any>[];
+      if(!records.length)throw new RotcError("ไม่พบรายการที่ต้องการลบ (อาจถูกลบไปแล้ว)",404);
+
+      const stCodes=[...new Set(records.map((r:Record<string,any>)=>String(r.student_code||"")).filter(Boolean))];
+      const ownersRes=await actor.db.from("sa_rotc_students")
+        .select("student_code,company,training_year")
+        .eq("academic_year",year)
+        .in("student_code",stCodes);
+      const ownerRows=(dbResult(ownersRes.data,ownersRes.error)||[]) as RotcEvaluationOwner[];
+      const scope:Record<string,RotcEvaluationOwner>={};
+      for(const o of ownerRows)scope[o.student_code]=o;
+
+      for(const row of records){
+        const st=scope[String(row.student_code)];
+        if(!actor.isAdmin){
+          if(st)requireTeacher(actor,st.company);
+          requireTeacher(actor,String(row.company||""));
+        }
+        if((row.post_status==="PASSED"||row.post_status==="FAILED")&&body.confirmEvaluated!==true){
+          throw new RotcError("มีรายการที่ประเมินผลไปแล้ว กรุณายืนยันการลบรายการที่ประเมินแล้วอีกครั้ง",409);
+        }
+      }
+
+      const del=await actor.db.from("sa_rotc_volunteers")
+        .delete()
+        .eq("academic_year",year)
+        .in("id",ids);
+      if(del.error?.code==="23503"){
+        throw new RotcError("รายการนี้มีประวัติบันทึกการแก้ไขย้อนหลังในระบบตรวจสอบ กรุณาปรับสถานะเป็นไม่อนุมัติแทนการลบ",409);
+      }
+      dbResult(del.data,del.error);
+      return send({ok:true,deleted:records.length});
     }
     throw new RotcError("คำสั่งไม่ถูกต้อง",404);
   }catch(e){return fail(e);}
