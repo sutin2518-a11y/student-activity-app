@@ -1,8 +1,10 @@
+// src/app/admin/layout.tsx
 "use client";
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
 import { requestClub } from "@/lib/sa-club-request-client";
 
 type MenuItem = {
@@ -18,7 +20,7 @@ const adminMenus: MenuItem[] = [
   { icon: "🗓️", title: "จัดการปีการศึกษากลาง", href: "/admin/academic-year" },
   { icon: "📆", title: "ปฏิทินปีการศึกษา", href: "/admin/academic-calendar" },
   { icon: "🎓", title: "จัดการทะเบียนนักเรียน", href: "/admin/students" },
-  { icon: "🔍", title: "ตรวจสอบนักเรียนรายบุคคล", href: "/admin/student-lookup" }, // ⬅️ เพิ่มบรรทัดนี้
+  { icon: "🔍", title: "ตรวจสอบนักเรียนรายบุคคล", href: "/admin/student-lookup" },
   { icon: "🔐", title: "บัญชีนักเรียน", href: "/admin/student-accounts" },
   { icon: "👩‍🏫", title: "ทะเบียนครูและครูที่ปรึกษา", href: "/admin/teachers" },
   { icon: "📚", title: "จัดการข้อมูลชุมนุม", href: "/admin/clubs" },
@@ -37,6 +39,7 @@ const activityMenus: MenuItem[] = [
   { icon: "👥", title: "เช็คชื่อชุมนุม", href: "/teacher/club" },
   { icon: "🎽", title: "เช็คชื่อเครื่องแบบ", href: "/teacher/uniform" },
   { icon: "🤝", title: "ตรวจสอบกิจกรรมจิตอาสา", href: "/teacher/volunteer" },
+  { icon: "🛡️", title: "ระบบนักศึกษาวิชาทหาร (นศท.)", href: "/rotc" },
 ];
 
 const allMenus = [...adminMenus, ...activityMenus];
@@ -56,11 +59,81 @@ const otherActivityMenus = activityMenus.filter((menu) => !clubMenus.includes(me
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(true);
   const [pendingClubRequests, setPendingClubRequests] = useState(0);
+  const [authStatus, setAuthStatus] = useState<"checking" | "authorized" | "denied">("checking");
 
-  // ดึงจำนวนคำขอเข้าชุมนุมที่รอตรวจสำหรับแสดงป้ายสีแดง
+  // Route Guard: ตรวจสอบสิทธิ์ผู้ดูแลระบบหลักก่อนแสดงหน้า /admin
   useEffect(() => {
+    let alive = true;
+
+    const verifyAdmin = async () => {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        if (!alive) return;
+        if (!session?.access_token) {
+          setAuthStatus("denied");
+          router.replace("/login");
+          return;
+        }
+
+        const res = await fetch("/api/admin/access", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+        });
+
+        if (!alive) return;
+        if (res.status === 401) {
+          setAuthStatus("denied");
+          router.replace("/login");
+          return;
+        }
+        if (!res.ok) {
+          setAuthStatus("denied");
+          router.replace("/");
+          return;
+        }
+
+        const payload = await res.json().catch(() => null);
+        if (payload?.isAdmin === true) {
+          setAuthStatus("authorized");
+        } else {
+          setAuthStatus("denied");
+          router.replace("/");
+        }
+      } catch {
+        if (alive) {
+          setAuthStatus("denied");
+          router.replace("/");
+        }
+      }
+    };
+
+    void verifyAdmin();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT" || !session) {
+        setAuthStatus("denied");
+        router.replace("/login");
+      }
+    });
+
+    return () => {
+      alive = false;
+      subscription.unsubscribe();
+    };
+  }, [router]);
+
+  // ดึงจำนวนคำขอเข้าชุมนุมที่รอตรวจเฉพาะเมื่อยืนยันสิทธิ์แอดมินผ่านแล้วเท่านั้น
+  useEffect(() => {
+    if (authStatus !== "authorized") return;
+
     let alive = true;
     const fetchPending = async () => {
       try {
@@ -71,7 +144,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           setPendingClubRequests(r.total);
         }
       } catch {
-        // ข้ามเงียบ ๆ หากยังไม่ล็อกอินหรือไม่มีสิทธิ์
+        // ข้ามเงียบ ๆ หากเชื่อมต่อชั่วคราวไม่สำเร็จ
       }
     };
 
@@ -90,7 +163,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       clearInterval(interval);
       window.removeEventListener("sa-club-requests-updated", onUpdated);
     };
-  }, [pathname]);
+  }, [authStatus, pathname]);
+
+  if (authStatus !== "authorized") {
+    return (
+      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 font-sans">
+        <div
+          role="status"
+          className="rounded-2xl border border-slate-200 bg-white px-6 py-5 text-center shadow-sm"
+        >
+          <p className="text-sm font-bold text-slate-800">
+            {authStatus === "checking"
+              ? "🔐 กำลังตรวจสอบสิทธิ์ผู้ดูแลระบบ..."
+              : "กำลังนำทางกลับหน้าหลัก..."}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const activeHref = [...allMenus]
     .filter(
