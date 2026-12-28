@@ -19,11 +19,65 @@ type ClubItem = {
   enrolled: number;
 };
 
+const ALL_GRADES = ["ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6"] as const;
+
 const GRADE_PRESETS = [
   { label: "ทุกระดับชั้น (ม.1–ม.6)", value: "ทุกระดับชั้น" },
   { label: "เฉพาะ ม.ต้น (ม.1–ม.3)", value: "ม.1-ม.3" },
   { label: "เฉพาะ ม.ปลาย (ม.4–ม.6)", value: "ม.4-ม.6" },
 ];
+
+/** แยกข้อความ condition เดิมออกเป็น "ระดับชั้น" และ "คุณสมบัติเพิ่มเติม" */
+function splitCondition(raw: string): { grade: string; qualification: string } {
+  const text = String(raw || "").trim();
+  if (!text) return { grade: "ทุกระดับชั้น", qualification: "" };
+
+  // 1. รูปแบบมาตรฐานที่คั่นด้วย "|" หรือขึ้นบรรทัดใหม่
+  const sepMatch = text.match(/^([^|\n]+?)(?:\s*\|\s*|\s*\n+\s*)([\s\S]+)$/);
+  if (sepMatch) {
+    const left = sepMatch[1].trim();
+    const right = sepMatch[2].trim();
+    if (/^(?:ทุกระดับชั้น|ม\.ต้น|ม\.ปลาย|ม\.\d)/.test(left)) {
+      return { grade: left || "ทุกระดับชั้น", qualification: right };
+    }
+  }
+
+  // 2. ข้อมูลเดิมที่ขึ้นต้นด้วยระดับชั้นแล้วตามด้วยคุณสมบัติ
+  const gradePrefix = text.match(
+    /^(ทุกระดับชั้น|ม\.ต้น|ม\.ปลาย|ม\.[1-6](?:\s*(?:[-–—ถึง]|,|\/|·|\s+และ\s+)\s*ม?\.[1-6]|(?:\s*[-–—]\s*[1-6]))*)(.*)$/,
+  );
+  if (gradePrefix) {
+    const grade = gradePrefix[1].trim();
+    const rest = gradePrefix[2].replace(/^[\s,·/|–—-]+/, "").trim();
+    return { grade: grade || "ทุกระดับชั้น", qualification: rest };
+  }
+
+  // 3. ข้อมูลเดิมที่มีเฉพาะข้อความคุณสมบัติ
+  return { grade: "ทุกระดับชั้น", qualification: text };
+}
+
+/** รวมระดับชั้นและคุณสมบัติกลับเป็นสตริงเดียวเพื่อส่งให้ API เดิมใช้งานต่อได้ทันที */
+function joinCondition(grade: string, qualification: string): string {
+  const g = grade.trim() || "ทุกระดับชั้น";
+  const q = qualification.trim();
+  return q ? `${g} | ${q}` : g;
+}
+
+function extractGradeSet(gradeText: string): string[] {
+  const s = gradeText.trim();
+  if (!s || s === "ทุกระดับชั้น") return [];
+  const set = new Set<string>();
+  if (s.includes("ม.ต้น") || /ม\.1\s*[-–—]\s*ม?\.?3/.test(s)) {
+    ["ม.1", "ม.2", "ม.3"].forEach((g) => set.add(g));
+  }
+  if (s.includes("ม.ปลาย") || /ม\.4\s*[-–—]\s*ม?\.?6/.test(s)) {
+    ["ม.4", "ม.5", "ม.6"].forEach((g) => set.add(g));
+  }
+  for (const g of ALL_GRADES) {
+    if (s.includes(g)) set.add(g);
+  }
+  return ALL_GRADES.filter((g) => set.has(g));
+}
 
 async function callManageApi<T>(body?: Record<string, unknown>): Promise<T> {
   const token = (await supabase.auth.getSession()).data.session?.access_token;
@@ -63,11 +117,12 @@ export default function SimpleClubManager() {
   const [fromYear, setFromYear] = useState("2569");
   const [toYear, setToYear] = useState("2570");
 
-  // หน้าต่างแก้ไข/สร้างชุมนุม
+  // หน้าต่างแก้ไข/สร้างชุมนุม (แยกระดับชั้นกับคุณสมบัติชัดเจน)
   const [editing, setEditing] = useState<ClubItem | "NEW" | null>(null);
   const [formTitle, setFormTitle] = useState("");
   const [formLocation, setFormLocation] = useState("");
-  const [formCondition, setFormCondition] = useState("ทุกระดับชั้น");
+  const [formGrade, setFormGrade] = useState("ทุกระดับชั้น");
+  const [formQualification, setFormQualification] = useState("");
   const [formCapacity, setFormCapacity] = useState("");
   const [formTeachers, setFormTeachers] = useState<AdviserChip[]>([]);
   const [teacherQuery, setTeacherQuery] = useState("");
@@ -117,13 +172,16 @@ export default function SimpleClubManager() {
     if (item === "NEW") {
       setFormTitle("");
       setFormLocation("");
-      setFormCondition("ทุกระดับชั้น");
+      setFormGrade("ทุกระดับชั้น");
+      setFormQualification("");
       setFormCapacity("");
       setFormTeachers([]);
     } else {
+      const parsed = splitCondition(item.condition);
       setFormTitle(item.title);
       setFormLocation(item.location);
-      setFormCondition(item.condition || "ทุกระดับชั้น");
+      setFormGrade(parsed.grade);
+      setFormQualification(parsed.qualification);
       setFormCapacity(item.capacityOverride == null ? String(item.capacity || "") : String(item.capacityOverride));
       setFormTeachers(item.advisers);
     }
@@ -131,18 +189,21 @@ export default function SimpleClubManager() {
   }
 
   function toggleGradeToken(gradeLabel: string) {
-    const current = formCondition.trim();
-    if (current === "ทุกระดับชั้น") {
-      setFormCondition(gradeLabel);
-      return;
+    const current = extractGradeSet(formGrade);
+    const exists = current.includes(gradeLabel);
+    const next = exists
+      ? current.filter((p) => p !== gradeLabel)
+      : ALL_GRADES.filter((g) => g === gradeLabel || current.includes(g));
+
+    if (next.length === 0 || next.length === ALL_GRADES.length) {
+      setFormGrade("ทุกระดับชั้น");
+    } else if (next.join(",") === "ม.1,ม.2,ม.3") {
+      setFormGrade("ม.1-ม.3");
+    } else if (next.join(",") === "ม.4,ม.5,ม.6") {
+      setFormGrade("ม.4-ม.6");
+    } else {
+      setFormGrade(next.join(", "));
     }
-    const parts = current
-      .split(/[,/·]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const exists = parts.includes(gradeLabel);
-    const next = exists ? parts.filter((p) => p !== gradeLabel) : [...parts, gradeLabel];
-    setFormCondition(next.length > 0 ? next.join(", ") : "ทุกระดับชั้น");
   }
 
   async function saveClub(e: React.FormEvent) {
@@ -156,7 +217,7 @@ export default function SimpleClubManager() {
         orderNo: editing === "NEW" ? null : editing.orderNo,
         title: formTitle,
         location: formLocation,
-        condition: formCondition,
+        condition: joinCondition(formGrade, formQualification),
         capacityOverride: formCapacity.trim() === "" ? null : Number(formCapacity),
         teacherIds: formTeachers.map((t) => Number(t.id)),
       });
@@ -258,6 +319,8 @@ export default function SimpleClubManager() {
       .slice(0, 12);
   }, [teachers, formTeachers, teacherQuery]);
 
+  const activeGradeTokens = useMemo(() => extractGradeSet(formGrade), [formGrade]);
+
   const activeTotal = clubs.filter((c) => c.isActive).length;
   const totalSeats = clubs.filter((c) => c.isActive).reduce((sum, c) => sum + c.capacity, 0);
   const totalEnrolled = clubs.filter((c) => c.isActive).reduce((sum, c) => sum + c.enrolled, 0);
@@ -275,7 +338,7 @@ export default function SimpleClubManager() {
               จัดการข้อมูลชุมนุม {year ? `· ปีการศึกษา ${year}` : ""}
             </h1>
             <p className="text-xs text-blue-200">
-              แก้ไขชื่อครู สถานที่เรียน ระดับชั้นที่รับ และจำนวนรับได้ในหน้าเดียว มีผลทันทีโดยไม่ต้องกดยืนยันซ้ำ
+              แก้ไขชื่อครู สถานที่เรียน ระดับชั้นที่รับ คุณสมบัติ และจำนวนรับได้ในหน้าเดียว มีผลทันทีโดยไม่ต้องกดยืนยันซ้ำ
             </p>
           </div>
 
@@ -318,7 +381,7 @@ export default function SimpleClubManager() {
 
       {/* กล่องคัดลอกข้ามปี (เปิดเฉพาะเมื่อแอดมินคลิก) */}
       {role === "admin" && copyOpen && (
-        <section className="rounded-xl border border-blue-200 bg-blue-50 p-4 space-y-3">
+        <section className="space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-sm font-bold text-blue-950">คัดลอกรายชื่อชุมนุมและครูจากปีเก่า</h2>
@@ -390,8 +453,8 @@ export default function SimpleClubManager() {
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="ค้นหาลำดับ, ชื่อชุมนุม, ชื่อครู หรือสถานที่เรียน..."
-          className="min-w-[240px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-700 focus:outline-none"
+          placeholder="ค้นหาลำดับ, ชื่อชุมนุม, ชื่อครู, ระดับชั้น, คุณสมบัติ หรือสถานที่เรียน..."
+          className="min-w-60 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-700 focus:outline-none"
         />
         {role === "admin" && (
           <div className="flex flex-wrap gap-1.5 text-xs">
@@ -420,12 +483,12 @@ export default function SimpleClubManager() {
         )}
       </section>
 
-      {/* ตารางรวมข้อมูลชุมนุมหน้าเดียวจบ */}
+      {/* ตารางรวมข้อมูลชุมนุม (แยกคอลัมน์ระดับชั้น และ คุณสมบัติ) */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
           <p className="p-8 text-center text-sm text-slate-500">กำลังโหลดข้อมูลชุมนุม...</p>
         ) : filteredClubs.length === 0 ? (
-          <div className="p-8 text-center space-y-2">
+          <div className="space-y-2 p-8 text-center">
             <p className="text-sm font-semibold text-slate-600">
               {role === "teacher"
                 ? "ไม่พบชุมนุมที่ผูกกับบัญชีอีเมลของท่านในปีการศึกษานี้"
@@ -442,12 +505,13 @@ export default function SimpleClubManager() {
             <table className="w-full text-left text-sm">
               <thead className="border-b bg-slate-50 text-xs font-bold text-slate-600">
                 <tr>
-                  <th className="px-3 py-3 w-14 text-center">รหัส</th>
+                  <th className="w-14 px-3 py-3 text-center">รหัส</th>
                   <th className="px-3 py-3">ชื่อชุมนุม / สถานที่เรียน</th>
                   <th className="px-3 py-3">ครูที่ปรึกษา</th>
-                  <th className="px-3 py-3">ระดับชั้น / คุณสมบัติ</th>
-                  <th className="px-3 py-3 w-36 text-center">สมัครแล้ว / รับได้</th>
-                  <th className="px-3 py-3 w-36 text-right">จัดการ</th>
+                  <th className="w-32 px-3 py-3">ระดับชั้น</th>
+                  <th className="px-3 py-3">คุณสมบัติ</th>
+                  <th className="w-36 px-3 py-3 text-center">สมัครแล้ว / รับได้</th>
+                  <th className="w-36 px-3 py-3 text-right">จัดการ</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -457,12 +521,13 @@ export default function SimpleClubManager() {
                     club.capacity > 0
                       ? Math.min(100, Math.round((100 * club.enrolled) / club.capacity))
                       : 0;
+                  const { grade, qualification } = splitCondition(club.condition);
                   return (
-                    <tr key={club.orderNo} className="hover:bg-slate-50/70 align-top">
+                    <tr key={club.orderNo} className="align-top hover:bg-slate-50/70">
                       <td className="px-3 py-3 text-center font-bold text-slate-500">
                         #{club.orderNo}
                       </td>
-                      <td className="px-3 py-3 space-y-1">
+                      <td className="space-y-1 px-3 py-3">
                         <p className="font-bold text-slate-900">{club.title}</p>
                         <p className="text-xs text-slate-500">
                           📍 {club.location || "ยังไม่ระบุสถานที่เรียน"}
@@ -484,8 +549,17 @@ export default function SimpleClubManager() {
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-3 text-xs text-slate-700 max-w-xs whitespace-pre-wrap">
-                        {club.condition}
+                      <td className="whitespace-nowrap px-3 py-3">
+                        <span className="inline-block rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-900">
+                          {grade}
+                        </span>
+                      </td>
+                      <td className="max-w-xs whitespace-pre-wrap px-3 py-3 text-xs text-slate-700">
+                        {qualification ? (
+                          qualification
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
                       </td>
                       <td className="px-3 py-3 text-center">
                         <span
@@ -533,7 +607,7 @@ export default function SimpleClubManager() {
         )}
       </section>
 
-      {/* หน้าต่างป๊อปอัปแก้ไข / เพิ่มชุมนุมจบในจุดเดียว */}
+      {/* หน้าต่างป๊อปอัปแก้ไข / เพิ่มชุมนุม (แยกช่องระดับชั้น และ คุณสมบัติ) */}
       {editing && (
         <div
           role="dialog"
@@ -544,7 +618,7 @@ export default function SimpleClubManager() {
           <form
             onSubmit={saveClub}
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-4"
+            className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-2 border-b pb-3">
               <div>
@@ -650,19 +724,19 @@ export default function SimpleClubManager() {
               )}
             </div>
 
-            {/* 3. ปุ่มลัดเลือกระดับชั้น + คุณสมบัติ */}
-            <div className="space-y-2">
-              <p className="text-sm font-bold text-slate-800">ระดับชั้นที่เปิดรับและคุณสมบัติ</p>
+            {/* 3. ระดับชั้นที่เปิดรับ (แยกจากคุณสมบัติ) */}
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+              <p className="text-sm font-bold text-slate-800">ระดับชั้นที่เปิดรับ</p>
               <div className="flex flex-wrap gap-1.5">
                 {GRADE_PRESETS.map((preset) => (
                   <button
                     key={preset.value}
                     type="button"
-                    onClick={() => setFormCondition(preset.value)}
+                    onClick={() => setFormGrade(preset.value)}
                     className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${
-                      formCondition.trim() === preset.value
+                      formGrade.trim() === preset.value
                         ? "border-blue-800 bg-blue-800 text-white"
-                        : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                     }`}
                   >
                     {preset.label}
@@ -670,8 +744,8 @@ export default function SimpleClubManager() {
                 ))}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {["ม.1", "ม.2", "ม.3", "ม.4", "ม.5", "ม.6"].map((g) => {
-                  const active = formCondition.includes(g);
+                {ALL_GRADES.map((g) => {
+                  const active = activeGradeTokens.includes(g);
                   return (
                     <button
                       key={g}
@@ -688,17 +762,30 @@ export default function SimpleClubManager() {
                   );
                 })}
               </div>
-              <textarea
-                rows={2}
-                maxLength={1000}
-                value={formCondition}
-                onChange={(e) => setFormCondition(e.target.value)}
-                placeholder="เช่น ม.1-ม.3 หรือระบุคุณสมบัติเพิ่มเติม..."
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              <input
+                type="text"
+                maxLength={120}
+                value={formGrade}
+                onChange={(e) => setFormGrade(e.target.value)}
+                placeholder="เช่น ทุกระดับชั้น, ม.1-ม.3, ม.4, ม.5"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
               />
             </div>
 
-            {/* 4. สถานที่เรียน และ จำนวนรับ */}
+            {/* 4. คุณสมบัติเพิ่มเติม (แยกช่องกรอกชัดเจน) */}
+            <label className="block text-sm font-bold text-slate-800">
+              คุณสมบัติเพิ่มเติม
+              <textarea
+                rows={2}
+                maxLength={800}
+                value={formQualification}
+                onChange={(e) => setFormQualification(e.target.value)}
+                placeholder="เช่น เป็นนักเรียนกิ๊ฟแมท, คณะกรรมการสภานักเรียน (เว้นว่างได้หากไม่มีเงื่อนไขเพิ่ม)"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal"
+              />
+            </label>
+
+            {/* 5. สถานที่เรียน และ จำนวนรับ */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block text-sm font-bold text-slate-800">
                 สถานที่เรียน
