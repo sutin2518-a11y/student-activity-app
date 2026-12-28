@@ -181,8 +181,8 @@ export default function StudentEditActivityPanel({
       uniformStudent.status === "MISSING"
         ? "assign"
         : target.activity === uniformStudent.current?.activity
-        ? "move"
-        : "change";
+          ? "move"
+          : "change";
 
     onUniformChange({
       operation,
@@ -197,7 +197,7 @@ export default function StudentEditActivityPanel({
     setClubBusy(true);
     setClubErr("");
     try {
-      const r = await requestClub<{ items: ClubChoice[] }>("?mode=catalog");
+      const r = await requestClub<{ items: ClubChoice[] }>("?mode=admin-catalog");
       setClubItems(r.items);
     } catch (e) {
       setClubErr(e instanceof Error ? e.message : "โหลดรายชื่อชุมนุมไม่สำเร็จ");
@@ -387,9 +387,11 @@ export default function StudentEditActivityPanel({
                         type="button"
                         disabled={clubBusy || disabled}
                         onClick={() => void loadClubCatalog()}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
                       >
-                        {clubBusy ? "กำลังโหลดรายชื่อชุมนุม..." : "โหลดรายชื่อชุมนุม ▾"}
+                        {clubBusy
+                          ? "กำลังโหลดรายชื่อชุมนุม..."
+                          : "โหลดรายชื่อชุมนุม (แสดงครบทุกชุมนุม) ▾"}
                       </button>
                     ) : (
                       <ClubChoicePicker
@@ -397,8 +399,13 @@ export default function StudentEditActivityPanel({
                         value={assignClub}
                         onChange={onAssignClubChange}
                         disabled={disabled}
+                        studentGrade={gradeLevel}
+                        allowFullForAdmin
                       />
                     )}
+                    <p className="text-[11px] text-slate-500">
+                      แอดมินสามารถลงทะเบียนให้ได้แม้ชุมนุมเต็มแล้ว (ยกเว้นระดับชั้นไม่ตรงเงื่อนไข)
+                    </p>
                     {clubErr && (
                       <p role="alert" className="text-xs text-red-700">
                         {clubErr}

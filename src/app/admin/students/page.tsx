@@ -5,7 +5,11 @@ import { saConfirm } from "@/lib/sa-dialog";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import ClubChoicePicker from "@/components/sa/ClubChoicePicker";
-import { requestClub, type ClubChoice } from "@/lib/sa-club-request-client";
+import {
+  requestClub,
+  checkClubGradeEligibility,
+  type ClubChoice,
+} from "@/lib/sa-club-request-client";
 import type { Unit as UniformUnit } from "@/lib/sa-uniform-students";
 import {
   type Student,
@@ -178,7 +182,7 @@ function StudentMasterTab() {
     setClubBusy(true);
     setClubError("");
     try {
-      const r = await requestClub<{ items: ClubChoice[] }>("?mode=catalog");
+      const r = await requestClub<{ items: ClubChoice[] }>("?mode=admin-catalog");
       setClubItems(r.items);
     } catch (e) {
       setClubError(e instanceof Error ? e.message : "โหลดชุมนุมไม่สำเร็จ");
@@ -186,6 +190,18 @@ function StudentMasterTab() {
       setClubBusy(false);
     }
   }
+
+  // ล้างชุมนุมที่เลือกไว้อัตโนมัติหากแอดมินเปลี่ยนระดับชั้นแล้วไม่ตรงเงื่อนไข
+  useEffect(() => {
+    if (!club || !form?.grade_level) return;
+    const check = checkClubGradeEligibility(
+      form.grade_level,
+      club.condition_text ?? club.grade_condition,
+    );
+    if (!check.eligible) {
+      setClub(null);
+    }
+  }, [form?.grade_level, club]);
 
   useEffect(() => {
     let alive = true;
@@ -410,7 +426,6 @@ function StudentMasterTab() {
     let saved = 0;
     let failed = 0;
     try {
-      // Existing audited CREATE endpoint only; no update/upsert and no direct browser DB writes.
       for (const [i, row] of ready.entries()) {
         try {
           await apiRequest("POST", "", { student: row.student });
@@ -492,6 +507,19 @@ function StudentMasterTab() {
       setError("กรุณากรอกรหัสประจำตัวนักเรียนเป็นตัวเลข 4–12 หลัก");
       return;
     }
+
+    // ตรวจเงื่อนไขระดับชั้นของชุมนุมก่อนส่ง
+    if (club) {
+      const check = checkClubGradeEligibility(
+        form.grade_level,
+        club.condition_text ?? club.grade_condition,
+      );
+      if (!check.eligible) {
+        setError(`ไม่สามารถลงทะเบียนชุมนุมได้: ${check.reason}`);
+        return;
+      }
+    }
+
     const student = { ...form, no: Number(form.no), classroom: form.classroom.trim() };
     setSaving(true);
     setError("");
@@ -500,8 +528,18 @@ function StudentMasterTab() {
         await apiRequest("PATCH", "", {
           id: editing.id,
           student,
-          ...(club ? { assignClub: club } : {}),
         });
+
+        // หากเลือกบรรจุเข้าชุมนุมโดยแอดมิน (รองรับชุมนุมเต็มแล้ว และตรวจเงื่อนไขระดับชั้นฝั่งเซิร์ฟเวอร์)
+        if (club) {
+          await requestClub("", {
+            action: "ASSIGN",
+            student_code: editing.student_id_card,
+            order_no: club.order_no,
+            source_title: club.source_title,
+            confirmed: true,
+          });
+        }
 
         // หากมีการเลือกเพิ่มหรือเปลี่ยนสังกัดเครื่องแบบ ม.ต้น
         if (pendingUniform) {
@@ -539,8 +577,19 @@ function StudentMasterTab() {
       } else {
         const created = await apiRequest<{ record?: { id?: string | number } }>("POST", "", {
           student,
-          club,
+          club: club && !club.is_full ? club : null,
         });
+
+        // หากเลือกชุมนุมที่เต็มแล้ว ให้บรรจุผ่านสิทธิ์แอดมินกลาง
+        if (club && club.is_full) {
+          await requestClub("", {
+            action: "ASSIGN",
+            student_code: student.student_id_card.trim(),
+            order_no: club.order_no,
+            source_title: club.source_title,
+            confirmed: true,
+          });
+        }
 
         // หากเลือกสังกัดเครื่องแบบสำหรับนักเรียน ม.ต้น ใหม่ด้วย
         if (newUniform && created?.record?.id) {
@@ -866,8 +915,8 @@ function StudentMasterTab() {
               {loading
                 ? "กำลังโหลดข้อมูล..."
                 : registry === null
-                ? "ไม่สามารถโหลดข้อมูลได้"
-                : "ไม่พบข้อมูล"}
+                  ? "ไม่สามารถโหลดข้อมูลได้"
+                  : "ไม่พบข้อมูล"}
             </p>
           ) : (
             students.map((s) => (
@@ -1027,8 +1076,8 @@ function StudentMasterTab() {
                               r.state === "invalid" || r.state === "failed"
                                 ? "text-rose-700"
                                 : r.state === "done" || r.state === "ready"
-                                ? "text-emerald-700"
-                                : "text-slate-500"
+                                  ? "text-emerald-700"
+                                  : "text-slate-500"
                             }`}
                           >
                             {r.issue}
@@ -1163,9 +1212,9 @@ function StudentMasterTab() {
                       type="button"
                       disabled={clubBusy || saving}
                       onClick={() => void loadClubs()}
-                      className="w-full rounded-xl border px-3 py-2 text-left text-sm"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-left text-sm hover:bg-slate-50"
                     >
-                      {clubBusy ? "กำลังโหลด..." : "เลือกชุมนุมจากทะเบียน ▾"}
+                      {clubBusy ? "กำลังโหลด..." : "เลือกชุมนุมจากทะเบียน (แสดงครบทุกชุมนุม) ▾"}
                     </button>
                   ) : (
                     <ClubChoicePicker
@@ -1173,10 +1222,12 @@ function StudentMasterTab() {
                       value={club}
                       onChange={setClub}
                       disabled={saving}
+                      studentGrade={form.grade_level}
+                      allowFullForAdmin
                     />
                   )}
                   <p className="text-xs text-slate-500">
-                    หากยังไม่เลือก นักเรียนสามารถยื่นคำขอภายหลังได้
+                    แอดมินสามารถลงทะเบียนให้ได้แม้ชุมนุมเต็มแล้ว (ยกเว้นระดับชั้นไม่ตรงเงื่อนไข)
                   </p>
                   {clubError && (
                     <p role="alert" className="text-xs text-red-700">

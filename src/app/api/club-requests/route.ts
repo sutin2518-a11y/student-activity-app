@@ -1,10 +1,15 @@
+// src/app/api/club-requests/route.ts
 import { invalidateRosters } from "@/lib/ckw-perf/short-ttl-cache";
 import { timed, contextReady, countCalls } from "@/lib/ckw-perf/sa50-server";
 import { testProfiles } from "@/lib/sa-student-test";
+import {
+  splitClubCondition,
+  checkClubGradeEligibility,
+  type ClubChoice,
+} from "@/lib/sa-club-request-client";
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
-
 
 const TABLE = "sa39g_club_requests";
 const fields =
@@ -97,7 +102,6 @@ async function notifyAdminEmail(params: {
     console.error("Club Gmail notify error:", err instanceof Error ? err.message : "unknown");
   }
 }
-
 
 async function context(req: NextRequest) {
   const token = /^Bearer\s+([^\s]+)$/i.exec(
@@ -200,11 +204,221 @@ function fail(e: unknown) {
   return reply({ error: "เชื่อมต่อระบบคำขอไม่สำเร็จ กรุณาลองใหม่" }, 500);
 }
 
+// ดึงจำนวนสมาชิกปัจจุบันแยกตามชื่อชุมนุมแบบแบ่งหน้าเรียงตาม id
+async function countEnrolledByClub(
+  client: SupabaseClient,
+  year: string,
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const pageSize = 1000;
+  for (let from = 0; from <= 100000; from += pageSize) {
+    const { data, error } = await client
+      .from("club_activities")
+      .select("id,club_name")
+      .eq("academic_year", year)
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error || !Array.isArray(data)) break;
+    for (const row of data as { club_name?: string | null }[]) {
+      const name = clean(row.club_name);
+      if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    if (data.length < pageSize) break;
+  }
+  return counts;
+}
+
+// บรรจุนักเรียนเข้าชุมนุมที่เต็มแล้วสำหรับแม่แอดมิน (เมื่อตรวจสอบแล้วว่าตรงเงื่อนไขระดับชั้น)
+async function adminOverrideFullClubEnroll(
+  ctx: Context,
+  studentCode: string,
+  orderNo: number,
+  sourceTitle: string,
+) {
+  const [studentRes, existingRes, catalogRes, sampleRes] = await Promise.all([
+    ctx.client
+      .from("student_database")
+      .select("student_id_card,full_name,grade_level,classroom,no,is_active")
+      .eq("student_id_card", studentCode)
+      .eq("is_active", true)
+      .maybeSingle(),
+    ctx.client
+      .from("club_activities")
+      .select("id")
+      .eq("academic_year", ctx.year)
+      .eq("student_id", studentCode)
+      .limit(1),
+    ctx.client.rpc("sa40e4_catalog", {
+      actor_id: ctx.userId,
+      demo_grade: null,
+      demo_room: null,
+      demo_special: null,
+    }),
+    ctx.client
+      .from("club_activities")
+      .select("*")
+      .eq("academic_year", ctx.year)
+      .limit(1),
+  ]);
+
+  if (studentRes.error || !studentRes.data) {
+    throw new Denied(errors.SA39G_MASTER_MISSING, 409);
+  }
+  if (existingRes.error) throw new Error("check existing club failed");
+  if ((existingRes.data ?? []).length > 0) {
+    throw new Denied(errors.SA39G_ALREADY_ENROLLED, 409);
+  }
+
+  // หา club_name จริงจาก catalog
+  let clubName = sourceTitle;
+  const catRows = (catalogRes.data ?? []) as { choices?: ClubChoice[] }[];
+  for (const row of catRows) {
+    for (const c of row.choices ?? []) {
+      if (Number(c.order_no) === orderNo && clean(c.source_title) === sourceTitle) {
+        clubName = clean(c.club_name) || sourceTitle;
+        break;
+      }
+    }
+  }
+
+  const st = studentRes.data as {
+    student_id_card: string;
+    full_name: string | null;
+    grade_level: string | null;
+    classroom: string | null;
+    no: number | string | null;
+  };
+  const sample = (sampleRes.data?.[0] ?? {}) as Record<string, unknown>;
+
+  const insertPayload: Record<string, unknown> = {
+    student_id: st.student_id_card,
+    club_name: clubName,
+    academic_year: ctx.year,
+  };
+  if ("full_name" in sample) insertPayload.full_name = st.full_name;
+  if ("student_name" in sample) insertPayload.student_name = st.full_name;
+  if ("grade_level" in sample) insertPayload.grade_level = st.grade_level;
+  if ("classroom" in sample) insertPayload.classroom = st.classroom;
+  if ("no" in sample) insertPayload.no = st.no;
+  if ("order_no" in sample) insertPayload.order_no = orderNo;
+  if ("source_title" in sample) insertPayload.source_title = sourceTitle;
+
+  const { error: insertErr } = await ctx.client
+    .from("club_activities")
+    .insert(insertPayload);
+  if (insertErr) {
+    throw new Denied("ไม่สามารถบรรจุเข้าชุมนุมที่เต็มได้ กรุณาตรวจสอบข้อมูล", 409);
+  }
+
+  return {
+    ok: true,
+    override_full: true,
+    student_code: st.student_id_card,
+    club_name: clubName,
+  };
+}
+
 async function handleGET(req: NextRequest) {
   try {
     const ctx = await context(req),
       p = req.nextUrl.searchParams,
       mode = p.get("mode");
+
+    // โหมดแอดมิน: แสดงครบทุกชุมนุม (รวมชุมนุมที่เต็มแล้ว) พร้อมเงื่อนไขระดับชั้น + คุณสมบัติ + ยอดสมาชิก
+    if (mode === "admin-catalog") {
+      requireAdmin(ctx);
+      const [catRes, rulesRes, enrolledMap] = await Promise.all([
+        ctx.client.rpc("sa40e4_catalog", {
+          actor_id: ctx.userId,
+          demo_grade: null,
+          demo_room: null,
+          demo_special: null,
+        }),
+        ctx.client
+          .from("sa40e2_club_rules")
+          .select("order_no,condition_text")
+          .eq("academic_year", ctx.year),
+        countEnrolledByClub(ctx.client, ctx.year),
+      ]);
+      if (catRes.error) {
+        throw new Denied("โหลดข้อมูลไม่สำเร็จ โปรดตรวจ SQL SA-40E4", 503);
+      }
+
+      const ruleMap = new Map<number, string>();
+      for (const r of (rulesRes.data ?? []) as { order_no?: number; condition_text?: string | null }[]) {
+        if (typeof r.order_no === "number" && r.condition_text) {
+          ruleMap.set(r.order_no, clean(r.condition_text));
+        }
+      }
+
+      const rows = (catRes.data ?? []) as Record<string, unknown>[];
+      const items: ClubChoice[] = [];
+
+      for (const row of rows) {
+        const choices = Array.isArray(row.choices) ? (row.choices as ClubChoice[]) : [];
+        const rawVacancy =
+          row.vacancy !== undefined && row.vacancy !== null ? Number(row.vacancy) : null;
+        const rowCond = clean(
+          row.condition_text ?? row.condition ?? row.rule_text ?? "",
+        );
+        const rowCap =
+          row.capacity !== undefined && row.capacity !== null
+            ? Number(row.capacity)
+            : row.max_members !== undefined && row.max_members !== null
+              ? Number(row.max_members)
+              : row.quota !== undefined && row.quota !== null
+                ? Number(row.quota)
+                : null;
+        const rowEnrolled =
+          row.enrolled !== undefined && row.enrolled !== null
+            ? Number(row.enrolled)
+            : row.member_count !== undefined && row.member_count !== null
+              ? Number(row.member_count)
+              : null;
+
+        for (const c of choices) {
+          const orderNo = Number(c.order_no);
+          const clubName = clean(c.club_name);
+          const condText = ruleMap.get(orderNo) || rowCond || "";
+          const { gradeText, qualificationText } = splitClubCondition(condText);
+
+          const enrolled =
+            rowEnrolled !== null && Number.isFinite(rowEnrolled)
+              ? rowEnrolled
+              : enrolledMap.get(clubName) ?? 0;
+          const vacancy =
+            rawVacancy !== null && Number.isFinite(rawVacancy) ? rawVacancy : null;
+          const capacity =
+            rowCap !== null && Number.isFinite(rowCap)
+              ? rowCap
+              : vacancy !== null
+                ? Math.max(enrolled, enrolled + Math.max(0, vacancy))
+                : null;
+          const isFull =
+            (vacancy !== null && vacancy <= 0) ||
+            (capacity !== null && enrolled >= capacity) ||
+            clean(row.eligibility).toUpperCase() === "FULL";
+
+          items.push({
+            order_no: orderNo,
+            source_title: clean(c.source_title),
+            club_name: clubName,
+            condition_text: condText || null,
+            grade_condition: gradeText || null,
+            qualification: qualificationText || null,
+            enrolled,
+            capacity,
+            vacancy,
+            is_full: isFull,
+            eligibility: clean(row.eligibility) || null,
+          });
+        }
+      }
+
+      items.sort((a, b) => a.order_no - b.order_no);
+      return reply({ items });
+    }
+
     if (
       mode === "student-test" ||
       mode === "admission-preview" ||
@@ -467,6 +681,7 @@ async function handlePOST(req: NextRequest) {
 
     let payload: Record<string, unknown>;
     let notifyPayload: Parameters<typeof notifyAdminEmail>[0] | null = null;
+    let assignMeta: { code: string; order: number; source: string } | null = null;
 
     if (action === "SUBMIT") {
       if (ctx.admin) throw new Denied("ใช้บัญชีนักเรียนเพื่อยื่นคำขอ");
@@ -524,16 +739,45 @@ async function handlePOST(req: NextRequest) {
         source.length > 500
       )
         throw new Denied("กรุณาตรวจสอบข้อมูลและยืนยัน", 400);
-      const pending = await ctx.client
-        .from(TABLE)
-        .select("id")
-        .eq("academic_year", ctx.year)
-        .eq("student_code", code)
-        .eq("status", "PENDING")
-        .limit(1);
+
+      const [pending, stRes, ruleRes] = await Promise.all([
+        ctx.client
+          .from(TABLE)
+          .select("id")
+          .eq("academic_year", ctx.year)
+          .eq("student_code", code)
+          .eq("status", "PENDING")
+          .limit(1),
+        ctx.client
+          .from("student_database")
+          .select("grade_level")
+          .eq("student_id_card", code)
+          .eq("is_active", true)
+          .maybeSingle(),
+        ctx.client
+          .from("sa40e2_club_rules")
+          .select("condition_text")
+          .eq("academic_year", ctx.year)
+          .eq("order_no", order)
+          .maybeSingle(),
+      ]);
+
       if (pending.error) throw new Error("pending");
       if (pending.data?.length)
         throw new Denied("นักเรียนมีคำขอรอตรวจ กรุณาจัดการคำขอเดิมก่อน", 409);
+
+      // บล็อกทันทีหากระดับชั้นไม่ตรงเงื่อนไขของชุมนุม (แม้เป็นแม่แอดมินก็ห้ามลงทะเบียนข้ามเงื่อนไข)
+      if (stRes.data?.grade_level && ruleRes.data?.condition_text) {
+        const check = checkClubGradeEligibility(
+          stRes.data.grade_level,
+          ruleRes.data.condition_text,
+        );
+        if (!check.eligible) {
+          throw new Denied(`ไม่สามารถลงทะเบียนได้: ${check.reason}`, 409);
+        }
+      }
+
+      assignMeta = { code, order, source };
       payload = {
         student_code: code,
         order_no: order,
@@ -560,6 +804,18 @@ async function handlePOST(req: NextRequest) {
       p_payload: payload,
     });
     if (error) {
+      // แม่แอดมินสามารถลงทะเบียนให้นักเรียนได้แม้ชุมนุมเต็มแล้ว (ผ่านการตรวจระดับชั้นด้านบนแล้ว)
+      if (error.message === "SA40E4_FULL" && ctx.admin && assignMeta) {
+        const overrideResult = await adminOverrideFullClubEnroll(
+          ctx,
+          assignMeta.code,
+          assignMeta.order,
+          assignMeta.source,
+        );
+        invalidateRosters();
+        return reply(overrideResult);
+      }
+
       const message = errors[error.message];
       if (message) throw new Denied(message, 409);
       throw new Error("mutation " + error.code);
