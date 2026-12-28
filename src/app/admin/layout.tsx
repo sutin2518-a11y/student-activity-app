@@ -13,49 +13,81 @@ type MenuItem = {
   href: string;
 };
 
-// เมนูจัดการระบบ
-const adminMenus: MenuItem[] = [
-  { icon: "📊", title: "ภาพรวมระบบ", href: "/admin" },
-  { icon: "📈", title: "สรุปผลทุกกิจกรรม / สิ้นภาคเรียน", href: "/admin/activity-summaries" },
-  { icon: "🗓️", title: "จัดการปีการศึกษากลาง", href: "/admin/academic-year" },
-  { icon: "📆", title: "ปฏิทินปีการศึกษา", href: "/admin/academic-calendar" },
-  { icon: "🎓", title: "จัดการทะเบียนนักเรียน", href: "/admin/students" },
-  { icon: "🔍", title: "ตรวจสอบนักเรียนรายบุคคล", href: "/admin/student-lookup" },
-  { icon: "🔐", title: "บัญชีนักเรียน", href: "/admin/student-accounts" },
-  { icon: "👩‍🏫", title: "ทะเบียนครูและครูที่ปรึกษา", href: "/admin/teachers" },
-  { icon: "📚", title: "จัดการข้อมูลชุมนุม", href: "/admin/clubs" },
-  { icon: "📋", title: "ติดตามการเช็คชื่อชุมนุม", href: "/admin/club-attendance" },
-  { icon: "✅", title: "ติดตามและประเมินชุมนุม", href: "/admin/club-evaluation" },
-  { icon: "📨", title: "คำขอเข้าชุมนุม", href: "/admin/club-requests" },
-  { icon: "🎽", title: "จัดการทะเบียนเครื่องแบบ", href: "/admin/uniform" },
-  { icon: "📜", title: "ทะเบียนวุฒิครูผู้กำกับ", href: "/admin/uniform/qualifications" },
-  { icon: "📥", title: "นำเข้าเครื่องแบบ (CSV)", href: "/admin/uniform-import" },
-  { icon: "🏫", title: "นำเข้าข้อมูลชุมนุม (CSV)", href: "/teacher/club/import" },
-  { icon: "🤝", title: "จัดการกิจกรรมจิตอาสา", href: "/admin/volunteer" },
+type MenuGroup = {
+  id: string;
+  title: string;
+  defaultOpen?: boolean;
+  items: MenuItem[];
+};
+
+const menuGroups: MenuGroup[] = [
+  {
+    id: "overview",
+    title: "ภาพรวมและเฝ้าระวัง",
+    defaultOpen: true,
+    items: [
+      { icon: "📊", title: "ภาพรวมระบบ", href: "/admin" },
+      { icon: "🚨", title: "ตรวจสอบตกหล่น & เสี่ยง มผ.", href: "/admin/risk-monitor" },
+      { icon: "🔍", title: "ตรวจสอบนักเรียนรายบุคคล", href: "/admin/student-lookup" },
+      { icon: "📈", title: "สรุปผลทุกกิจกรรม / สิ้นภาคเรียน", href: "/admin/activity-summaries" },
+    ],
+  },
+  {
+    id: "club",
+    title: "กิจกรรมชุมนุม",
+    defaultOpen: true,
+    items: [
+      { icon: "📚", title: "จัดการข้อมูลชุมนุม", href: "/admin/clubs" },
+      { icon: "📨", title: "คำขอเข้าชุมนุม", href: "/admin/club-requests" },
+      { icon: "👥", title: "เช็คชื่อชุมนุม", href: "/teacher/club" },
+      { icon: "📋", title: "ติดตามการเช็คชื่อชุมนุม", href: "/admin/club-attendance" },
+      { icon: "✅", title: "ติดตามและประเมินชุมนุม", href: "/admin/club-evaluation" },
+      { icon: "🏫", title: "นำเข้าข้อมูลชุมนุม (CSV)", href: "/teacher/club/import" },
+    ],
+  },
+  {
+    id: "uniform",
+    title: "กิจกรรมเครื่องแบบ",
+    defaultOpen: false,
+    items: [
+      { icon: "🎽", title: "จัดการทะเบียนเครื่องแบบ", href: "/admin/uniform" },
+      { icon: "📋", title: "เช็คชื่อเครื่องแบบ", href: "/teacher/uniform" },
+      { icon: "📜", title: "ทะเบียนวุฒิครูผู้กำกับ", href: "/admin/uniform/qualifications" },
+      { icon: "📥", title: "นำเข้าเครื่องแบบ (CSV)", href: "/admin/uniform-import" },
+    ],
+  },
+  {
+    id: "volunteer",
+    title: "เพื่อสังคมฯ & จิตอาสา",
+    defaultOpen: false,
+    items: [
+      { icon: "🤝", title: "จัดการกิจกรรมจิตอาสา", href: "/admin/volunteer" },
+      { icon: "🔎", title: "ตรวจสอบกิจกรรมจิตอาสา", href: "/teacher/volunteer" },
+    ],
+  },
+  {
+    id: "rotc",
+    title: "นักศึกษาวิชาทหาร (นศท.)",
+    defaultOpen: false,
+    items: [
+      { icon: "🛡️", title: "ระบบนักศึกษาวิชาทหาร (นศท.)", href: "/rotc" },
+    ],
+  },
+  {
+    id: "settings",
+    title: "ตั้งค่าและทะเบียนกลาง",
+    defaultOpen: false,
+    items: [
+      { icon: "🗓️", title: "จัดการปีการศึกษากลาง", href: "/admin/academic-year" },
+      { icon: "📆", title: "ปฏิทินปีการศึกษา", href: "/admin/academic-calendar" },
+      { icon: "🎓", title: "จัดการทะเบียนนักเรียน", href: "/admin/students" },
+      { icon: "🔐", title: "บัญชีนักเรียน", href: "/admin/student-accounts" },
+      { icon: "👩‍🏫", title: "ทะเบียนครูและครูที่ปรึกษา", href: "/admin/teachers" },
+    ],
+  },
 ];
 
-// เมนูเข้าสู่ระบบกิจกรรม
-const activityMenus: MenuItem[] = [
-  { icon: "👥", title: "เช็คชื่อชุมนุม", href: "/teacher/club" },
-  { icon: "🎽", title: "เช็คชื่อเครื่องแบบ", href: "/teacher/uniform" },
-  { icon: "🤝", title: "ตรวจสอบกิจกรรมจิตอาสา", href: "/teacher/volunteer" },
-  { icon: "🛡️", title: "ระบบนักศึกษาวิชาทหาร (นศท.)", href: "/rotc" },
-];
-
-const allMenus = [...adminMenus, ...activityMenus];
-const clubMenus = allMenus.filter((menu) =>
-  [
-    "/admin/clubs",
-    "/admin/club-health",
-    "/admin/club-attendance",
-    "/admin/club-evaluation",
-    "/admin/club-requests",
-    "/teacher/club/import",
-    "/teacher/club",
-  ].includes(menu.href)
-);
-const otherAdminMenus = adminMenus.filter((menu) => !clubMenus.includes(menu));
-const otherActivityMenus = activityMenus.filter((menu) => !clubMenus.includes(menu));
+const allMenus: MenuItem[] = menuGroups.flatMap((g) => g.items);
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -63,6 +95,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [isOpen, setIsOpen] = useState(true);
   const [pendingClubRequests, setPendingClubRequests] = useState(0);
   const [authStatus, setAuthStatus] = useState<"checking" | "authorized" | "denied">("checking");
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(menuGroups.map((g) => [g.id, Boolean(g.defaultOpen)]))
+  );
 
   // Route Guard: ตรวจสอบสิทธิ์ผู้ดูแลระบบหลักก่อนแสดงหน้า /admin
   useEffect(() => {
@@ -165,9 +200,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
   }, [authStatus, pathname]);
 
+  const activeHref = [...allMenus]
+    .filter(
+      (menu) => pathname === menu.href || pathname.startsWith(menu.href + "/")
+    )
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+
+  // กางกลุ่มที่มีเมนูที่กำลังเปิดอยู่โดยอัตโนมัติ
+  useEffect(() => {
+    if (!activeHref) return;
+    const owner = menuGroups.find((g) => g.items.some((m) => m.href === activeHref));
+    if (owner) {
+      setOpenGroups((prev) => (prev[owner.id] ? prev : { ...prev, [owner.id]: true }));
+    }
+  }, [activeHref]);
+
   if (authStatus !== "authorized") {
     return (
-      <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4 font-sans">
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4 font-sans">
         <div
           role="status"
           className="rounded-2xl border border-slate-200 bg-white px-6 py-5 text-center shadow-sm"
@@ -182,11 +232,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  const activeHref = [...allMenus]
-    .filter(
-      (menu) => pathname === menu.href || pathname.startsWith(menu.href + "/")
-    )
-    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  const toggleGroup = (id: string) => {
+    setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   const renderMenu = (menu: MenuItem) => {
     const isActive = activeHref === menu.href;
@@ -201,29 +249,26 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         title={menu.title}
         aria-label={menu.title}
         aria-current={isActive ? "page" : undefined}
-        className={`relative flex items-center gap-3 px-3 py-3
-          rounded-xl text-sm font-medium transition-all
-          ${!isOpen ? "justify-center" : ""}
-          ${
-            isActive
-              ? "bg-blue-600 text-white font-bold shadow-md"
-              : "text-slate-300 hover:bg-slate-800 hover:text-white"
-          }`}
+        className={`relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
+          !isOpen ? "justify-center" : ""
+        } ${
+          isActive
+            ? "bg-blue-600 font-bold text-white shadow-md"
+            : "text-slate-300 hover:bg-slate-800 hover:text-white"
+        }`}
       >
-        <span className="text-lg shrink-0" aria-hidden="true">
+        <span className="shrink-0 text-base" aria-hidden="true">
           {menu.icon}
         </span>
 
-        {isOpen && (
-          <span className="leading-snug flex-1">{menu.title}</span>
-        )}
+        {isOpen && <span className="flex-1 leading-snug">{menu.title}</span>}
 
         {badgeCount > 0 && (
           <span
             className={
               isOpen
-                ? "ml-auto inline-flex min-w-5 h-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-extrabold text-white shadow"
-                : "absolute top-1.5 right-1.5 inline-flex min-w-4 h-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white"
+                ? "ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-extrabold text-white shadow"
+                : "absolute top-1 right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white"
             }
           >
             {badgeCount > 99 ? "99+" : badgeCount}
@@ -234,22 +279,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 font-sans flex flex-col md:flex-row">
+    <div className="flex min-h-screen flex-col bg-slate-100 font-sans md:flex-row">
       <aside
         className={`${
           isOpen ? "w-full md:w-64" : "w-full md:w-20"
-        } bg-slate-900 text-slate-300
-        transition-all duration-300
-        shrink-0 flex flex-col
-        shadow-xl md:sticky md:top-0 md:h-screen`}
+        } flex shrink-0 flex-col bg-slate-900 text-slate-300 shadow-xl transition-all duration-300 md:sticky md:top-0 md:h-screen`}
       >
-        <div className="p-4 border-b border-slate-800 flex justify-between items-center">
+        <div className="flex items-center justify-between border-b border-slate-800 p-4">
           {isOpen && <span className="font-bold text-white">⚙️ Admin Panel</span>}
           <button
             type="button"
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "ย่อเมนู" : "ขยายเมนู"}
-            className="p-2 rounded-xl hover:bg-slate-800 text-slate-400 hover:text-white mx-auto"
+            className="mx-auto rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
           >
             {isOpen ? "◀" : "▶"}
           </button>
@@ -257,46 +299,63 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         <nav
           aria-label="เมนูผู้ดูแลระบบ"
-          className={`${isOpen ? "block" : "hidden md:block"} flex-1 p-3 space-y-1 overflow-y-auto`}
+          className={`${isOpen ? "block" : "hidden md:block"} flex-1 space-y-2 overflow-y-auto p-3`}
         >
-          {isOpen && (
-            <p className="text-[11px] font-bold text-slate-500 uppercase px-3 pt-2 pb-1">
-              จัดการระบบ
-            </p>
-          )}
-          {otherAdminMenus.map(renderMenu)}
+          {menuGroups.map((group) => {
+            const expanded = Boolean(openGroups[group.id]);
+            const groupBadge =
+              group.id === "club" && !expanded ? pendingClubRequests : 0;
 
-          <div className="border-t border-slate-700 my-3" />
-          {isOpen && (
-            <p className="text-[11px] font-bold text-slate-500 px-3 pt-2 pb-1">
-              จัดการกิจกรรมชุมนุม
-            </p>
-          )}
-          {clubMenus.map(renderMenu)}
+            if (!isOpen) {
+              return (
+                <div key={group.id} className="space-y-1 border-b border-slate-800 pb-2 last:border-b-0">
+                  {group.items.map(renderMenu)}
+                </div>
+              );
+            }
 
-          <div className="border-t border-slate-700 my-3" />
-          {isOpen && (
-            <p className="text-[11px] font-bold text-slate-500 uppercase px-3 pt-2 pb-1">
-              กิจกรรมพัฒนาผู้เรียน
-            </p>
-          )}
-          {otherActivityMenus.map(renderMenu)}
+            return (
+              <div key={group.id} className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.id)}
+                  aria-expanded={expanded}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold tracking-wide text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
+                >
+                  <span className="truncate">{group.title}</span>
+                  <span className="flex items-center gap-1.5">
+                    {groupBadge > 0 && (
+                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white">
+                        {groupBadge > 99 ? "99+" : groupBadge}
+                      </span>
+                    )}
+                    <span className="text-[10px]">{expanded ? "▾" : "▸"}</span>
+                  </span>
+                </button>
+                {expanded && (
+                  <div className="space-y-0.5 pl-1">{group.items.map(renderMenu)}</div>
+                )}
+              </div>
+            );
+          })}
         </nav>
 
-        <div className={`${isOpen ? "block" : "hidden md:block"} p-3 border-t border-slate-800`}>
+        <div className={`${isOpen ? "block" : "hidden md:block"} border-t border-slate-800 p-3`}>
           <Link
             href="/"
             title="กลับหน้าหลัก"
             aria-label="กลับหน้าหลัก"
-            className={`flex items-center gap-3 px-3 py-3 rounded-xl text-sm font-bold text-slate-300 hover:text-white hover:bg-slate-800 transition-all ${!isOpen ? "justify-center" : ""}`}
+            className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-300 transition-all hover:bg-slate-800 hover:text-white ${
+              !isOpen ? "justify-center" : ""
+            }`}
           >
-            <span className="text-lg shrink-0">🏠</span>
+            <span className="shrink-0 text-lg">🏠</span>
             {isOpen && <span>กลับหน้าหลัก</span>}
           </Link>
         </div>
       </aside>
 
-      <main className="flex-1 min-w-0 p-3 md:p-6 overflow-x-hidden">
+      <main className="min-w-0 flex-1 overflow-x-hidden p-3 md:p-6">
         {children}
       </main>
     </div>
