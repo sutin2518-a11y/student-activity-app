@@ -50,6 +50,21 @@ const label=(s:unknown)=>STATUS[String(s)]||String(s??"-");
 const friendly=(e:unknown)=>e instanceof Error?e.message:String(e);
 const minutesText=(v:unknown)=>{const n=Number(v)||0;return n%60===0?`${n/60} ชม.`:`${Math.floor(n/60)} ชม. ${n%60} นาที`;};
 const dayNow=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Bangkok"});
+const driveImgUrl=(raw:string)=>{
+  const s=String(raw||"").trim();
+  let id="";
+  if(s.startsWith("gdrive:"))id=s.slice(7).trim();
+  else{
+    const m=s.match(/\/(?:file\/)?d\/([a-zA-Z0-9_-]{10,})/)||s.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
+    if(m)id=m[1];
+  }
+  if(!id)return {url:s,viewUrl:s};
+  return {
+    url:`https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w800`,
+    viewUrl:`https://drive.google.com/file/d/${encodeURIComponent(id)}/view`,
+  };
+};
+
 const defaultStudent={student_code:"",full_name:"",grade_level:"4",classroom:"",class_no:"",training_year:1,company:"1",platoon:"1",squad:"1",email:""};
 const defaultActivity={title:"",activity_type:"INTERNAL",activity_date:"",start_time:"08:00",end_time:"12:00",minutes:240,location:"",capacity:50,company:"ทุกกองร้อย",status:"OPEN",audience_type:"ALL",audience_company:"",audience_platoon:"",audience_squad:"",audience_year:null as number|null,audience_student_codes:[] as string[]};
 const defaultVolunteer={activity_name:"",activity_type:"INTERNAL",location:"",activity_date:"",minutes:60};
@@ -656,7 +671,11 @@ export default function RotcPage(){
                 <label className="flex items-center gap-2 text-sm font-black text-green-950"><input ref={selectAllRef} type="checkbox" className="size-5 accent-green-800" disabled={!selectableIds.length} checked={allSelected} onChange={e=>setChosen(p=>updateSelectionOnPage(p,selectableIds,e.target.checked))}/>เลือกทั้งหมดในหน้านี้ ({selectableIds.length})</label>
               </div>}
               <div className="space-y-3">{(Array.isArray(data)?data:[]).map((r:Row)=>{
-                const directImgs:EvidenceImg[]=(Array.isArray(r.evidence_paths)?r.evidence_paths:[]).filter((p:unknown):p is string=>typeof p==="string"&&p.startsWith("gdrive:")).map((p:string)=>{const d=p.slice(7).trim();return {url:`https://drive.google.com/thumbnail?id=${encodeURIComponent(d)}&sz=w800`,viewUrl:`https://drive.google.com/file/d/${encodeURIComponent(d)}/view`};});
+                const directImgs:EvidenceImg[]=[
+  ...(Array.isArray(r.evidence_paths)?r.evidence_paths:[]),
+  ...(Array.isArray(r.legacy_evidence_urls)?r.legacy_evidence_urls:[]),
+].filter((p:unknown):p is string=>typeof p==="string"&&p.trim().length>0).map(driveImgUrl);
+
                 const shownImgs=evidenceMap[r.id]?.length?evidenceMap[r.id]:directImgs;
                 const totalImgs=(r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0);
                 const priors=priorEvidenceMap[r.id],isPriorOpen=Boolean(priorOpenIds[r.id]);
