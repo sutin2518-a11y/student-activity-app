@@ -17,6 +17,38 @@ export type AdmissionCatalogRow = {
   choices: ClubChoice[];
 };
 
+/** แยกข้อความ condition_text ออกเป็น "ระดับชั้น" และ "คุณสมบัติเพิ่มเติม" */
+function splitCondition(raw: string | null | undefined): {
+  grade: string;
+  qualification: string;
+} {
+  const text = String(raw || "").trim();
+  if (!text) return { grade: "ทุกระดับชั้น", qualification: "" };
+
+  // 1. รูปแบบมาตรฐานที่คั่นด้วย "|" หรือขึ้นบรรทัดใหม่
+  const sepMatch = text.match(/^([^|\n]+?)(?:\s*\|\s*|\s*\n+\s*)([\s\S]+)$/);
+  if (sepMatch) {
+    const left = sepMatch[1].trim();
+    const right = sepMatch[2].trim();
+    if (/^(?:ทุกระดับชั้น|ม\.ต้น|ม\.ปลาย|ม\.\d)/.test(left)) {
+      return { grade: left || "ทุกระดับชั้น", qualification: right };
+    }
+  }
+
+  // 2. ข้อมูลเดิมที่ขึ้นต้นด้วยระดับชั้นแล้วตามด้วยคุณสมบัติ
+  const gradePrefix = text.match(
+    /^(ทุกระดับชั้น|ม\.ต้น|ม\.ปลาย|ม\.[1-6](?:\s*(?:[-–—ถึง]|,|\/|·|\s+และ\s+)\s*ม?\.[1-6]|(?:\s*[-–—]\s*[1-6]))*)(.*)$/,
+  );
+  if (gradePrefix) {
+    const grade = gradePrefix[1].trim();
+    const rest = gradePrefix[2].replace(/^[\s,·/|–—-]+/, "").trim();
+    return { grade: grade || "ทุกระดับชั้น", qualification: rest };
+  }
+
+  // 3. ข้อมูลเดิมที่มีเฉพาะข้อความคุณสมบัติ
+  return { grade: "ทุกระดับชั้น", qualification: text };
+}
+
 export default function ClubAdmissionCatalog({
   onChoose,
   disabled = false,
@@ -119,7 +151,7 @@ export default function ClubAdmissionCatalog({
   return (
     <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-bold text-lg text-red-800">
+        <h2 className="text-lg font-bold text-red-800">
           รายชื่อชุมนุมและจำนวนสมาชิก
         </h2>
         <button
@@ -137,7 +169,7 @@ export default function ClubAdmissionCatalog({
       <input
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="ค้นหาชื่อ ลำดับ หรือเงื่อนไขชุมนุม"
+        placeholder="ค้นหาชื่อ ลำดับ ระดับชั้น หรือคุณสมบัติชุมนุม"
         aria-label="ค้นหาชุมนุม"
         className="w-full rounded-lg border border-slate-300 p-3 text-sm"
       />
@@ -154,7 +186,9 @@ export default function ClubAdmissionCatalog({
             type="button"
             aria-pressed={filter === k}
             onClick={() => setFilter(k)}
-            className={`rounded-lg px-3 py-2 text-xs ${filter === k ? "bg-red-800 text-white" : "bg-slate-100"}`}
+            className={`rounded-lg px-3 py-2 text-xs ${
+              filter === k ? "bg-red-800 text-white" : "bg-slate-100"
+            }`}
           >
             {label}
           </button>
@@ -174,6 +208,7 @@ export default function ClubAdmissionCatalog({
           <div className="grid gap-3 md:grid-cols-2">
             {visible.map((r) => {
               const isFull = r.vacancy !== null && r.vacancy <= 0;
+              const { grade, qualification } = splitCondition(r.condition_text);
               return (
                 <article
                   key={r.order_no}
@@ -191,7 +226,7 @@ export default function ClubAdmissionCatalog({
                               rows.filter(canChoose).flatMap((x) => x.choices),
                             )
                           }
-                          className="text-left hover:underline text-red-800 disabled:opacity-50"
+                          className="text-left text-red-800 hover:underline disabled:opacity-50"
                         >
                           {r.order_no}. {r.club_name}
                         </button>
@@ -227,7 +262,7 @@ export default function ClubAdmissionCatalog({
                     จำนวนรับตามเกณฑ์หรือข้อยกเว้นที่ยืนยัน: {r.capacity} คน
                   </p>
                   {r.capacity > 0 && (
-                    <div className="h-2 rounded bg-slate-100 overflow-hidden">
+                    <div className="h-2 overflow-hidden rounded bg-slate-100">
                       <div
                         className={`h-full ${isFull ? "bg-red-600" : "bg-emerald-600"}`}
                         style={{
@@ -236,9 +271,29 @@ export default function ClubAdmissionCatalog({
                       />
                     </div>
                   )}
-                  <p className="whitespace-pre-wrap text-sm">
-                    เงื่อนไข: {r.confirmed ? r.condition_text : "ยังไม่มีเงื่อนไขที่ยืนยัน"}
-                  </p>
+
+                  {/* แสดงระดับชั้นและคุณสมบัติแยกกันชัดเจน */}
+                  {r.confirmed ? (
+                    <div className="space-y-1.5 rounded-lg border border-slate-100 bg-slate-50/80 p-2.5 text-xs">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-slate-600">ระดับชั้น:</span>
+                        <span className="inline-block rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-900">
+                          {grade}
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-1.5">
+                        <span className="shrink-0 font-bold text-slate-600">คุณสมบัติ:</span>
+                        <span className="whitespace-pre-wrap text-slate-700">
+                          {qualification || "ไม่มีเงื่อนไขเพิ่มเติม"}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800">
+                      เงื่อนไข: ยังไม่มีเงื่อนไขที่ยืนยัน
+                    </p>
+                  )}
+
                   <p className="text-sm font-semibold text-slate-700">
                     {labels[r.eligibility]}
                   </p>
@@ -267,11 +322,10 @@ export default function ClubAdmissionCatalog({
                           )
                         }
                         className={`block w-full rounded-lg px-3 py-2 font-bold text-white disabled:opacity-50 ${
-  isFull
-    ? "bg-amber-600 hover:bg-amber-700"
-    : "bg-emerald-600 hover:bg-emerald-700"
-}`}
-
+                          isFull
+                            ? "bg-amber-600 hover:bg-amber-700"
+                            : "bg-emerald-600 hover:bg-emerald-700"
+                        }`}
                       >
                         {allowFull
                           ? isFull
