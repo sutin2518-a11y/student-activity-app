@@ -723,7 +723,81 @@ export default function RotcPage(){
             </div>}
             {data?.student&&<div className="space-y-4">
               <div className="rounded-xl bg-green-100 p-4"><h3 className="text-xl font-black text-green-950">{data.student.full_name}</h3><p className="text-sm text-green-950">รหัส {data.student.student_code} · ม.{data.student.grade_level}/{data.student.classroom} · กองร้อย {data.student.company}/{data.student.platoon}/{data.student.squad}</p></div>
-              <RotcTermProgress book={data}/>
+                            <RotcTermProgress book={data}/>
+
+              {/* สรุปสถานะกิจกรรมจิตอาสาทั้งหมดของ นศท. รายบุคคล */}
+              {(()=>{
+                const allVols:Row[]=Array.isArray(data.volunteers)?data.volunteers:[];
+                const pendingVols=allVols.filter(v=>v.pre_status==="PENDING");
+                const approvedWaitingVols=allVols.filter(v=>v.pre_status==="APPROVED"&&v.post_status==="NOT_SUBMITTED");
+                const reviewVols=allVols.filter(v=>v.pre_status==="APPROVED"&&v.post_status==="REVIEW");
+                const passedVols=allVols.filter(v=>v.pre_status==="APPROVED"&&v.post_status==="PASSED");
+                const rejectedVols=allVols.filter(v=>v.pre_status==="REJECTED"||v.post_status==="FAILED");
+                const summaryCards=[
+                  {label:"ลงทะเบียนทั้งหมด",count:allVols.length,cls:"border-slate-200 bg-slate-50 text-slate-900"},
+                  {label:"รออนุมัติ",count:pendingVols.length,cls:"border-amber-200 bg-amber-50 text-amber-950"},
+                  {label:"อนุมัติแล้ว (รอส่งรูป)",count:approvedWaitingVols.length,cls:"border-sky-200 bg-sky-50 text-sky-950"},
+                  {label:"ส่งรูปแล้ว (รอตรวจ)",count:reviewVols.length,cls:"border-indigo-200 bg-indigo-50 text-indigo-950"},
+                  {label:"ตรวจผ่านแล้ว",count:passedVols.length,cls:"border-emerald-200 bg-emerald-50 text-emerald-950"},
+                  {label:"ไม่อนุมัติ / ไม่ผ่าน",count:rejectedVols.length,cls:"border-rose-200 bg-rose-50 text-rose-950"},
+                ];
+                return <div className="space-y-3">
+                  <h3 className="font-black text-slate-900">📋 รายละเอียดกิจกรรมจิตอาสาทั้งหมด ({allVols.length} รายการ)</h3>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                    {summaryCards.map(c=><div key={c.label} className={`rounded-xl border p-2.5 text-center ${c.cls}`}>
+                      <p className="text-[11px] font-bold opacity-80">{c.label}</p>
+                      <p className="mt-0.5 text-xl font-black tabular-nums">{c.count}</p>
+                    </div>)}
+                  </div>
+                  {allVols.length>0?<div className="max-h-96 space-y-2 overflow-y-auto pr-1">
+                    {allVols.map((v:Row)=>{
+                      const imgCount=(Array.isArray(v.evidence_paths)?v.evidence_paths.length:0)+(Array.isArray(v.legacy_evidence_urls)?v.legacy_evidence_urls.length:0);
+                      return <div key={v.id} className="rounded-xl border border-slate-200 bg-white p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="font-bold text-slate-900">{v.activity_name}</p>
+                            <p className="text-xs text-slate-600">
+                              วันที่ {v.activity_date||"-"} · 📍 {v.location||"ไม่ระบุสถานที่"} · {v.activity_id?"สมัครจากประกาศ":"จิตอาสาทำเอง"}
+                            </p>
+                            <p className="mt-1 text-xs font-semibold text-slate-700">
+                              ขอ {minutesText(v.minutes_requested)} · รับรอง {v.minutes_awarded==null?"ยังไม่รับรอง":minutesText(v.minutes_awarded)}
+                              {imgCount>0?` · 📷 แนบรูป ${imgCount} ภาพ`:""}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            <Pill status={v.pre_status}/>
+                            <Pill status={v.post_status}/>
+                          </div>
+                        </div>
+                      </div>;
+                    })}
+                  </div>:<p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">ยังไม่มีรายการกิจกรรมจิตอาสาในปีการศึกษานี้</p>}
+                </div>;
+              })()}
+
+              {/* สถิติการมาเรียนและประวัติเช็กชื่อ */}
+              <div>
+                <h3 className="mb-2 font-black text-slate-900">✅ สถิติการมาเรียน</h3>
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+                  {(["PRESENT","ABSENT","LEAVE","SICK"] as const).map(st=><div key={st} className="rounded-xl border border-slate-200 bg-white p-3 text-center">
+                    <p className="text-xs text-slate-600">{label(st)}</p>
+                    <strong className="text-2xl text-green-950">{data.attendanceSummary?.[st]||0}</strong>
+                  </div>)}
+                </div>
+              </div>
+              <div>
+                <h3 className="mb-2 font-black text-slate-900">🗓️ ประวัติการเช็กชื่อ</h3>
+                {(data.attendance||[]).length>0?<div className="max-h-60 overflow-auto rounded-xl border border-slate-200 bg-white">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-100"><tr><th className="p-2.5 text-left">วันที่</th><th className="p-2.5 text-left">สถานะ</th></tr></thead>
+                    <tbody>{data.attendance.map((a:Row,i:number)=><tr key={i} className="border-t">
+                      <td className="p-2.5">{Array.isArray(a.sa_rotc_sessions)?a.sa_rotc_sessions[0]?.session_date:a.sa_rotc_sessions?.session_date}</td>
+                      <td className="p-2.5"><Pill status={a.status}/></td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>:<p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">ยังไม่มีประวัติเช็กชื่อในปีการศึกษานี้</p>}
+              </div>
+
             </div>}
           </Panel>}
 
