@@ -84,6 +84,7 @@ export default function AcademicYearManagerTab({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [showPromotionTools, setShowPromotionTools] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -125,7 +126,7 @@ export default function AcademicYearManagerTab({
       await Swal.fire({
         icon: "success",
         title: "เตรียมปีเรียบร้อย",
-        text: "ยังไม่เปิดใช้งานปีใหม่จนกว่าทุกโมดูลจะพร้อม",
+        text: "เพิ่มปีการศึกษาเข้าทะเบียนกลางแล้ว โดยยังไม่กระทบข้อมูลปีปัจจุบัน",
       });
       await refresh();
     } catch (e) {
@@ -139,13 +140,26 @@ export default function AcademicYearManagerTab({
     }
   };
 
+  const yearMatched =
+    data !== null && data.legacyYear === String(data.config.academic_year);
+
   return (
-    <div className="space-y-5 text-slate-800">
-      <header className="rounded-2xl bg-slate-800 px-5 py-4 text-white">
-        <h2 className="text-lg font-bold">🗓️ เตรียมขึ้นปีการศึกษาใหม่ (ตั้งค่าขั้นสูง)</h2>
-        <p className="mt-1 text-xs text-slate-300">
-          ใช้ปีละ 1 ครั้งสำหรับตรวจความพร้อมและเตรียมทะเบียนก่อนขึ้นปีการศึกษาใหม่
-        </p>
+    <div className="space-y-4 text-slate-800">
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800 px-5 py-4 text-white">
+        <div>
+          <h2 className="text-lg font-bold">🗓️ เตรียมขึ้นปีการศึกษาใหม่ (ตั้งค่าขั้นสูง)</h2>
+          <p className="mt-0.5 text-xs text-slate-300">
+            ใช้ปีละ 1 ครั้งสำหรับตรวจความตรงกันของปีการศึกษาและเพิ่มปีถัดไปล่วงหน้า
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          disabled={loading || saving}
+          className="rounded-xl border border-slate-600 bg-slate-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-600 disabled:opacity-50"
+        >
+          🔄 โหลดข้อมูลล่าสุด
+        </button>
       </header>
 
       {error && (
@@ -155,173 +169,136 @@ export default function AcademicYearManagerTab({
       )}
 
       {loading ? (
-        <p role="status" className="rounded-xl border bg-white p-4 text-sm">
-          กำลังตรวจสอบข้อมูลปีการศึกษาและสิทธิ์แอดมิน...
+        <p role="status" className="rounded-2xl border bg-white p-6 text-center text-sm text-slate-500">
+          กำลังตรวจสอบข้อมูลปีการศึกษา...
         </p>
       ) : (
         data && (
           <>
-            <section className="grid gap-3 md:grid-cols-3">
-              <article className="rounded-xl border bg-white p-4">
-                <p className="text-sm text-slate-600">ปีการศึกษากลางที่กำหนด</p>
-                <p className="mt-1 text-2xl font-bold text-red-800">
+            {/* 1. สถานะปีการศึกษาปัจจุบัน */}
+            <section className="grid gap-3 md:grid-cols-2">
+              <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <p className="text-xs font-semibold text-slate-500">ปีการศึกษากลางปัจจุบัน</p>
+                <p className="mt-1 text-2xl font-extrabold text-red-800">
                   {data.config.academic_year}
                 </p>
-                <p className="text-xs text-slate-500">
-                  สถานะภาคเรียน:{" "}
+                <p className="mt-0.5 text-xs text-slate-500">
+                  ภาคเรียน:{" "}
                   {data.config.semester_mode === "auto"
-                    ? "อัตโนมัติตามปฏิทิน"
-                    : `กำหนดเอง ภาคเรียน ${data.config.semester ?? "—"}`}
+                    ? "อัตโนมัติตามปฏิทินโรงเรียน"
+                    : `กำหนดเอง (ภาคเรียนที่ ${data.config.semester ?? "—"})`}
                 </p>
               </article>
-              <article className="rounded-xl border bg-white p-4">
-                <p className="text-sm text-slate-600">ปีการศึกษาทะเบียนกิจกรรมเดิม</p>
-                <p className="mt-1 text-2xl font-bold">
+
+              <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <p className="text-xs font-semibold text-slate-500">
+                  ความสอดคล้องกับทะเบียนกิจกรรมเดิม
+                </p>
+                <p className="mt-1 text-2xl font-extrabold text-slate-900">
                   {data.legacyYear ?? "ตรวจสอบไม่ได้"}
                 </p>
                 <p
-                  className={`text-xs ${
-                    data.legacyYear === String(data.config.academic_year)
-                      ? "text-emerald-700"
-                      : "text-red-700"
+                  className={`mt-0.5 text-xs font-semibold ${
+                    yearMatched ? "text-emerald-700" : "text-red-700"
                   }`}
                 >
-                  {data.legacyYear === String(data.config.academic_year)
-                    ? "ปีตรงกัน"
-                    : "ปีไม่ตรงกัน / ต้องตรวจสอบ"}
-                </p>
-              </article>
-              <article className="rounded-xl border bg-white p-4">
-                <p className="text-sm text-slate-600">การเปิดใช้งานปีใหม่ทั้งระบบ</p>
-                <p className="mt-2 text-lg font-bold text-amber-800">ยังไม่เปิดสลับปี</p>
-                <p className="text-xs text-slate-600">
-                  ป้องกันข้อมูลชุมนุม เครื่องแบบ และผลประเมินข้ามปี
+                  {yearMatched ? "✅ ปีการศึกษาตรงกันปกติ" : "⚠️ ปีไม่ตรงกัน กรุณาตรวจสอบ"}
                 </p>
               </article>
             </section>
 
-            <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-              <h3 className="font-bold">ผลตรวจความพร้อมก่อนเปลี่ยนปี</h3>
-              <ul className="mt-2 list-disc space-y-1 pl-5">
-                {data.warnings.map((w, i) => (
-                  <li key={i}>{w}</li>
-                ))}
-              </ul>
-              <p className="mt-2">
-                การเพิ่มปีลงทะเบียนกลางไม่ใช่การย้ายทะเบียนหรือเปิดรับสมัครปีใหม่โดยอัตโนมัติ
-              </p>
-            </section>
+            {/* แสดงเฉพาะเมื่อมีคำเตือนจริง */}
+            {data.warnings.length > 0 && (
+              <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                <h3 className="font-bold">⚠️ รายการที่ควรตรวจสอบก่อนเปลี่ยนปี</h3>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
+                  {data.warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
-            <section className="space-y-2 rounded-xl border bg-white p-4">
-              <h3 className="font-bold">ความคืบหน้าการเชื่อมปีการศึกษากลาง — SA-49.4D</h3>
-              <p className="text-sm text-slate-600">
-                ระยะที่ 1 ตรวจสอบปีค่ากลางให้ตรงทะเบียนเดิมก่อนใช้งานกิจกรรมที่ปรับแล้ว และบันทึกภาคเรียนจิตอาสาตามปฏิทินที่ยืนยัน
-              </p>
-              <div className="grid gap-2 text-sm sm:grid-cols-2">
-                <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900">
-                  ✓ ชุมนุม · เช็กชื่อและประเมิน (ตรวจปีตรงกัน)
-                </p>
-                <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900">
-                  ✓ เครื่องแบบ · เช็กชื่อและประเมิน (ตรวจปีตรงกัน)
-                </p>
-                <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900">
-                  ✓ จิตอาสา · บันทึกและประเมิน (ตรวจปี + ปฏิทิน)
-                </p>
-                <p className="rounded-lg bg-amber-50 p-3 text-amber-900">
-                  รอเชื่อมหลายปี · แนะแนว ทะเบียนปีใหม่ และโมดูลเดิมอื่น ๆ
-                </p>
+            {/* 2. ตารางปีที่เตรียมไว้ + ปุ่มเพิ่มปีใหม่ */}
+            <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-bold text-slate-900">ปีการศึกษาในระบบ</h3>
+                {onGoCalendar && (
+                  <button
+                    type="button"
+                    onClick={onGoCalendar}
+                    className="rounded-xl border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-50"
+                  >
+                    📆 ไปตั้งค่าวันเปิด–ปิดเทอม →
+                  </button>
+                )}
               </div>
-              <p className="text-xs font-semibold text-amber-900">
-                ระบบยังไม่รองรับการสลับปีปฏิบัติการเป็น 2570 · ห้ามแก้ปีใน system_settings เพื่อข้ามตัวตรวจสอบ
-              </p>
-            </section>
 
-            <AcademicYearPreflight
-              activeYear={data.config.academic_year}
-              preparedYears={data.years.map((y) => y.academic_year)}
-            />
-            <AcademicYearRosterDraft
-              activeYear={data.config.academic_year}
-              preparedYears={data.years.map((y) => y.academic_year)}
-            />
-            <AcademicYearRosterPlacement activeYear={data.config.academic_year} />
-            <AcademicYearRosterBulk activeYear={data.config.academic_year} />
-            <AcademicYearRosterReview activeYear={data.config.academic_year} />
-
-            <section className="space-y-3 rounded-xl border bg-white p-4">
-              <h3 className="font-bold">ปีการศึกษาที่เตรียมไว้</h3>
               <div className="overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
-                  <thead className="bg-slate-50">
+                  <thead className="bg-slate-50 text-xs text-slate-600">
                     <tr>
-                      <th className="p-2">ปีการศึกษา</th>
-                      <th className="p-2">ปฏิทินโรงเรียน</th>
-                      <th className="p-2">สถานะ</th>
+                      <th className="p-2.5">ปีการศึกษา</th>
+                      <th className="p-2.5">ปฏิทินโรงเรียน</th>
+                      <th className="p-2.5">สถานะ</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {data.years.map((row) => (
-                      <tr key={row.academic_year} className="border-t">
-                        <td className="p-2 font-semibold">
-                          {row.label || `ปีการศึกษา ${row.academic_year}`}
-                        </td>
-                        <td className="p-2">
-                          {(() => {
-                            const calendar = data.calendarDetails?.find(
-                              (c) => c.academic_year === String(row.academic_year),
-                            );
-                            if (!calendar) return "ยังไม่ยืนยัน";
-                            return (
-                              <div className="space-y-1">
-                                <p className="font-semibold text-emerald-800">ยืนยันแล้ว</p>
+                    {data.years.map((row) => {
+                      const calendar = data.calendarDetails?.find(
+                        (c) => c.academic_year === String(row.academic_year),
+                      );
+                      return (
+                        <tr key={row.academic_year} className="border-t border-slate-100">
+                          <td className="p-2.5 font-bold">
+                            {row.label || `ปีการศึกษา ${row.academic_year}`}
+                          </td>
+                          <td className="p-2.5 text-xs">
+                            {!calendar ? (
+                              <span className="text-slate-400">ยังไม่ยืนยันวันเปิด–ปิดเทอม</span>
+                            ) : (
+                              <div className="space-y-0.5">
+                                <span className="font-semibold text-emerald-700">✓ ยืนยันแล้ว</span>
                                 <p>
-                                  ภาคเรียน 1:{" "}
+                                  เทอม 1:{" "}
                                   {formatThaiBuddhistDateRange(
                                     calendar.term1_start,
                                     calendar.term1_end,
                                   )}
                                 </p>
                                 <p>
-                                  ภาคเรียน 2:{" "}
+                                  เทอม 2:{" "}
                                   {formatThaiBuddhistDateRange(
                                     calendar.term2_start,
                                     calendar.term2_end,
                                   )}
                                 </p>
                               </div>
-                            );
-                          })()}
-                        </td>
-                        <td className="p-2">
-                          {row.academic_year === data.config.academic_year
-                            ? "ปีค่ากลางปัจจุบัน"
-                            : "เตรียมไว้ (ยังไม่เปิดใช้งาน)"}
-                        </td>
-                      </tr>
-                    ))}
+                            )}
+                          </td>
+                          <td className="p-2.5 text-xs">
+                            {row.academic_year === data.config.academic_year ? (
+                              <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-bold text-emerald-800">
+                                ใช้งานอยู่
+                              </span>
+                            ) : (
+                              <span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-600">
+                                เตรียมไว้ล่วงหน้า
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
-              {onGoCalendar && (
-                <button
-                  type="button"
-                  onClick={onGoCalendar}
-                  className="inline-block rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-800 hover:bg-red-50"
-                >
-                  ไปแท็บตั้งค่าปฏิทินโรงเรียน →
-                </button>
-              )}
-            </section>
 
-            <section className="space-y-3 rounded-xl border bg-white p-4">
-              <h3 className="font-bold">เตรียมปีการศึกษาเพิ่ม</h3>
-              <p className="text-sm text-slate-600">
-                แอดมินเพิ่มปีสำหรับการเตรียมงานล่วงหน้าได้ โดยยังไม่เปลี่ยนค่าที่ใช้บันทึกกิจกรรมจริง
-              </p>
-              <div className="flex flex-wrap items-end gap-3">
-                <label className="text-sm font-semibold">
-                  ปีการศึกษา (พ.ศ.)
+              <div className="border-t border-slate-100 pt-4">
+                <p className="text-xs font-semibold text-slate-700">เพิ่มปีการศึกษาใหม่ล่วงหน้า</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
                   <input
+                    aria-label="ปีการศึกษา (พ.ศ.)"
                     type="number"
                     min={data.config.academic_year - 2}
                     max={data.config.academic_year + 5}
@@ -329,37 +306,66 @@ export default function AcademicYearManagerTab({
                     value={newYear}
                     disabled={saving}
                     onChange={(e) => setNewYear(Number(e.target.value))}
-                    className="mt-1 block w-40 rounded-lg border border-slate-300 p-2"
+                    className="w-36 rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold"
                   />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => void prepare()}
-                  disabled={
-                    saving ||
-                    !Number.isSafeInteger(newYear) ||
-                    newYear < data.config.academic_year - 2 ||
-                    newYear > data.config.academic_year + 5 ||
-                    data.years.some((y) => y.academic_year === newYear)
-                  }
-                  className="rounded-lg bg-red-800 px-4 py-2.5 text-sm font-bold text-white disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {saving ? "กำลังบันทึก..." : "เพิ่มปีเข้าสู่ทะเบียนกลาง"}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void prepare()}
+                    disabled={
+                      saving ||
+                      !Number.isSafeInteger(newYear) ||
+                      newYear < data.config.academic_year - 2 ||
+                      newYear > data.config.academic_year + 5 ||
+                      data.years.some((y) => y.academic_year === newYear)
+                    }
+                    className="rounded-xl bg-red-800 px-4 py-2 text-sm font-bold text-white hover:bg-red-900 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {saving ? "กำลังบันทึก..." : "+ เพิ่มปีเข้าทะเบียนกลาง"}
+                  </button>
+                </div>
               </div>
+            </section>
+
+            {/* 3. พับซ่อนเครื่องมือเลื่อนชั้น 5 ขั้นตอน */}
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <button
+                type="button"
+                onClick={() => setShowPromotionTools((v) => !v)}
+                aria-expanded={showPromotionTools}
+                className="flex w-full items-center justify-between px-5 py-4 text-left hover:bg-slate-50"
+              >
+                <div>
+                  <span className="font-bold text-slate-900">
+                    📦 เครื่องมือเตรียมเลื่อนชั้นนักเรียนปีถัดไป (5 ขั้นตอน)
+                  </span>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    ใช้ช่วงปลายปีการศึกษา (มี.ค.–พ.ค.) เพื่อจัดร่างเลื่อนชั้น ม.1–ม.6 โดยไม่กระทบข้อมูลปีปัจจุบัน
+                  </p>
+                </div>
+                <span className="ml-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700">
+                  {showPromotionTools ? "ซ่อน ▴" : "เปิดใช้งาน ▾"}
+                </span>
+              </button>
+
+              {showPromotionTools && (
+                <div className="space-y-4 border-t border-slate-200 bg-slate-50/50 p-4">
+                  <AcademicYearPreflight
+                    activeYear={data.config.academic_year}
+                    preparedYears={data.years.map((y) => y.academic_year)}
+                  />
+                  <AcademicYearRosterDraft
+                    activeYear={data.config.academic_year}
+                    preparedYears={data.years.map((y) => y.academic_year)}
+                  />
+                  <AcademicYearRosterPlacement activeYear={data.config.academic_year} />
+                  <AcademicYearRosterBulk activeYear={data.config.academic_year} />
+                  <AcademicYearRosterReview activeYear={data.config.academic_year} />
+                </div>
+              )}
             </section>
           </>
         )
       )}
-
-      <button
-        type="button"
-        onClick={() => void refresh()}
-        disabled={loading || saving}
-        className="rounded-lg border bg-white px-4 py-2 text-sm font-semibold disabled:opacity-50"
-      >
-        โหลดข้อมูลล่าสุด
-      </button>
     </div>
   );
 }
