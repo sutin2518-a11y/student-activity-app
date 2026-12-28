@@ -139,7 +139,7 @@ async function write(
     invalidateRosters();
     return reply({record:data?.record,clubAssigned:true});
   }
-  const { data, error } = await auth.admin.rpc("manage_student_master", {
+    const { data, error } = await auth.admin.rpc("manage_student_master", {
     p_operation: operation,
     p_actor_user_id: auth.userId,
     p_actor_email: auth.email,
@@ -147,9 +147,56 @@ async function write(
     p_payload: payload,
   });
   if (error) return databaseError(error.code, error.message);
+
+  // บรรจุชุมนุมกรณีนักเรียนย้ายเข้าใหม่ (อนุญาตเฉพาะนักเรียนที่ยังไม่มีชุมนุมในปีปัจจุบันเท่านั้น)
+  let clubAssigned = false;
+  if (operation === "UPDATE" && body.assignClub != null) {
+    const c = body.assignClub as Record<string, unknown>;
+    const sourceTitle = typeof c?.source_title === "string" ? c.source_title.trim() : "";
+    const studentCode = String(
+      (body.student as Record<string, unknown> | undefined)?.student_id_card ?? "",
+    ).trim();
+
+    if (!sourceTitle || sourceTitle.length > 500 || !/^\d{4,12}$/.test(studentCode)) {
+      return reply({ error: "ข้อมูลชุมนุมหรือรหัสนักเรียนไม่ถูกต้อง" }, 400);
+    }
+
+    const { data: settingsRow } = await auth.admin
+      .from("system_settings")
+      .select("academic_year")
+      .limit(1)
+      .maybeSingle();
+    const currentYear = String(settingsRow?.academic_year ?? "").trim() || "2569";
+
+    const idKeys = [...new Set([studentCode, String(id)])];
+    const { data: existingClubs, error: checkErr } = await auth.admin
+      .from("club_activities")
+      .select("id")
+      .eq("academic_year", currentYear)
+      .in("student_id", idKeys)
+      .limit(1);
+
+    if (checkErr) return databaseError(checkErr.code, checkErr.message);
+    if ((existingClubs?.length ?? 0) > 0) {
+      return reply(
+        { error: "นักเรียนมีชุมนุมในปีการศึกษานี้แล้ว กรุณาใช้ระบบคำขอเข้าชุมนุมตามขั้นตอนเดิม" },
+        409,
+      );
+    }
+
+    const { error: insertClubErr } = await auth.admin.from("club_activities").insert({
+      student_id: studentCode,
+      club_name: sourceTitle,
+      academic_year: currentYear,
+    });
+    if (insertClubErr) return databaseError(insertClubErr.code, insertClubErr.message);
+    clubAssigned = true;
+  }
+
   invalidateRosters();
-  return reply({ record: data?.record ?? data });
+  return reply({ record: data?.record ?? data, clubAssigned });
 }
+
 
 export async function GET(req: NextRequest) {
   const auth = await requireAdministrator(req);

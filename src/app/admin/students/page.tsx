@@ -16,6 +16,9 @@ import {
   parseImport,
 } from "./master-tools";
 import StudentAccountsTab from "./StudentAccountsTab";
+import StudentEditActivityPanel, {
+  type PendingUniformChange,
+} from "./StudentEditActivityPanel";
 
 type FormData = {
   student_id_card: string;
@@ -166,6 +169,7 @@ function StudentMasterTab() {
   const [clubItems, setClubItems] = useState<ClubChoice[] | null>(null);
   const [clubBusy, setClubBusy] = useState(false);
   const [clubError, setClubError] = useState("");
+  const [pendingUniform, setPendingUniform] = useState<PendingUniformChange | null>(null);
 
   async function loadClubs() {
     setClubBusy(true);
@@ -448,6 +452,7 @@ function StudentMasterTab() {
     setClub(null);
     setClubItems(null);
     setClubError("");
+    setPendingUniform(null);
     setForm({ ...emptyForm });
     setError("");
     setMessage("");
@@ -455,6 +460,8 @@ function StudentMasterTab() {
 
   const openEdit = (student: Student) => {
     setEditing(student);
+    setClub(null);
+    setPendingUniform(null);
     setForm({
       student_id_card: student.student_id_card,
       full_name: student.full_name || "",
@@ -485,14 +492,53 @@ function StudentMasterTab() {
     setError("");
     try {
       if (editing) {
-        await apiRequest("PATCH", "", { id: editing.id, student });
-        notice("แก้ไขข้อมูลนักเรียนเรียบร้อยแล้ว");
+        await apiRequest("PATCH", "", {
+          id: editing.id,
+          student,
+          ...(club ? { assignClub: club } : {}),
+        });
+
+        // หากมีการเลือกเพิ่มหรือเปลี่ยนสังกัดเครื่องแบบ ม.ต้น
+        if (pendingUniform) {
+          const { data: sess } = await supabase.auth.getSession();
+          const token = sess.session?.access_token;
+          if (!token) throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+          const uRes = await fetch("/api/admin/uniform/students", {
+            method: "POST",
+            cache: "no-store",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              operation: pendingUniform.operation,
+              students: [
+                {
+                  master_id: pendingUniform.studentMasterId,
+                  expected: pendingUniform.expected,
+                },
+              ],
+              target: pendingUniform.target,
+              reason: pendingUniform.reason,
+            }),
+          });
+          const uBody = await uRes.json().catch(() => ({}));
+          if (!uRes.ok) {
+            throw new Error(
+              uBody?.error || "บันทึกข้อมูลพื้นฐานแล้ว แต่เปลี่ยนสังกัดเครื่องแบบไม่สำเร็จ",
+            );
+          }
+        }
+
+        notice("บันทึกข้อมูลนักเรียนและกิจกรรมเรียบร้อยแล้ว");
       } else {
         await apiRequest("POST", "", { student, club });
         notice(club ? "เพิ่มนักเรียนพร้อมชุมนุมเรียบร้อยแล้ว" : "เพิ่มนักเรียนรายบุคคลเรียบร้อยแล้ว");
       }
       setForm(null);
       setEditing(null);
+      setClub(null);
+      setPendingUniform(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "บันทึกข้อมูลไม่สำเร็จ");
     } finally {
@@ -1008,7 +1054,10 @@ function StudentMasterTab() {
               </button>
             </div>
             {error && (
-              <div role="alert" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">
+              <div
+                role="alert"
+                className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800"
+              >
                 {error}
               </div>
             )}
@@ -1087,6 +1136,17 @@ function StudentMasterTab() {
                     </p>
                   )}
                 </div>
+              )}
+              {editing && (
+                <StudentEditActivityPanel
+                  studentMasterId={editing.id}
+                  studentCode={editing.student_id_card}
+                  gradeLevel={form.grade_level}
+                  disabled={saving}
+                  assignClub={club}
+                  onAssignClubChange={setClub}
+                  onUniformChange={setPendingUniform}
+                />
               )}
               {error && (
                 <p role="alert" className="text-sm text-red-700">

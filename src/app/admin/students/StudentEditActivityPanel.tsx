@@ -1,0 +1,416 @@
+// src/app/admin/students/StudentEditActivityPanel.tsx
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import ClubChoicePicker, { SearchableSelect } from "@/components/sa/ClubChoicePicker";
+import { requestClub, type ClubChoice } from "@/lib/sa-club-request-client";
+import {
+  type Student as UniformStudent,
+  type Unit,
+  type Operation,
+  unitKey,
+  unitLabel,
+  operationChoices,
+} from "@/lib/sa-uniform-students";
+
+const UNIFORM_ACTIVITIES = ["ลูกเสือ", "เนตรนารี", "ยุวกาชาด", "ผู้บำเพ็ญประโยชน์"];
+
+export type PendingUniformChange = {
+  operation: Operation;
+  studentMasterId: string;
+  expected: UniformStudent["current"];
+  target: Unit;
+  reason: string;
+};
+
+interface Props {
+  studentMasterId: string | number;
+  studentCode: string;
+  gradeLevel: string;
+  disabled?: boolean;
+  assignClub: ClubChoice | null;
+  onAssignClubChange: (club: ClubChoice | null) => void;
+  onUniformChange: (change: PendingUniformChange | null) => void;
+}
+
+export default function StudentEditActivityPanel({
+  studentMasterId,
+  studentCode,
+  gradeLevel,
+  disabled,
+  assignClub,
+  onAssignClubChange,
+  onUniformChange,
+}: Props) {
+  const gradeNum = String(gradeLevel || "").replace(/\D/g, "");
+  const isJuniorHigh = gradeNum === "1" || gradeNum === "2" || gradeNum === "3";
+
+  const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState("");
+  const [currentClubs, setCurrentClubs] = useState<string[]>([]);
+  const [isRotc, setIsRotc] = useState(false);
+
+  // ส่วนบรรจุชุมนุมเด็กย้ายเข้าใหม่
+  const [enableTransferClub, setEnableTransferClub] = useState(false);
+  const [clubItems, setClubItems] = useState<ClubChoice[] | null>(null);
+  const [clubBusy, setClubBusy] = useState(false);
+  const [clubErr, setClubErr] = useState("");
+
+  // ส่วนกิจกรรมเครื่องแบบ ม.ต้น
+  const [uniformStudent, setUniformStudent] = useState<UniformStudent | null>(null);
+  const [uniformUnits, setUniformUnits] = useState<Unit[]>([]);
+  const [selectedActivity, setSelectedActivity] = useState("");
+  const [selectedUnitKey, setSelectedUnitKey] = useState("");
+  const [uniformReason, setUniformReason] = useState("แอดมินปรับปรุงสังกัดจากทะเบียนนักเรียน");
+
+  useEffect(() => {
+    let alive = true;
+    const loadInfo = async () => {
+      setLoading(true);
+      setLoadErr("");
+      setEnableTransferClub(false);
+      onAssignClubChange(null);
+      onUniformChange(null);
+      try {
+        const { data: sess } = await supabase.auth.getSession();
+        const token = sess.session?.access_token;
+        if (!token) throw new Error("กรุณาเข้าสู่ระบบใหม่");
+
+        const requests: Promise<Response>[] = [
+          fetch(
+            `/api/admin/student-lookup?mode=detail&code=${encodeURIComponent(studentCode)}`,
+            { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" },
+          ),
+        ];
+
+        if (isJuniorHigh) {
+          requests.push(
+            fetch(
+              "/api/admin/uniform/students?view=page&page=1&grade=&status=all&room=&fresh=1",
+              {
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                  "X-SA50-Search": encodeURIComponent(studentCode),
+                  "Content-Type": "application/json",
+                },
+                cache: "no-store",
+              },
+            ),
+          );
+        }
+
+        const [lookupRes, uniformRes] = await Promise.all(requests);
+        if (!alive) return;
+
+        if (lookupRes.ok) {
+          const detail = await lookupRes.json();
+          const memberships: { club_name?: string }[] = detail?.club?.memberships ?? [];
+          setCurrentClubs(
+            [...new Set(memberships.map((m) => String(m.club_name ?? "").trim()).filter(Boolean))],
+          );
+          setIsRotc(Boolean(detail?.rotc?.enrolled));
+        }
+
+        if (isJuniorHigh && uniformRes?.ok) {
+          const uData = await uniformRes.json();
+          const list: UniformStudent[] = Array.isArray(uData?.students) ? uData.students : [];
+          const matched =
+            list.find((s) => String(s.card) === studentCode) ??
+            list.find((s) => String(s.id) === String(studentMasterId)) ??
+            null;
+          setUniformStudent(matched);
+          setUniformUnits(Array.isArray(uData?.units) ? uData.units : []);
+          setSelectedActivity(matched?.current?.activity ?? "");
+          setSelectedUnitKey("");
+        } else {
+          setUniformStudent(null);
+          setUniformUnits([]);
+        }
+      } catch (e) {
+        if (alive) setLoadErr(e instanceof Error ? e.message : "โหลดข้อมูลกิจกรรมไม่สำเร็จ");
+      } finally {
+        if (alive) setLoading(false);
+      }
+    };
+    void loadInfo();
+    return () => {
+      alive = false;
+    };
+  }, [studentCode, studentMasterId, isJuniorHigh]);
+
+  // คำนวณตัวเลือก กลุ่ม/กอง/หมู่ ที่ย้ายหรือเพิ่มได้จริงจากระบบเครื่องแบบ
+  const availableUniformChoices = useMemo(() => {
+    if (!uniformStudent || !uniformUnits.length) return [];
+    if (uniformStudent.status === "MISSING") {
+      return operationChoices("assign", [uniformStudent], uniformUnits);
+    }
+    if (uniformStudent.status === "READY") {
+      const moveList = operationChoices("move", [uniformStudent], uniformUnits);
+      const changeList = operationChoices("change", [uniformStudent], uniformUnits);
+      return [...moveList, ...changeList];
+    }
+    return [];
+  }, [uniformStudent, uniformUnits]);
+
+  const activityOptions = useMemo(() => {
+    const set = new Set(availableUniformChoices.map((u) => u.activity));
+    return UNIFORM_ACTIVITIES.filter((a) => set.has(a));
+  }, [availableUniformChoices]);
+
+  const filteredUnitChoices = useMemo(
+    () =>
+      selectedActivity
+        ? availableUniformChoices.filter((u) => u.activity === selectedActivity)
+        : availableUniformChoices,
+    [availableUniformChoices, selectedActivity],
+  );
+
+  // แจ้ง parent ทุกครั้งที่มีการเลือกหน่วยเครื่องแบบใหม่
+  useEffect(() => {
+    if (!uniformStudent || !selectedUnitKey) {
+      onUniformChange(null);
+      return;
+    }
+    const target = availableUniformChoices.find((u) => unitKey(u) === selectedUnitKey);
+    if (!target) {
+      onUniformChange(null);
+      return;
+    }
+    const operation: Operation =
+      uniformStudent.status === "MISSING"
+        ? "assign"
+        : target.activity === uniformStudent.current?.activity
+        ? "move"
+        : "change";
+
+    onUniformChange({
+      operation,
+      studentMasterId: uniformStudent.id,
+      expected: uniformStudent.current,
+      target,
+      reason: uniformReason.trim() || "แอดมินปรับปรุงสังกัดจากทะเบียนนักเรียน",
+    });
+  }, [uniformStudent, selectedUnitKey, uniformReason, availableUniformChoices, onUniformChange]);
+
+  async function loadClubCatalog() {
+    setClubBusy(true);
+    setClubErr("");
+    try {
+      const r = await requestClub<{ items: ClubChoice[] }>("?mode=catalog");
+      setClubItems(r.items);
+    } catch (e) {
+      setClubErr(e instanceof Error ? e.message : "โหลดรายชื่อชุมนุมไม่สำเร็จ");
+    } finally {
+      setClubBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4 border-t border-slate-200 pt-4">
+      {/* แถบสถานะย่อ + ปุ่มลัดดูประวัติ */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="rounded-full bg-blue-100 px-2.5 py-0.5 font-bold text-blue-800">
+            {isJuniorHigh ? "มัธยมต้น (ม.1–ม.3)" : "มัธยมปลาย (ม.4–ม.6)"}
+          </span>
+          {isRotc && (
+            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-bold text-emerald-800">
+              🛡️ นศท.
+            </span>
+          )}
+          <span
+            className={`rounded-full px-2.5 py-0.5 font-bold ${
+              currentClubs.length > 0
+                ? "bg-emerald-100 text-emerald-800"
+                : "bg-rose-100 text-rose-800"
+            }`}
+          >
+            {currentClubs.length > 0 ? "มีชุมนุมแล้ว" : "ยังไม่มีชุมนุม"}
+          </span>
+        </div>
+        <a
+          href={`/admin/student-lookup?q=${encodeURIComponent(studentCode)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-bold text-blue-700 underline hover:text-blue-900"
+        >
+          🔍 ดูประวัติกิจกรรมทั้งหมด ↗
+        </a>
+      </div>
+
+      {loadErr && (
+        <p role="alert" className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900">
+          {loadErr}
+        </p>
+      )}
+
+      {loading ? (
+        <p className="text-xs text-slate-500">กำลังโหลดข้อมูลกิจกรรมเครื่องแบบและชุมนุม...</p>
+      ) : (
+        <>
+          {/* 1. กิจกรรมเครื่องแบบ (เฉพาะ ม.ต้น) */}
+          {isJuniorHigh && (
+            <div className="space-y-3 rounded-2xl border border-purple-200 bg-purple-50/40 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-purple-950">
+                  ⚜️ กิจกรรมเครื่องแบบ (ม.ต้น)
+                </h3>
+                {uniformStudent?.current ? (
+                  <span className="rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-purple-900 ring-1 ring-purple-200">
+                    ปัจจุบัน: {uniformStudent.current.activity} · {unitLabel(uniformStudent.current)}
+                  </span>
+                ) : (
+                  <span className="rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
+                    ยังไม่มีสังกัดเครื่องแบบ
+                  </span>
+                )}
+              </div>
+
+              {uniformStudent &&
+              (uniformStudent.status === "MULTIPLE" || uniformStudent.status === "MISMATCH") ? (
+                <p className="text-xs text-amber-900">
+                  พบข้อมูลสังกัดเครื่องแบบต้องตรวจสอบ ({uniformStudent.status}) กรุณาจัดการที่หน้า{" "}
+                  <a
+                    href="/admin/uniform"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-bold underline"
+                  >
+                    ศูนย์จัดการทะเบียนเครื่องแบบ ↗
+                  </a>
+                </p>
+              ) : availableUniformChoices.length === 0 ? (
+                <p className="text-xs text-slate-500">
+                  ไม่พบหน่วยเครื่องแบบที่สามารถเลือกหรือย้ายได้ในระดับชั้นนี้
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <label className="block text-xs font-semibold text-slate-700">
+                      ประเภทกิจกรรมเครื่องแบบ
+                      <select
+                        disabled={disabled}
+                        value={selectedActivity}
+                        onChange={(e) => {
+                          setSelectedActivity(e.target.value);
+                          setSelectedUnitKey("");
+                        }}
+                        className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      >
+                        <option value="">— ไม่เปลี่ยนแปลง / เลือกกิจกรรม —</option>
+                        {activityOptions.map((act) => (
+                          <option key={act} value={act}>
+                            {act}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="block text-xs font-semibold text-slate-700">
+                      เลือก กลุ่ม / กอง / หมู่
+                      <SearchableSelect
+                        label="กลุ่ม กอง หมู่"
+                        items={[
+                          { value: "", label: "— ไม่เปลี่ยนแปลงสังกัด —" },
+                          ...filteredUnitChoices.map((u) => ({
+                            value: unitKey(u),
+                            label: `${u.activity} ม.${u.grade} · ${unitLabel(u)}`,
+                          })),
+                        ]}
+                        value={selectedUnitKey}
+                        onChange={(val) => setSelectedUnitKey(val)}
+                        disabled={disabled || !filteredUnitChoices.length}
+                      />
+                    </label>
+                  </div>
+
+                  {selectedUnitKey && (
+                    <label className="block text-xs font-semibold text-slate-700">
+                      เหตุผลการเพิ่ม/เปลี่ยนสังกัด (บันทึกในประวัติอัตโนมัติ)
+                      <input
+                        type="text"
+                        disabled={disabled}
+                        maxLength={200}
+                        value={uniformReason}
+                        onChange={(e) => setUniformReason(e.target.value)}
+                        className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 2. กิจกรรมชุมนุม (ม.1–ม.6) */}
+          <div className="space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4">
+            <h3 className="text-sm font-bold text-indigo-950">🧩 กิจกรรมชุมนุม</h3>
+
+            {currentClubs.length > 0 ? (
+              <div className="space-y-1 text-xs">
+                <p className="font-semibold text-slate-800">
+                  ชุมนุมปัจจุบัน:{" "}
+                  <span className="text-indigo-800">{currentClubs.join(", ")}</span>
+                </p>
+                <p className="text-slate-500">
+                  * นักเรียนมีชุมนุมแล้ว หากต้องการย้ายหรือเปลี่ยนแปลงให้ใช้ระบบคำขอเข้าชุมนุมตามขั้นตอนเดิม
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-indigo-950">
+                  <input
+                    type="checkbox"
+                    disabled={disabled}
+                    checked={enableTransferClub}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setEnableTransferClub(next);
+                      if (!next) onAssignClubChange(null);
+                      else if (clubItems === null) void loadClubCatalog();
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                  />
+                  <span>
+                    บรรจุเข้าชุมนุมโดยแอดมิน{" "}
+                    <span className="font-normal text-slate-600">
+                      (ใช้เฉพาะกรณีนักเรียนย้ายเข้าใหม่ที่มาติดต่อแอดมินเท่านั้น)
+                    </span>
+                  </span>
+                </label>
+
+                {enableTransferClub && (
+                  <div className="space-y-1.5">
+                    {clubItems === null ? (
+                      <button
+                        type="button"
+                        disabled={clubBusy || disabled}
+                        onClick={() => void loadClubCatalog()}
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm"
+                      >
+                        {clubBusy ? "กำลังโหลดรายชื่อชุมนุม..." : "โหลดรายชื่อชุมนุม ▾"}
+                      </button>
+                    ) : (
+                      <ClubChoicePicker
+                        items={clubItems}
+                        value={assignClub}
+                        onChange={onAssignClubChange}
+                        disabled={disabled}
+                      />
+                    )}
+                    {clubErr && (
+                      <p role="alert" className="text-xs text-red-700">
+                        {clubErr}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

@@ -29,6 +29,7 @@ type Data = {
   };
   years: YearRow[];
   legacyYear: string | null;
+  rotcYear?: string | null;
   calendarYears: string[];
   calendarDetails: {
     academic_year: string;
@@ -42,10 +43,16 @@ type Data = {
   warnings: string[];
 };
 
-async function request(
-  method: "GET" | "POST",
-  body?: { action: "register_year"; academicYear: number },
-) {
+type PostPayload =
+  | { action: "register_year"; academicYear: number }
+  | {
+      action: "switch_year";
+      academicYear: number;
+      confirmYear: string;
+      expectedRevision: number;
+    };
+
+async function request(method: "GET" | "POST", body?: PostPayload) {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session?.access_token) {
     throw new Error("กรุณาเข้าสู่ระบบ Google Workspace");
@@ -140,16 +147,83 @@ export default function AcademicYearManagerTab({
     }
   };
 
-  const yearMatched =
+  const switchActiveYear = async (targetYear: number) => {
+    if (saving || !data) return;
+    const isSyncOnly = targetYear === data.config.academic_year;
+    const result = await Swal.fire({
+      icon: "warning",
+      title: isSyncOnly
+        ? `ซิงก์ปีการศึกษา ${targetYear} ให้ตรงกันทั้ง 3 ระบบ?`
+        : `ยืนยันสลับขึ้นปีการศึกษา ${targetYear}?`,
+      html: `<div style="text-align:left;font-size:13px;line-height:1.6">
+        <p>ระบบจะอัปเดตปีการศึกษาเป็น <strong>${targetYear}</strong> พร้อมกันทั้ง 3 ระบบ:</p>
+        <ul style="margin:6px 0 10px 18px;list-style:disc">
+          <li>ปีการศึกษากลาง &amp; ปฏิทินโรงเรียน</li>
+          <li>ระบบชุมนุมและเครื่องแบบ (system_settings)</li>
+          <li>ระบบ นศท. (sa_rotc_config)</li>
+        </ul>
+        <p style="color:#b91c1c"><strong>พิมพ์เลข ${targetYear}</strong> ด้านล่างเพื่อยืนยัน:</p>
+      </div>`,
+      input: "text",
+      inputPlaceholder: String(targetYear),
+      showCancelButton: true,
+      confirmButtonText: isSyncOnly ? "ยืนยันซิงก์ปี" : `ยืนยันสลับเป็นปี ${targetYear}`,
+      cancelButtonText: "ยกเลิก",
+      confirmButtonColor: "#b91c1c",
+      preConfirm: (val) => {
+        if (String(val ?? "").trim() !== String(targetYear)) {
+          Swal.showValidationMessage(`กรุณาพิมพ์ตัวเลข ${targetYear} ให้ถูกต้อง`);
+          return false;
+        }
+        return String(val).trim();
+      },
+    });
+
+    if (!result.isConfirmed || !result.value) return;
+
+    setSaving(true);
+    setError("");
+    try {
+      const res = await request("POST", {
+        action: "switch_year",
+        academicYear: targetYear,
+        confirmYear: String(result.value),
+        expectedRevision: data.config.revision,
+      });
+      await Swal.fire({
+        icon: "success",
+        title: `อัปเดตปีการศึกษา ${targetYear} สำเร็จ`,
+        text:
+          res.rotcSynced === false
+            ? "อัปเดตปีกลางและระบบชุมนุมแล้ว (กรุณาตรวจสอบปีในระบบ นศท. เพิ่มเติม)"
+            : "ซิงก์ตรงกันครบทั้ง 3 ระบบเรียบร้อยแล้ว",
+      });
+      await refresh();
+    } catch (e) {
+      await Swal.fire({
+        icon: "error",
+        title: "สลับปีการศึกษาไม่สำเร็จ",
+        text: e instanceof Error ? e.message : "กรุณาลองอีกครั้ง",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const legacyMatched =
     data !== null && data.legacyYear === String(data.config.academic_year);
+  const rotcMatched =
+    data !== null &&
+    (!data.rotcYear || data.rotcYear === String(data.config.academic_year));
+  const allSynced = legacyMatched && rotcMatched;
 
   return (
     <div className="space-y-4 text-slate-800">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-800 px-5 py-4 text-white">
         <div>
-          <h2 className="text-lg font-bold">🗓️ เตรียมขึ้นปีการศึกษาใหม่ (ตั้งค่าขั้นสูง)</h2>
+          <h2 className="text-lg font-bold">🗓️ เตรียมและสลับปีการศึกษา (Sync 3 ระบบ)</h2>
           <p className="mt-0.5 text-xs text-slate-300">
-            ใช้ปีละ 1 ครั้งสำหรับตรวจความตรงกันของปีการศึกษาและเพิ่มปีถัดไปล่วงหน้า
+            จัดการปีการศึกษาหลักของระบบกลาง ชุมนุม/เครื่องแบบ และ นศท. ให้ตรงกันในที่เดียว
           </p>
         </div>
         <button
@@ -175,34 +249,50 @@ export default function AcademicYearManagerTab({
       ) : (
         data && (
           <>
-            {/* 1. สถานะปีการศึกษาปัจจุบัน */}
-            <section className="grid gap-3 md:grid-cols-2">
+            {/* 1. สถานะปีการศึกษาปัจจุบันทั้ง 3 ระบบ */}
+            <section className="grid gap-3 md:grid-cols-3">
               <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-semibold text-slate-500">ปีการศึกษากลางปัจจุบัน</p>
+                <p className="text-xs font-semibold text-slate-500">1. ปีการศึกษากลาง</p>
                 <p className="mt-1 text-2xl font-extrabold text-red-800">
                   {data.config.academic_year}
                 </p>
                 <p className="mt-0.5 text-xs text-slate-500">
                   ภาคเรียน:{" "}
                   {data.config.semester_mode === "auto"
-                    ? "อัตโนมัติตามปฏิทินโรงเรียน"
-                    : `กำหนดเอง (ภาคเรียนที่ ${data.config.semester ?? "—"})`}
+                    ? "อัตโนมัติตามปฏิทิน"
+                    : `กำหนดเอง (เทอม ${data.config.semester ?? "—"})`}
                 </p>
               </article>
 
               <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-semibold text-slate-500">
-                  ความสอดคล้องกับทะเบียนกิจกรรมเดิม
-                </p>
+                <p className="text-xs font-semibold text-slate-500">2. ชุมนุม / เครื่องแบบ</p>
                 <p className="mt-1 text-2xl font-extrabold text-slate-900">
-                  {data.legacyYear ?? "ตรวจสอบไม่ได้"}
+                  {data.legacyYear ?? "—"}
                 </p>
                 <p
                   className={`mt-0.5 text-xs font-semibold ${
-                    yearMatched ? "text-emerald-700" : "text-red-700"
+                    legacyMatched ? "text-emerald-700" : "text-red-700"
                   }`}
                 >
-                  {yearMatched ? "✅ ปีการศึกษาตรงกันปกติ" : "⚠️ ปีไม่ตรงกัน กรุณาตรวจสอบ"}
+                  {legacyMatched ? "✅ ตรงกับปีกลาง" : "⚠️ ไม่ตรงกับปีกลาง"}
+                </p>
+              </article>
+
+              <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <p className="text-xs font-semibold text-slate-500">3. ระบบ นศท. (ROTC)</p>
+                <p className="mt-1 text-2xl font-extrabold text-slate-900">
+                  {data.rotcYear ?? "—"}
+                </p>
+                <p
+                  className={`mt-0.5 text-xs font-semibold ${
+                    rotcMatched ? "text-emerald-700" : "text-red-700"
+                  }`}
+                >
+                  {!data.rotcYear
+                    ? "พร้อมซิงก์อัตโนมัติ"
+                    : rotcMatched
+                    ? "✅ ตรงกับปีกลาง"
+                    : "⚠️ ไม่ตรงกับปีกลาง"}
                 </p>
               </article>
             </section>
@@ -210,7 +300,7 @@ export default function AcademicYearManagerTab({
             {/* แสดงเฉพาะเมื่อมีคำเตือนจริง */}
             {data.warnings.length > 0 && (
               <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-                <h3 className="font-bold">⚠️ รายการที่ควรตรวจสอบก่อนเปลี่ยนปี</h3>
+                <h3 className="font-bold">⚠️ รายการที่ควรตรวจสอบ</h3>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
                   {data.warnings.map((w, i) => (
                     <li key={i}>{w}</li>
@@ -219,7 +309,7 @@ export default function AcademicYearManagerTab({
               </section>
             )}
 
-            {/* 2. ตารางปีที่เตรียมไว้ + ปุ่มเพิ่มปีใหม่ */}
+            {/* 2. ตารางปีที่เตรียมไว้ + ปุ่มสลับปี + ปุ่มเพิ่มปีใหม่ */}
             <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-bold text-slate-900">ปีการศึกษาในระบบ</h3>
@@ -241,6 +331,7 @@ export default function AcademicYearManagerTab({
                       <th className="p-2.5">ปีการศึกษา</th>
                       <th className="p-2.5">ปฏิทินโรงเรียน</th>
                       <th className="p-2.5">สถานะ</th>
+                      <th className="p-2.5 text-right">การดำเนินการ</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -248,6 +339,9 @@ export default function AcademicYearManagerTab({
                       const calendar = data.calendarDetails?.find(
                         (c) => c.academic_year === String(row.academic_year),
                       );
+                      const isActive = row.academic_year === data.config.academic_year;
+                      const canSwitch = Boolean(calendar) && data.canSwitchAcademicYear && !saving;
+
                       return (
                         <tr key={row.academic_year} className="border-t border-slate-100">
                           <td className="p-2.5 font-bold">
@@ -277,7 +371,7 @@ export default function AcademicYearManagerTab({
                             )}
                           </td>
                           <td className="p-2.5 text-xs">
-                            {row.academic_year === data.config.academic_year ? (
+                            {isActive ? (
                               <span className="rounded-full bg-emerald-100 px-2.5 py-1 font-bold text-emerald-800">
                                 ใช้งานอยู่
                               </span>
@@ -285,6 +379,38 @@ export default function AcademicYearManagerTab({
                               <span className="rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-slate-600">
                                 เตรียมไว้ล่วงหน้า
                               </span>
+                            )}
+                          </td>
+                          <td className="p-2.5 text-right">
+                            {isActive ? (
+                              !allSynced ? (
+                                <button
+                                  type="button"
+                                  disabled={!canSwitch}
+                                  onClick={() => void switchActiveYear(row.academic_year)}
+                                  className="rounded-xl bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-40"
+                                >
+                                  🔄 ซิงก์ให้ตรงกัน 3 ระบบ
+                                </button>
+                              ) : (
+                                <span className="text-xs font-semibold text-emerald-700">
+                                  ✓ ซิงก์ครบแล้ว
+                                </span>
+                              )
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={!canSwitch}
+                                title={
+                                  calendar
+                                    ? `สลับทั้ง 3 ระบบไปปี ${row.academic_year}`
+                                    : "ต้องยืนยันปฏิทินปีการศึกษานี้ก่อน"
+                                }
+                                onClick={() => void switchActiveYear(row.academic_year)}
+                                className="rounded-xl bg-red-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                🔄 เปิดใช้งานปีนี้
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -318,7 +444,7 @@ export default function AcademicYearManagerTab({
                       newYear > data.config.academic_year + 5 ||
                       data.years.some((y) => y.academic_year === newYear)
                     }
-                    className="rounded-xl bg-red-800 px-4 py-2 text-sm font-bold text-white hover:bg-red-900 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {saving ? "กำลังบันทึก..." : "+ เพิ่มปีเข้าทะเบียนกลาง"}
                   </button>

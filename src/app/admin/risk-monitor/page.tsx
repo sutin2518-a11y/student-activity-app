@@ -80,14 +80,24 @@ export default function AdminRiskMonitorPage() {
   const [advisorFilter, setAdvisorFilter] = useState<string>("");
   const [riskLevelFilter, setRiskLevelFilter] = useState<"" | "HIGH" | "MEDIUM">("");
 
-  useEffect(() => {
+    useEffect(() => {
     let alive = true;
     const initYear = async () => {
-      const [settingsRes, centralRes] = await Promise.allSettled([
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+
+      const [settingsRes, centralRes, calRes] = await Promise.allSettled([
         supabase.from("system_settings").select("academic_year").limit(1).maybeSingle(),
         fetchCentralAcademicYear(),
+        token
+          ? fetch("/api/sa49/academic-calendar", {
+              headers: { Authorization: `Bearer ${token}` },
+              cache: "no-store",
+            }).then((r) => (r.ok ? r.json() : null))
+          : Promise.resolve(null),
       ]);
       if (!alive) return;
+
       const rosterYear =
         settingsRes.status === "fulfilled" && settingsRes.value.data?.academic_year
           ? String(settingsRes.value.data.academic_year).trim()
@@ -97,12 +107,23 @@ export default function AdminRiskMonitorPage() {
           ? String(centralRes.value.academic_year).trim()
           : "";
       const active = rosterYear || centralYear || "2569";
+
+      // ดึงภาคเรียนปัจจุบันจากปฏิทินโรงเรียน (ถ้าไม่มีให้ดูจากค่ากลาง)
+      const calSem =
+        calRes.status === "fulfilled" ? Number(calRes.value?.active?.semester) : NaN;
+      const centralSem =
+        centralRes.status === "fulfilled" ? Number((centralRes.value as { semester?: unknown })?.semester) : NaN;
+      const detectedSem: 1 | 2 =
+        calSem === 2 || centralSem === 2 ? 2 : 1;
+
       const n = Number(active) || 2569;
       const years = Array.from(
         new Set([String(n + 1), String(n), String(n - 1), String(n - 2), "2569", "2568"]),
       ).sort((a, b) => Number(b) - Number(a));
+
       setAvailableYears(years);
       setSelectedYear(active);
+      setSemester(detectedSem);
     };
     void initYear();
     return () => {
