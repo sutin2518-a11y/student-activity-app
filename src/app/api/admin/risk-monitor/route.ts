@@ -124,25 +124,8 @@ function extractRotcVolunteerMinutes(
   semester: 1 | 2,
 ): number {
   if (!row) return 0;
-  const minuteKeys =
-    semester === 1
-      ? ["term1_volunteer_minutes", "t1_volunteer_minutes", "volunteer_minutes_term1"]
-      : ["term2_volunteer_minutes", "t2_volunteer_minutes", "volunteer_minutes_term2"];
-  for (const k of minuteKeys) {
-    const n = Number(row[k]);
-    if (Number.isFinite(n) && n > 0) return n;
-  }
-
-  const hourKeys =
-    semester === 1
-      ? ["term1_volunteer_hours", "t1_volunteer_hours", "volunteer_hours_term1", "term1_hours"]
-      : ["term2_volunteer_hours", "t2_volunteer_hours", "volunteer_hours_term2", "term2_hours"];
-  for (const k of hourKeys) {
-    const n = Number(row[k]);
-    if (Number.isFinite(n) && n > 0) return Math.round(n * 60);
-  }
-
-  return 0;
+  const val = Number(semester === 1 ? row.term1_minutes : row.term2_minutes);
+  return Number.isFinite(val) && val > 0 ? val : 0;
 }
 
 async function fetchRotcProgressMap(
@@ -158,7 +141,7 @@ async function fetchRotcProgressMap(
     const chunk = codes.slice(i, i + chunkSize);
     const res = await client.rpc("sa_rotc_term_progress", {
       p_year: year,
-      p_student_codes: chunk,
+      p_codes: chunk, // ใช้ชื่อพารามิเตอร์จริง p_codes
     });
     if (res.error || !Array.isArray(res.data)) continue;
     for (const item of res.data as Record<string, unknown>[]) {
@@ -168,6 +151,7 @@ async function fetchRotcProgressMap(
   }
   return map;
 }
+
 
 export async function GET(req: NextRequest) {
   try {
