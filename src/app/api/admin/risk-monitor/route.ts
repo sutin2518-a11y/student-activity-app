@@ -83,13 +83,13 @@ async function requireAdminContext(req: NextRequest) {
   return { client, defaultYear };
 }
 
-// ดึงข้อมูลทุกแถวแบบแบ่งหน้า เพื่อไม่ให้ถูกตัดที่ 1,000 แถวของ Supabase
+// ดึงข้อมูลทุกแถวแบบแบ่งหน้า (ทุก query ต้องใส่ .order() เพื่อไม่ให้แถวสลับหรือหล่นข้ามหน้า)
 async function fetchAllRows<T>(
   buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
 ): Promise<T[]> {
   const pageSize = 1000;
   const all: T[] = [];
-  for (let from = 0; ; from += pageSize) {
+  for (let from = 0; from <= 100000; from += pageSize) {
     const { data, error } = await buildQuery(from, from + pageSize - 1);
     if (error) throw new Error("database query failed");
     const batch = data ?? [];
@@ -99,7 +99,6 @@ async function fetchAllRows<T>(
   return all;
 }
 
-// แปลงผลการประเมินจากตาราง evaluations เป็น Map<studentKey, status>
 function buildEvalMap(rows: EvalRow[] | null | undefined): Map<string, string> {
   const map = new Map<string, string>();
   for (const row of rows ?? []) {
@@ -141,7 +140,7 @@ async function fetchRotcProgressMap(
     const chunk = codes.slice(i, i + chunkSize);
     const res = await client.rpc("sa_rotc_term_progress", {
       p_year: year,
-      p_codes: chunk, // ใช้ชื่อพารามิเตอร์จริง p_codes
+      p_codes: chunk,
     });
     if (res.error || !Array.isArray(res.data)) continue;
     for (const item of res.data as Record<string, unknown>[]) {
@@ -152,7 +151,6 @@ async function fetchRotcProgressMap(
   return map;
 }
 
-
 export async function GET(req: NextRequest) {
   try {
     const { client, defaultYear } = await requireAdminContext(req);
@@ -160,10 +158,11 @@ export async function GET(req: NextRequest) {
     const year = clean(sp.get("year")) || defaultYear;
     const semester: 1 | 2 = sp.get("semester") === "2" ? 2 : 1;
 
-    // ดึงข้อมูลหลักทั้งหมดแบบขนาน (แบ่งหน้าครบทุกแถว)
+    // ดึงข้อมูลทั้งหมดแบบเรียงลำดับคงที่ (.order) ตรงกับ /api/admin/activity-membership
     const [
       students,
       clubs,
+      approvedRequests,
       uniforms,
       socialRecords,
       rotcStudents,
@@ -184,19 +183,37 @@ export async function GET(req: NextRequest) {
           .from("student_database")
           .select("id,student_id_card,full_name,grade_level,classroom,no,is_active")
           .eq("is_active", true)
+          .order("id", { ascending: true })
           .range(from, to),
       ),
-      fetchAllRows<{ student_id: string | number | null; club_name: string | null }>((from, to) =>
+      fetchAllRows<{ id: string | number; student_id: string | number | null; club_name: string | null }>(
+        (from, to) =>
+          client
+            .from("club_activities")
+            .select("id,student_id,club_name")
+            .eq("academic_year", year)
+            .order("id", { ascending: true })
+            .range(from, to),
+      ),
+      fetchAllRows<{ id: string | number; student_code: string | null; source_title: string | null }>(
+        (from, to) =>
+          client
+            .from("sa39g_club_requests")
+            .select("id,student_code,source_title")
+            .eq("academic_year", year)
+            .eq("status", "APPROVED")
+            .order("id", { ascending: true })
+            .range(from, to),
+      ).catch(() => []),
+      fetchAllRows<{ id: string | number; student_id_card: string | number | null }>((from, to) =>
         client
-          .from("club_activities")
-          .select("student_id,club_name")
-          .eq("academic_year", year)
+          .from("uniform_activities")
+          .select("id,student_id_card")
+          .order("id", { ascending: true })
           .range(from, to),
-      ),
-      fetchAllRows<{ student_id_card: string | number | null }>((from, to) =>
-        client.from("uniform_activities").select("student_id_card").range(from, to),
       ),
       fetchAllRows<{
+        id: string | number;
         student_card: string | null;
         status: string | null;
         participated: boolean | null;
@@ -205,10 +222,11 @@ export async function GET(req: NextRequest) {
       }>((from, to) =>
         client
           .from("sa43_social_records")
-          .select("student_card,status,participated,approved_minutes,minutes_total")
+          .select("id,student_card,status,participated,approved_minutes,minutes_total")
           .eq("academic_year", year)
           .eq("semester", semester)
           .eq("status", "APPROVED")
+          .order("id", { ascending: true })
           .range(from, to),
       ),
       fetchAllRows<{ student_code: string | null }>((from, to) =>
@@ -216,6 +234,7 @@ export async function GET(req: NextRequest) {
           .from("sa_rotc_students")
           .select("student_code")
           .eq("academic_year", year)
+          .order("student_code", { ascending: true })
           .range(from, to),
       ),
       client
@@ -235,20 +254,25 @@ export async function GET(req: NextRequest) {
         .eq("semester", semester),
     ]);
 
-    // 1. สร้าง Set ของผู้มีชุมนุมและเครื่องแบบ
+    // 1. สร้าง Map ของผู้มีชุมนุม (รวมทั้งจาก club_activities และคำขอที่อนุมัติแล้ว)
     const clubMap = new Map<string, string>();
     for (const c of clubs) {
       const sid = clean(c.student_id);
       if (sid && !clubMap.has(sid)) clubMap.set(sid, clean(c.club_name) || "ลงทะเบียนแล้ว");
     }
+    for (const reqRow of approvedRequests) {
+      const sid = clean(reqRow.student_code);
+      if (sid && !clubMap.has(sid)) clubMap.set(sid, clean(reqRow.source_title) || "อนุมัติเข้าชุมนุมแล้ว");
+    }
 
+    // 2. สร้าง Set ของผู้มีกิจกรรมเครื่องแบบ (สะสม ม.1–ม.3)
     const uniformSet = new Set<string>();
     for (const u of uniforms) {
       const sid = clean(u.student_id_card);
       if (sid) uniformSet.add(sid);
     }
 
-    // 2. รวมเวลากิจกรรมเพื่อสังคมและสาธารณประโยชน์รายภาค (นาที)
+    // 3. รวมเวลากิจกรรมเพื่อสังคมและสาธารณประโยชน์รายภาค (นาที)
     const socialMinutesMap = new Map<string, number>();
     for (const rec of socialRecords) {
       if (rec.participated === false) continue;
@@ -260,18 +284,18 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 3. ดึงความก้าวหน้าและเวลาจิตอาสา นศท.
+    // 4. ดึงความก้าวหน้าและเวลาจิตอาสา นศท.
     const rotcCodeSet = new Set<string>(
       rotcStudents.map((r) => clean(r.student_code)).filter(Boolean),
     );
     const rotcProgressMap = await fetchRotcProgressMap(client, year, [...rotcCodeSet]);
 
-    // 4. ผลการประเมินรายภาค
+    // 5. ผลการประเมินรายภาค
     const clubEvalMap = buildEvalMap(clubEvalRes.data as EvalRow[] | null);
     const uniformEvalMap = buildEvalMap(uniformEvalRes.data as EvalRow[] | null);
     const volEvalMap = buildEvalMap(volEvalRes.data as EvalRow[] | null);
 
-    // 5. ประมวลผลนักเรียนทุกคนตามเกณฑ์รายภาคเรียน
+    // 6. ประมวลผลนักเรียนทุกคนตามเกณฑ์รายภาคเรียน
     const items = students.map((s) => {
       const code = clean(s.student_id_card);
       const idStr = clean(s.id);
@@ -366,7 +390,6 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    // เรียงตาม ชั้น -> ห้อง -> เลขที่
     items.sort((a, b) => {
       const gDiff = (Number(a.gradeNum) || 99) - (Number(b.gradeNum) || 99);
       if (gDiff !== 0) return gDiff;
