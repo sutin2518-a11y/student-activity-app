@@ -31,6 +31,16 @@ function normRoom(v: unknown): string {
   return clean(v).replace(/^ห้อง\s*/i, "");
 }
 
+// ตรวจสอบว่าชื่อชุมนุมเป็นค่าว่างหรือข้อความที่หมายถึง "ไม่มีชุมนุม" หรือไม่
+function isPlaceholderClubName(name: string): boolean {
+  const n = name.trim().toLowerCase();
+  if (!n) return true;
+  if (n === "-" || n === "—" || n === "–" || n === "null" || n === "none") {
+    return true;
+  }
+  return /^(?:ยัง)?ไม่มี(?:ชุมนุม)?$|^ไม่ระบุ$|^รอจัดชุมนุม$/.test(n);
+}
+
 type EvalRow = {
   results?: Record<string, string> | null;
 };
@@ -53,7 +63,9 @@ async function requireAdminContext(req: NextRequest) {
     detectSessionInUrl: false,
   };
 
-  const { data, error } = await createClient(url, anon, { auth }).auth.getUser(token);
+  const { data, error } = await createClient(url, anon, { auth }).auth.getUser(
+    token,
+  );
   const user = data.user;
   if (error || !user) throw new Denied("กรุณาเข้าสู่ระบบใหม่", 401);
 
@@ -77,15 +89,20 @@ async function requireAdminContext(req: NextRequest) {
   }
 
   const defaultYear =
-    clean((settingsRes.data?.[0] as { academic_year?: unknown } | undefined)?.academic_year) ||
-    "2569";
+    clean(
+      (settingsRes.data?.[0] as { academic_year?: unknown } | undefined)
+        ?.academic_year,
+    ) || "2569";
 
   return { client, defaultYear };
 }
 
 // ดึงข้อมูลทุกแถวแบบแบ่งหน้า (ทุก query ต้องใส่ .order() เพื่อไม่ให้แถวสลับหรือหล่นข้ามหน้า)
 async function fetchAllRows<T>(
-  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  buildQuery: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: T[] | null; error: unknown }>,
 ): Promise<T[]> {
   const pageSize = 1000;
   const all: T[] = [];
@@ -158,7 +175,7 @@ export async function GET(req: NextRequest) {
     const year = clean(sp.get("year")) || defaultYear;
     const semester: 1 | 2 = sp.get("semester") === "2" ? 2 : 1;
 
-    // ดึงข้อมูลทั้งหมดแบบเรียงลำดับคงที่ (.order) ตรงกับ /api/admin/activity-membership
+    // ดึงข้อมูลทั้งหมดแบบเรียงลำดับคงที่ (.order)
     const [
       students,
       clubs,
@@ -186,26 +203,35 @@ export async function GET(req: NextRequest) {
           .order("id", { ascending: true })
           .range(from, to),
       ),
-      fetchAllRows<{ id: string | number; student_id: string | number | null; club_name: string | null }>(
-        (from, to) =>
-          client
-            .from("club_activities")
-            .select("id,student_id,club_name")
-            .eq("academic_year", year)
-            .order("id", { ascending: true })
-            .range(from, to),
+      fetchAllRows<{
+        id: string | number;
+        student_id: string | number | null;
+        club_name: string | null;
+      }>((from, to) =>
+        client
+          .from("club_activities")
+          .select("id,student_id,club_name")
+          .eq("academic_year", year)
+          .order("id", { ascending: true })
+          .range(from, to),
       ),
-      fetchAllRows<{ id: string | number; student_code: string | null; source_title: string | null }>(
-        (from, to) =>
-          client
-            .from("sa39g_club_requests")
-            .select("id,student_code,source_title")
-            .eq("academic_year", year)
-            .eq("status", "APPROVED")
-            .order("id", { ascending: true })
-            .range(from, to),
+      fetchAllRows<{
+        id: string | number;
+        student_code: string | null;
+        source_title: string | null;
+      }>((from, to) =>
+        client
+          .from("sa39g_club_requests")
+          .select("id,student_code,source_title")
+          .eq("academic_year", year)
+          .eq("status", "APPROVED")
+          .order("id", { ascending: true })
+          .range(from, to),
       ).catch(() => []),
-      fetchAllRows<{ id: string | number; student_id_card: string | number | null }>((from, to) =>
+      fetchAllRows<{
+        id: string | number;
+        student_id_card: string | number | null;
+      }>((from, to) =>
         client
           .from("uniform_activities")
           .select("id,student_id_card")
@@ -254,15 +280,21 @@ export async function GET(req: NextRequest) {
         .eq("semester", semester),
     ]);
 
-    // 1. สร้าง Map ของผู้มีชุมนุม (รวมทั้งจาก club_activities และคำขอที่อนุมัติแล้ว)
+    // 1. สร้าง Map ของผู้มีชุมนุม (ตัดแถวที่ชื่อเป็น "ไม่มีชุมนุม" / ค่าว่างออก)
     const clubMap = new Map<string, string>();
     for (const c of clubs) {
       const sid = clean(c.student_id);
-      if (sid && !clubMap.has(sid)) clubMap.set(sid, clean(c.club_name) || "ลงทะเบียนแล้ว");
+      const name = clean(c.club_name);
+      if (sid && !isPlaceholderClubName(name) && !clubMap.has(sid)) {
+        clubMap.set(sid, name);
+      }
     }
     for (const reqRow of approvedRequests) {
       const sid = clean(reqRow.student_code);
-      if (sid && !clubMap.has(sid)) clubMap.set(sid, clean(reqRow.source_title) || "อนุมัติเข้าชุมนุมแล้ว");
+      const title = clean(reqRow.source_title);
+      if (sid && !isPlaceholderClubName(title) && !clubMap.has(sid)) {
+        clubMap.set(sid, title);
+      }
     }
 
     // 2. สร้าง Set ของผู้มีกิจกรรมเครื่องแบบ (สะสม ม.1–ม.3)
@@ -288,7 +320,9 @@ export async function GET(req: NextRequest) {
     const rotcCodeSet = new Set<string>(
       rotcStudents.map((r) => clean(r.student_code)).filter(Boolean),
     );
-    const rotcProgressMap = await fetchRotcProgressMap(client, year, [...rotcCodeSet]);
+    const rotcProgressMap = await fetchRotcProgressMap(client, year, [
+      ...rotcCodeSet,
+    ]);
 
     // 5. ผลการประเมินรายภาค
     const clubEvalMap = buildEvalMap(clubEvalRes.data as EvalRow[] | null);
@@ -301,11 +335,13 @@ export async function GET(req: NextRequest) {
       const idStr = clean(s.id);
       const gradeNum = normGrade(s.grade_level);
       const classroom = normRoom(s.classroom);
-      const isJuniorHigh = gradeNum === "1" || gradeNum === "2" || gradeNum === "3";
+      const isJuniorHigh =
+        gradeNum === "1" || gradeNum === "2" || gradeNum === "3";
 
       const clubName = clubMap.get(code) ?? clubMap.get(idStr) ?? null;
       const hasClub = Boolean(clubName);
-      const hasUniform = !isJuniorHigh || uniformSet.has(code) || uniformSet.has(idStr);
+      const hasUniform =
+        !isJuniorHigh || uniformSet.has(code) || uniformSet.has(idStr);
 
       // เกณฑ์กิจกรรมเพื่อสังคมฯ รายภาคเรียน:
       // ม.ต้น เทอม 1 = 7 ชม. (420 นาที), เทอม 2 = 8 ชม. (480 นาที)
@@ -319,17 +355,23 @@ export async function GET(req: NextRequest) {
       const socialMinutes = socialMinutesMap.get(code) ?? 0;
       const isRotc = rotcCodeSet.has(code);
       const rotcProg = isRotc ? rotcProgressMap.get(code) : undefined;
-      const rotcVolunteerMinutes = isRotc ? extractRotcVolunteerMinutes(rotcProg, semester) : 0;
+      const rotcVolunteerMinutes = isRotc
+        ? extractRotcVolunteerMinutes(rotcProg, semester)
+        : 0;
       const rotcTermPassed = isRotc
         ? Boolean(semester === 1 ? rotcProg?.term1_passed : rotcProg?.term2_passed)
         : null;
 
       // นับรวมจิตอาสา นศท. เข้าเป็นเวลากิจกรรมเพื่อสังคมและสาธารณประโยชน์
       const totalSocialMinutes = socialMinutes + rotcVolunteerMinutes;
-      const missingSocialMinutes = Math.max(0, targetSocialMinutes - totalSocialMinutes);
+      const missingSocialMinutes = Math.max(
+        0,
+        targetSocialMinutes - totalSocialMinutes,
+      );
 
       const clubEval = clubEvalMap.get(code) ?? clubEvalMap.get(idStr) ?? null;
-      const uniformEval = uniformEvalMap.get(code) ?? uniformEvalMap.get(idStr) ?? null;
+      const uniformEval =
+        uniformEvalMap.get(code) ?? uniformEvalMap.get(idStr) ?? null;
       const volEval = volEvalMap.get(code) ?? volEvalMap.get(idStr) ?? null;
 
       const riskReasons: string[] = [];
@@ -401,7 +443,13 @@ export async function GET(req: NextRequest) {
     return reply({ year, semester, items });
   } catch (e) {
     if (e instanceof Denied) return reply({ error: e.message }, e.status);
-    console.error("risk-monitor error:", e instanceof Error ? e.message : "unknown");
-    return reply({ error: "ไม่สามารถประมวลผลข้อมูลความเสี่ยงได้ กรุณาลองใหม่" }, 500);
+    console.error(
+      "risk-monitor error:",
+      e instanceof Error ? e.message : "unknown",
+    );
+    return reply(
+      { error: "ไม่สามารถประมวลผลข้อมูลความเสี่ยงได้ กรุณาลองใหม่" },
+      500,
+    );
   }
 }
