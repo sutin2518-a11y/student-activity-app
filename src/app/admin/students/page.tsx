@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import ClubChoicePicker from "@/components/sa/ClubChoicePicker";
 import { requestClub, type ClubChoice } from "@/lib/sa-club-request-client";
+import type { Unit as UniformUnit } from "@/lib/sa-uniform-students";
 import {
   type Student,
   type ImportRow,
@@ -19,6 +20,7 @@ import StudentAccountsTab from "./StudentAccountsTab";
 import StudentEditActivityPanel, {
   type PendingUniformChange,
 } from "./StudentEditActivityPanel";
+import NewStudentUniformPicker from "./NewStudentUniformPicker";
 
 type FormData = {
   student_id_card: string;
@@ -170,6 +172,7 @@ function StudentMasterTab() {
   const [clubBusy, setClubBusy] = useState(false);
   const [clubError, setClubError] = useState("");
   const [pendingUniform, setPendingUniform] = useState<PendingUniformChange | null>(null);
+  const [newUniform, setNewUniform] = useState<UniformUnit | null>(null);
 
   async function loadClubs() {
     setClubBusy(true);
@@ -453,6 +456,7 @@ function StudentMasterTab() {
     setClubItems(null);
     setClubError("");
     setPendingUniform(null);
+    setNewUniform(null);
     setForm({ ...emptyForm });
     setError("");
     setMessage("");
@@ -462,6 +466,7 @@ function StudentMasterTab() {
     setEditing(student);
     setClub(null);
     setPendingUniform(null);
+    setNewUniform(null);
     setForm({
       student_id_card: student.student_id_card,
       full_name: student.full_name || "",
@@ -532,13 +537,50 @@ function StudentMasterTab() {
 
         notice("บันทึกข้อมูลนักเรียนและกิจกรรมเรียบร้อยแล้ว");
       } else {
-        await apiRequest("POST", "", { student, club });
-        notice(club ? "เพิ่มนักเรียนพร้อมชุมนุมเรียบร้อยแล้ว" : "เพิ่มนักเรียนรายบุคคลเรียบร้อยแล้ว");
+        const created = await apiRequest<{ record?: { id?: string | number } }>("POST", "", {
+          student,
+          club,
+        });
+
+        // หากเลือกสังกัดเครื่องแบบสำหรับนักเรียน ม.ต้น ใหม่ด้วย
+        if (newUniform && created?.record?.id) {
+          const { data: sess } = await supabase.auth.getSession();
+          const token = sess.session?.access_token;
+          if (token) {
+            const uRes = await fetch("/api/admin/uniform/students", {
+              method: "POST",
+              cache: "no-store",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                operation: "assign",
+                students: [{ master_id: String(created.record.id), expected: null }],
+                target: newUniform,
+                reason: "เพิ่มสังกัดเครื่องแบบตอนรับนักเรียนใหม่",
+              }),
+            });
+            if (!uRes.ok) {
+              const uBody = await uRes.json().catch(() => ({}));
+              throw new Error(
+                uBody?.error || "เพิ่มนักเรียนแล้ว แต่บันทึกสังกัดเครื่องแบบไม่สำเร็จ",
+              );
+            }
+          }
+        }
+
+        notice(
+          club || newUniform
+            ? "เพิ่มนักเรียนพร้อมกิจกรรมเรียบร้อยแล้ว"
+            : "เพิ่มนักเรียนรายบุคคลเรียบร้อยแล้ว",
+        );
       }
       setForm(null);
       setEditing(null);
       setClub(null);
       setPendingUniform(null);
+      setNewUniform(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "บันทึกข้อมูลไม่สำเร็จ");
     } finally {
@@ -719,12 +761,18 @@ function StudentMasterTab() {
       </section>
 
       {error && (
-        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+        <div
+          role="alert"
+          className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        >
           {error}
         </div>
       )}
       {message && (
-        <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+        <div
+          role="status"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+        >
           {message}
         </div>
       )}
@@ -1136,6 +1184,14 @@ function StudentMasterTab() {
                     </p>
                   )}
                 </div>
+              )}
+              {!editing && (
+                <NewStudentUniformPicker
+                  gradeLevel={form.grade_level}
+                  value={newUniform}
+                  onChange={setNewUniform}
+                  disabled={saving}
+                />
               )}
               {editing && (
                 <StudentEditActivityPanel
