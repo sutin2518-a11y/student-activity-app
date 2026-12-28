@@ -211,7 +211,7 @@ export default function RotcPage(){
   const [unitsLoading,setUnitsLoading]=useState(false),[unitsError,setUnitsError]=useState(""),[unitsRetry,setUnitsRetry]=useState(0);
   const [attendance,setAttendance]=useState<Row[]|null>(null),[attendanceDirty,setAttendanceDirty]=useState(false);
   const attendanceOriginalRef=useRef(new Map<string,string>()),bulkOriginalRef=useRef<Map<string,string>|null>(null);
-  const [detail,setDetail]=useState<SummaryKey|null>(null),[volunteerFilter,setVolunteerFilter]=useState("");
+  const [detail,setDetail]=useState<SummaryKey|null>(null),[volunteerFilter,setVolunteerFilter]=useState(""),[volunteerSearch,setVolunteerSearch]=useState("");
   const [editingStudent,setEditingStudent]=useState<Row|null>(null),[editingActivity,setEditingActivity]=useState<Row|null>(null);
   const [audienceUnits,setAudienceUnits]=useState<AudienceUnit[]>([]),[audienceStudents,setAudienceStudents]=useState<Row[]>([]);
   const [audienceSearch,setAudienceSearch]=useState(""),[audienceLoading,setAudienceLoading]=useState(false),[audienceError,setAudienceError]=useState("");
@@ -365,7 +365,7 @@ export default function RotcPage(){
     if(next===tab||busyAction)return;
     if(attendanceDirty&&!await saConfirm("ยังไม่ได้บันทึกการเช็กชื่อ เปลี่ยนเมนูโดยไม่บันทึกหรือไม่?"))return;
     seqRef.current++;setAttendanceDirty(false);setAttendance(null);bulkOriginalRef.current=null;attendanceOriginalRef.current.clear();
-    setDetail(null);setVolunteerFilter(next==="volunteers"?nextVolFilter:"");setData(null);setError("");setLoading(false);setPage(0);setChosen([]);setTab(next);
+    setDetail(null);setVolunteerFilter(next==="volunteers"?nextVolFilter:"");setVolunteerSearch("");setData(null);setError("");setLoading(false);setPage(0);setChosen([]);setTab(next);
   };
 
   const mutate=async(payload:Row,onSuccess?:()=>void)=>{
@@ -484,7 +484,7 @@ export default function RotcPage(){
       };
       const imgFallbackScript=`if(!this.dataset.tried&&this.dataset.fallback){this.dataset.tried='1';this.src=this.dataset.fallback;}else{this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='block';}`;
       const html=items.map((x,i)=>`<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><b style="font-size:12px;color:#14532d">ภาพที่ ${i+1}</b><a target="_blank" rel="noopener noreferrer" href="${esc(x.viewUrl||x.url)}" style="font-size:12px;font-weight:700;color:#1d4ed8;text-decoration:underline">เปิดไฟล์เต็ม / Drive ↗</a></div>${badge(x)}<img src="${esc(x.url)}" data-fallback="${esc(x.fallbackUrl||"")}" referrerpolicy="no-referrer" onerror="${imgFallbackScript}" style="width:100%;max-height:420px;object-fit:contain;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc"/><div style="display:none;padding:14px;border-radius:12px;border:1px dashed #cbd5e1;background:#f8fafc;color:#475569;font-size:12px;text-align:center">ไม่สามารถแสดงภาพตัวอย่างในหน้าต่างนี้ได้ (อาจติดสิทธิ์โฟลเดอร์เก่าใน Drive)<br/><a target="_blank" rel="noopener noreferrer" href="${esc(x.viewUrl||x.url)}" style="display:inline-block;margin-top:6px;padding:6px 12px;border-radius:8px;background:#166534;color:#fff;font-weight:700;text-decoration:none">📂 คลิกเปิดดูภาพใน Google Drive ↗</a></div></div>`).join("");
-      const pHtml=boot?.role==="teacher"&&priors.length?`<div style="margin-top:16px;padding-top:12px;border-top:2px dashed #cbd5e1"><b style="font-size:13px;color:#1e1b4b">🔎 เทียบภาพกิจกรรมอื่นของ นศท. คนนี้ (${priors.length} กิจกรรม)</b>${priors.map(g=>`<div style="margin-top:8px;padding:8px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc"><div style="font-size:12px;font-weight:700">${esc(g.activity_name)} (${esc(g.activity_date)})</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${(g.images||[]).map((im,idx)=>`<a target="_blank" rel="noopener noreferrer" href="${esc(im.viewUrl||im.url)}" style="display:inline-flex;align-items:center;padding:4px 8px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:11px;font-weight:700;color:#1d4ed8;text-decoration:none">🖼️ ภาพที่ ${idx+1} ↗</a>`).join("")}</div></div>`).join("")}</div>`:"";
+      const pHtml=boot?.role==="teacher"&&priors.length?`<div style="margin-top:16px;padding-top:12px;border-top:2px dashed #cbd5e1"><b style="font-size:13px;color:#1e1b4b">🔎 เทียบภาพกิจกรรมอื่นของ นศท. คนนี้ (${priors.length} กิจกรรม)</b>${priors.map(g=>`<div style="margin-top:8px;padding:8px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc"><div style="font-size:12px;font-weight:700">${esc(g.activity_name)} (${esc(g.activity_date)})</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${(g.images||[]).map(im=>`<a target="_blank" rel="noopener noreferrer" href="${esc(im.viewUrl||im.url)}"><img src="${esc(im.url)}" referrerpolicy="no-referrer" style="width:96px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1"/></a>`).join("")}</div></div>`).join("")}</div>`:"";
       return Swal.fire({title:"ภาพหลักฐานกิจกรรม",width:720,html:`<div style="max-height:72vh;overflow:auto;text-align:left">${html}${pHtml}</div>`,confirmButtonText:"ปิด"});
     };
     try{
@@ -560,7 +560,14 @@ export default function RotcPage(){
 
   const options=boot?.role==="teacher"?(boot.isAdmin?[...teacherTabs,{key:"instructors" as Tab,title:"ครูผู้กำกับ",icon:"🛡️"}]:teacherTabs):studentTabs;
   const currentTabMeta=options.find(i=>i.key===tab)||options[0];
-  const selectableIds=pendingIdsOnPage(tab==="volunteers"&&boot?.role==="teacher"&&Array.isArray(data)?data:[]);
+
+  const volunteerRows:Row[]=tab==="volunteers"&&Array.isArray(data)?data:[];
+  const volunteerSearchParts=volunteerSearch.trim().toLocaleLowerCase("th-TH").split(/\s+/).filter(Boolean);
+  const filteredVolunteerRows=volunteerSearchParts.length===0?volunteerRows:volunteerRows.filter((r:Row)=>{
+    const hay=`${r.student_code??""} ${r.student_name??""} ${r.activity_name??""} ${r.location??""}`.toLocaleLowerCase("th-TH");
+    return volunteerSearchParts.every(p=>hay.includes(p));
+  });
+  const selectableIds=pendingIdsOnPage(tab==="volunteers"&&boot?.role==="teacher"?(filteredVolunteerRows as {id:string;pre_status:string}[]):[]);
   const selectedCount=selectableIds.filter((id:string)=>chosen.includes(id)).length,allSelected=selectableIds.length>0&&selectedCount===selectableIds.length;
   const reportSearchParts=reportPreviewSearch.trim().toLocaleLowerCase("th-TH").split(/\s+/).filter(Boolean);
   const reportFilteredRows=(reportPreview?.rows||[]).filter((r:Row)=>{
@@ -683,10 +690,17 @@ export default function RotcPage(){
               side={boot.role==="teacher"?<div className="flex flex-wrap items-center gap-2"><button type="button" className={btn} disabled={!chosen.length||busyAction} onClick={()=>void bulkApprove("APPROVED")}>✓ อนุมัติ ({chosen.length})</button><button type="button" className={altBtn} disabled={!chosen.length||busyAction} onClick={()=>void bulkApprove("REJECTED")}>✕ ไม่อนุมัติ</button><a href="https://drive.google.com/drive/folders/1MYAO8S5W-aYhb-mmqpONFzsc3dr7vbxM" target="_blank" rel="noopener noreferrer" className={altBtn}>📂 โฟลเดอร์ Drive</a></div>:undefined}
             >
               {boot.role==="student"&&<RotcPdpaNotice/>}
-              {boot.role==="teacher"&&<div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+              {boot.role==="teacher"&&<div className="mb-3 grid gap-3 md:grid-cols-[220px_1fr_auto] md:items-end">
                 <Field title="กรองสถานะ"><select className={inputCls} value={volunteerFilter} onChange={e=>{setPage(0);setChosen([]);setVolunteerFilter(e.target.value);}}><option value="">ทุกรายการ</option><option value="PENDING">รออนุมัติ</option><option value="APPROVED">อนุมัติแล้ว</option><option value="NEEDS_EVIDENCE">รอหลักฐาน/ตรวจทั้งหมด</option><option value="REVIEW">ส่งหลักฐานแล้วรอตรวจ</option><option value="PASSED">ตรวจผ่านแล้ว</option><option value="FAILED">ไม่ผ่าน</option></select></Field>
-                <label className="flex items-center gap-2 text-sm font-black text-green-950"><input ref={selectAllRef} type="checkbox" className="size-5 accent-green-800" disabled={!selectableIds.length} checked={allSelected} onChange={e=>setChosen(p=>updateSelectionOnPage(p,selectableIds,e.target.checked))}/>เลือกทั้งหมดในหน้านี้ ({selectableIds.length})</label>
+                <Field title="ค้นหาชื่อ / รหัส นศท. / กิจกรรม">
+                  <div className="flex gap-1.5">
+                    <input type="search" className={inputCls} placeholder="พิมพ์รหัส 5 หลัก ชื่อ-สกุล หรือชื่อกิจกรรม..." value={volunteerSearch} onChange={e=>setVolunteerSearch(e.target.value)}/>
+                    {volunteerSearch&&<button type="button" className={altBtn} onClick={()=>setVolunteerSearch("")}>ล้าง</button>}
+                  </div>
+                </Field>
+                <label className="flex min-h-10 items-center gap-2 text-sm font-black text-green-950"><input ref={selectAllRef} type="checkbox" className="size-5 accent-green-800" disabled={!selectableIds.length} checked={allSelected} onChange={e=>setChosen(p=>updateSelectionOnPage(p,selectableIds,e.target.checked))}/>เลือกทั้งหมดในหน้านี้ ({selectableIds.length})</label>
               </div>}
+              {boot.role==="teacher"&&volunteerSearch.trim()&&<p className="mb-2 text-xs font-semibold text-emerald-900">🔍 พบ {filteredVolunteerRows.length} รายการ (จากทั้งหมด {volunteerRows.length} รายการในหน้านี้)</p>}
 
               <div className="overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full min-w-170 border-collapse text-left text-sm">
@@ -702,11 +716,16 @@ export default function RotcPage(){
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 bg-white">
-                    {(Array.isArray(data)?data:[]).length===0?(
-                      <tr><td colSpan={boot.role==="teacher"?7:5} className="px-4 py-8 text-center text-slate-500">ไม่พบรายการกิจกรรมจิตอาสา</td></tr>
+                    {filteredVolunteerRows.length===0?(
+                      <tr><td colSpan={boot.role==="teacher"?7:5} className="px-4 py-8 text-center text-slate-500">{volunteerSearch.trim()?"ไม่พบรายการที่ตรงกับคำค้นหาในหน้านี้":"ไม่พบรายการกิจกรรมจิตอาสา"}</td></tr>
                     ):(
-                      (Array.isArray(data)?data:[]).map((r:Row)=>{
+                      filteredVolunteerRows.map((r:Row)=>{
                         const totalImgs=(r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0);
+                        const thumbs:EvidenceImg[]=evidenceMap[r.id]?.length
+                          ?evidenceMap[r.id]
+                          :[...(Array.isArray(r.evidence_paths)?r.evidence_paths:[]),...(Array.isArray(r.legacy_evidence_urls)?r.legacy_evidence_urls:[])]
+                            .filter((p:unknown):p is string=>typeof p==="string"&&p.trim().length>0)
+                            .map(driveImgUrl);
                         const priors=priorEvidenceMap[r.id],isPriorOpen=Boolean(priorOpenIds[r.id]);
                         const canDirectEval=r.pre_status!=="REJECTED"&&!["PASSED","FAILED"].includes(r.post_status);
                         return <tr key={r.id} className="align-top hover:bg-slate-50/70">
@@ -724,7 +743,9 @@ export default function RotcPage(){
                               {!priors?.length?<span className="text-slate-600">ยังไม่มีภาพจากกิจกรรมอื่นในปีนี้</span>:priors.map(g=><div key={g.id} className="mb-1.5 rounded border border-indigo-100 bg-white p-2 last:mb-0">
                                 <b>{g.activity_name}</b> ({g.activity_date})
                                 <div className="mt-1 flex flex-wrap gap-1.5">
-                                  {g.images.map((im,i)=><a key={i} href={im.viewUrl||im.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50">🖼️ ภาพที่ {i+1} ↗</a>)}
+                                  {g.images.map((im,i)=><a key={i} href={im.viewUrl||im.url} target="_blank" rel="noopener noreferrer" className="overflow-hidden rounded-lg border border-indigo-200 bg-white shadow-xs hover:opacity-90">
+                                    <img src={im.url} referrerPolicy="no-referrer" loading="lazy" alt={`ภาพเทียบที่ ${i+1}`} className="h-16 w-20 object-cover"/>
+                                  </a>)}
                                 </div>
                               </div>)}
                             </div>}
@@ -732,9 +753,16 @@ export default function RotcPage(){
                           <td className="whitespace-nowrap px-3 py-3 text-slate-700">{minutesText(r.minutes_requested)}</td>
                           <td className="px-3 py-3"><div className="flex flex-wrap gap-1.5"><Pill status={r.pre_status}/><Pill status={r.post_status}/></div></td>
                           <td className="px-3 py-3">
-                            {totalImgs>0?<div className="flex flex-wrap gap-1.5">
-                              <button type="button" className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50" disabled={evidenceLoadingId===r.id} onClick={()=>void openEvidence(r.id,false)}>{evidenceLoadingId===r.id?"กำลังเปิด…":`📷 ดูภาพ / EXIF (${totalImgs})`}</button>
-                              {boot.role==="teacher"&&<button type="button" className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-900 hover:bg-indigo-100" onClick={()=>void togglePriorComparison(r.id)}>{isPriorOpen?"ซ่อนเทียบ":"🔎 เทียบภาพ"}</button>}
+                            {totalImgs>0?<div className="space-y-1.5">
+                              <div className="flex flex-wrap gap-1.5">
+                                {thumbs.map((img,idx)=><button key={idx} type="button" onClick={()=>void openEvidence(r.id,false)} className="overflow-hidden rounded-lg border border-emerald-300 bg-slate-50 shadow-xs hover:ring-2 hover:ring-emerald-500">
+                                  <img src={img.url} referrerPolicy="no-referrer" loading="lazy" alt={`หลักฐาน ${idx+1}`} className="h-14 w-18 object-cover"/>
+                                </button>)}
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                <button type="button" className="rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50" disabled={evidenceLoadingId===r.id} onClick={()=>void openEvidence(r.id,false)}>{evidenceLoadingId===r.id?"กำลังเปิด…":`🔍 ขยาย / EXIF (${totalImgs})`}</button>
+                                {boot.role==="teacher"&&<button type="button" className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-900 hover:bg-indigo-100" onClick={()=>void togglePriorComparison(r.id)}>{isPriorOpen?"ซ่อนเทียบ":"🔎 เทียบภาพ"}</button>}
+                              </div>
                             </div>:<span className="text-xs text-slate-400">ยังไม่มีภาพ</span>}
                           </td>
                           <td className="px-3 py-3">
