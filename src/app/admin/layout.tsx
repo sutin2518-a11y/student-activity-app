@@ -73,13 +73,12 @@ const menuGroups: MenuGroup[] = [
       { icon: "🛡️", title: "ระบบนักศึกษาวิชาทหาร (นศท.)", href: "/rotc" },
     ],
   },
-  {
+    {
     id: "settings",
     title: "ตั้งค่าและทะเบียนกลาง",
     defaultOpen: false,
     items: [
-      { icon: "🗓️", title: "จัดการปีการศึกษากลาง", href: "/admin/academic-year" },
-      { icon: "📆", title: "ปฏิทินปีการศึกษา", href: "/admin/academic-calendar" },
+      { icon: "📆", title: "ปีการศึกษาและปฏิทิน", href: "/admin/academic-calendar" },
       { icon: "🎓", title: "ทะเบียนและบัญชีนักเรียน", href: "/admin/students" },
       { icon: "👩‍🏫", title: "ทะเบียนครูและครูที่ปรึกษา", href: "/admin/teachers" },
     ],
