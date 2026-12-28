@@ -29,7 +29,7 @@ type DashboardStats={
   riskStudents:{student_code:string;full_name:string;company:string;total:number;present:number;present_rate:number}[];
 };
 type Boot={isAdmin?:boolean;adminScope?:"school"|"rotc";role:"teacher"|"student";year:string;company:string;teacherName:string;student?:Row;passActivities:number;email:string;evaluationYears:number[];evaluationAll:boolean};
-type EvidenceImg={url:string;viewUrl?:string;path?:string;exifTakenAt?:string|null;matchesActivityDate?:boolean|null;conflictActivityName?:string|null};
+type EvidenceImg={url:string;viewUrl?:string;fallbackUrl?:string;path?:string;exifTakenAt?:string|null;matchesActivityDate?:boolean|null;conflictActivityName?:string|null};
 type PriorEvidenceGroup={id:string;activity_name:string;activity_date:string;post_status:string;images:EvidenceImg[]};
 
 const teacherTabs:{key:Tab;title:string;icon:string}[]=[
@@ -50,6 +50,7 @@ const label=(s:unknown)=>STATUS[String(s)]||String(s??"-");
 const friendly=(e:unknown)=>e instanceof Error?e.message:String(e);
 const minutesText=(v:unknown)=>{const n=Number(v)||0;return n%60===0?`${n/60} ชม.`:`${Math.floor(n/60)} ชม. ${n%60} นาที`;};
 const dayNow=()=>new Date().toLocaleDateString("sv-SE",{timeZone:"Asia/Bangkok"});
+
 const driveImgUrl=(raw:string)=>{
   const s=String(raw||"").trim();
   let id="";
@@ -58,10 +59,22 @@ const driveImgUrl=(raw:string)=>{
     const m=s.match(/\/(?:file\/)?d\/([a-zA-Z0-9_-]{10,})/)||s.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
     if(m)id=m[1];
   }
-  if(!id)return {url:s,viewUrl:s};
+  if(!id)return {url:s,viewUrl:s,fallbackUrl:""};
+  const enc=encodeURIComponent(id);
   return {
-    url:`https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=w800`,
-    viewUrl:`https://drive.google.com/file/d/${encodeURIComponent(id)}/view`,
+    url:`https://lh3.googleusercontent.com/d/${enc}=w1000`,
+    fallbackUrl:`https://drive.google.com/thumbnail?id=${enc}&sz=w1000`,
+    viewUrl:`https://drive.google.com/file/d/${enc}/view`,
+  };
+};
+
+const normalizeEvidenceImg=(x:EvidenceImg):EvidenceImg=>{
+  const norm=driveImgUrl(x.url||x.viewUrl||x.path||"");
+  return {
+    ...x,
+    url:norm.url||x.url,
+    fallbackUrl:norm.fallbackUrl||"",
+    viewUrl:x.viewUrl||norm.viewUrl||x.url,
   };
 };
 
@@ -133,7 +146,7 @@ function DashboardDetail({detail,stats,close,navigate}:{detail:SummaryKey;stats:
   const count:Record<SummaryKey,number>={students:stats.students,passed:stats.passedStudents,notPassed:stats.notPassedStudents,hours:stats.passedHours,activities:stats.activities,volunteers:stats.volunteerRecords,pending:stats.pending,evidence:stats.pendingEvidence};
   const showCompany=["students","passed","notPassed","hours"].includes(detail);
   const companyValue=(r:DashboardCompany)=>detail==="students"?r.students:detail==="passed"?r.passed:detail==="notPassed"?r.notPassed:r.hours;
-  return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-3" role="presentation"><div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl md:p-6">
+  return <div className="fixed inset-0 z-70 flex items-center justify-center bg-slate-950/65 p-3" role="presentation"><div role="dialog" aria-modal="true" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl md:p-6">
     <div className="flex items-start justify-between gap-3"><div><h2 className="text-xl font-black text-green-950">{meta.title}</h2><p className="mt-1 text-sm text-slate-700">{meta.description}</p></div><button type="button" onClick={close} className="rounded-lg border border-slate-300 px-3 py-1.5 font-black text-slate-800 hover:bg-slate-100">✕</button></div>
     <div className="my-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4"><p className="text-xs font-semibold text-green-950">ยอดจากฐานข้อมูล</p><p className="mt-1 text-4xl font-black tabular-nums text-green-950">{num(count[detail])}<span className="ml-2 text-base">{detail==="hours"?"ชั่วโมง":detail==="students"||detail==="passed"||detail==="notPassed"?"คน":"รายการ"}</span></p></div>
     {showCompany&&<div className="space-y-2"><h3 className="font-black text-slate-800">แยกกองร้อย</h3>{(stats.byCompany||[]).map(r=><div key={r.company} className="flex items-center justify-between border-b border-slate-200 py-2 text-sm"><span>กองร้อย {r.company}</span><b className="tabular-nums text-green-900">{num(companyValue(r))} {detail==="hours"?"ชม.":"คน"}</b></div>)}</div>}
@@ -240,6 +253,7 @@ export default function RotcPage(){
     const p=run();inFlightRef.current.set(cacheKey,p);
     try{return await p;}finally{inFlightRef.current.delete(cacheKey);}
   },[]);
+
   const clearCache=useCallback(()=>cacheRef.current.clear(),[]);
 
   useEffect(()=>{
@@ -335,7 +349,6 @@ export default function RotcPage(){
     return ()=>{alive=false;};
   },[boot,tab,api,unitsRetry]);
 
-  // === วางโค้ด ท่อนที่ 2/2 ต่อจากบรรทัดนี้ ===
   const chooseUnit=(key:"company"|"platoon"|"squad",val:string)=>{
     setAttendance(null);bulkOriginalRef.current=null;attendanceOriginalRef.current.clear();
     setFilters(prev=>{
@@ -392,7 +405,6 @@ export default function RotcPage(){
     if(mode==="INDIVIDUAL"&&!(editingActivity.audience_student_codes||[]).length){await Swal.fire({icon:"warning",title:"เลือกนักเรียนอย่างน้อย 1 คน"});return;}
     const r=await mutate({...editingActivity,action:"saveActivity"});if(r){setEditingActivity(null);void reload("activities",true);}
   };
-
   const assignActivityOwner=async(activity?:Row)=>{
     const ids=activity?[String(activity.id)]:selectedAnnouncements;
     if(!ids.length||ids.length>100){await Swal.fire({icon:"warning",title:"เลือกรายการประกาศ 1–100 รายการก่อน"});return;}
@@ -405,7 +417,6 @@ export default function RotcPage(){
       const r=await mutate({action:"assignActivityOwner",ids,ownerEmail:cf.value});if(r){setSelectedAnnouncements([]);void reload("activities",true);}
     }catch(e){await Swal.fire({icon:"error",title:"แก้ผู้ประกาศไม่สำเร็จ",text:friendly(e)});}
   };
-
   const bulkApprove=async(status:string,ids:string[]=chosen)=>{if(!ids.length||busyAction||!await saConfirm(`ต้องการ${status==="APPROVED"?"อนุมัติ":"ไม่อนุมัติ"} ${ids.length} รายการหรือไม่?`))return;const r=await mutate({action:"approve",ids,status});if(r){setChosen([]);void reload("volunteers",true);}};
   const saveInstructor=async()=>{if(!editingInstructor)return;const r=await mutate({...editingInstructor,action:"saveInstructor"});if(r){setEditingInstructor(null);void reload("instructors",true);}};
 
@@ -447,7 +458,11 @@ export default function RotcPage(){
     const {data:{session}}=await supabase.auth.getSession();if(!session)throw new Error("กรุณาเข้าสู่ระบบ");
     const res=await fetch(`/api/rotc/evidence?id=${encodeURIComponent(id)}`,{headers:{Authorization:`Bearer ${session.access_token}`},cache:"no-store"});
     const body=await res.json();if(!res.ok)throw new Error(body.error||"เปิดหลักฐานไม่ได้");
-    const items=((body.images||[]) as EvidenceImg[]).filter(x=>x?.url),priors=(Array.isArray(body.priorEvidence)?body.priorEvidence:[]) as PriorEvidenceGroup[];
+    const items=((body.images||[]) as EvidenceImg[]).filter(x=>x?.url||x?.viewUrl||x?.path).map(normalizeEvidenceImg);
+    const priors=((Array.isArray(body.priorEvidence)?body.priorEvidence:[]) as PriorEvidenceGroup[]).map(g=>({
+      ...g,
+      images:(Array.isArray(g.images)?g.images:[]).map(normalizeEvidenceImg),
+    }));
     setEvidenceMap(p=>({...p,[id]:items}));setPriorEvidenceMap(p=>({...p,[id]:priors}));return {items,priors};
   },[]);
 
@@ -467,9 +482,10 @@ export default function RotcPage(){
         if(x.matchesActivityDate===false)return `<div style="margin:4px 0;padding:6px 8px;border-radius:8px;background:#ffedd5;border:1px solid #fdba74;color:#9a3412;font-size:11px"><b>⚠️ EXIF: ${esc(x.exifTakenAt)}</b> · คนละวันกับกิจกรรม!${cf}</div>`;
         return `<div style="margin:4px 0;padding:5px 8px;border-radius:8px;background:#f8fafc;font-size:11px">📸 EXIF: <b>${esc(x.exifTakenAt)}</b>${cf}</div>`;
       };
-      const html=items.map((x,i)=>`<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;margin-bottom:2px"><b style="font-size:12px;color:#14532d">ภาพที่ ${i+1}</b><a target="_blank" rel="noopener noreferrer" href="${esc(x.viewUrl||x.url)}" style="font-size:12px;color:#1d4ed8">เปิดไฟล์เต็ม / Drive ↗</a></div>${badge(x)}<img src="${esc(x.url)}" referrerpolicy="no-referrer" style="width:100%;max-height:400px;object-fit:contain;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc"/></div>`).join("");
-      const pHtml=boot?.role==="teacher"&&priors.length?`<div style="margin-top:16px;padding-top:12px;border-top:2px dashed #cbd5e1"><b style="font-size:13px;color:#1e1b4b">🔎 เทียบภาพกิจกรรมอื่นของ นศท. คนนี้ (${priors.length} กิจกรรม)</b>${priors.map(g=>`<div style="margin-top:8px;padding:8px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc"><div style="font-size:12px;font-weight:700">${esc(g.activity_name)} (${esc(g.activity_date)})</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${(g.images||[]).map(im=>`<a target="_blank" rel="noopener noreferrer" href="${esc(im.viewUrl||im.url)}"><img src="${esc(im.url)}" referrerpolicy="no-referrer" style="width:96px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1"/></a>`).join("")}</div></div>`).join("")}</div>`:"";
-      return Swal.fire({title:"ภาพหลักฐานกิจกรรม",width:700,html:`<div style="max-height:70vh;overflow:auto;text-align:left">${html}${pHtml}</div>`,confirmButtonText:"ปิด"});
+      const imgFallbackScript=`if(!this.dataset.tried&&this.dataset.fallback){this.dataset.tried='1';this.src=this.dataset.fallback;}else{this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='block';}`;
+      const html=items.map((x,i)=>`<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><b style="font-size:12px;color:#14532d">ภาพที่ ${i+1}</b><a target="_blank" rel="noopener noreferrer" href="${esc(x.viewUrl||x.url)}" style="font-size:12px;font-weight:700;color:#1d4ed8;text-decoration:underline">เปิดไฟล์เต็ม / Drive ↗</a></div>${badge(x)}<img src="${esc(x.url)}" data-fallback="${esc(x.fallbackUrl||"")}" referrerpolicy="no-referrer" onerror="${imgFallbackScript}" style="width:100%;max-height:420px;object-fit:contain;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc"/><div style="display:none;padding:14px;border-radius:12px;border:1px dashed #cbd5e1;background:#f8fafc;color:#475569;font-size:12px;text-align:center">ไม่สามารถแสดงภาพตัวอย่างในหน้าต่างนี้ได้ (อาจติดสิทธิ์โฟลเดอร์เก่าใน Drive)<br/><a target="_blank" rel="noopener noreferrer" href="${esc(x.viewUrl||x.url)}" style="display:inline-block;margin-top:6px;padding:6px 12px;border-radius:8px;background:#166534;color:#fff;font-weight:700;text-decoration:none">📂 คลิกเปิดดูภาพใน Google Drive ↗</a></div></div>`).join("");
+      const pHtml=boot?.role==="teacher"&&priors.length?`<div style="margin-top:16px;padding-top:12px;border-top:2px dashed #cbd5e1"><b style="font-size:13px;color:#1e1b4b">🔎 เทียบภาพกิจกรรมอื่นของ นศท. คนนี้ (${priors.length} กิจกรรม)</b>${priors.map(g=>`<div style="margin-top:8px;padding:8px;border-radius:8px;border:1px solid #e2e8f0;background:#f8fafc"><div style="font-size:12px;font-weight:700">${esc(g.activity_name)} (${esc(g.activity_date)})</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${(g.images||[]).map((im,idx)=>`<a target="_blank" rel="noopener noreferrer" href="${esc(im.viewUrl||im.url)}" style="display:inline-flex;align-items:center;padding:4px 8px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;font-size:11px;font-weight:700;color:#1d4ed8;text-decoration:none">🖼️ ภาพที่ ${idx+1} ↗</a>`).join("")}</div></div>`).join("")}</div>`:"";
+      return Swal.fire({title:"ภาพหลักฐานกิจกรรม",width:720,html:`<div style="max-height:72vh;overflow:auto;text-align:left">${html}${pHtml}</div>`,confirmButtonText:"ปิด"});
     };
     try{
       if(evidenceMap[id]?.length&&priorEvidenceMap[id]!==undefined){if(!inlineOnly)await renderPopup(evidenceMap[id],priorEvidenceMap[id]||[]);return;}
@@ -565,13 +581,12 @@ export default function RotcPage(){
 
   return (
     <main data-ckw-dirty={attendanceDirty} data-ckw-saving={busyAction} className={isAppMode?"min-h-0 bg-transparent pb-8 text-slate-900":"min-h-screen bg-[#f0fdf4] pb-16 text-slate-900"}>
-      {!isAppMode&&<header className="bg-gradient-to-r from-green-950 via-green-900 to-emerald-800 px-4 py-5 text-white shadow">
+      {!isAppMode&&<header className="bg-linear-to-r from-green-950 via-green-900 to-emerald-800 px-4 py-5 text-white shadow">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
           <div><Link href="/ckw-activity" className="text-xs font-bold text-green-100 underline">← CKW Activity</Link><p className="mt-2 text-xs font-bold text-emerald-100">โรงเรียนเชียงคำวิทยาคม</p><h1 className="text-2xl font-black">🛡️ ระบบนักศึกษาวิชาทหาร (นศท.)</h1></div>
           {boot&&<div className="rounded-xl border border-green-500 bg-green-900 px-3 py-2 text-sm font-semibold">{boot.isAdmin?(boot.adminScope==="rotc"?"แอดมินหลัก นศท. · ทุกกองร้อย":"ผู้ดูแลระบบหลัก · ทุกกองร้อย"):boot.role==="teacher"?`ครูผู้กำกับ ${boot.teacherName}`:`นศท. ${boot.student?.full_name||""}`}<span className="block text-xs text-green-100">ปีการศึกษา {boot.year}</span></div>}
         </div>
       </header>}
-
       <div className={isAppMode?"space-y-2.5":"mx-auto max-w-6xl space-y-4 px-3 py-5 sm:px-5"}>
         {booting?<div className="rounded-2xl border border-green-200 bg-white p-8 text-center font-semibold text-green-900">กำลังเปิดระบบ นศท. …</div>:
           loginError?<Panel title="เข้าสู่ระบบ นศท."><p className="mb-4 text-red-800">{loginError}</p><Link href="/login" className={btn}>เข้าสู่ระบบ Google Workspace</Link></Panel>:
@@ -590,13 +605,11 @@ export default function RotcPage(){
               {options.map(i=><button key={i.key} type="button" onClick={()=>void selectTab(i.key)} className={`shrink-0 rounded-xl px-3 py-2.5 text-sm font-bold ${tab===i.key?"bg-green-800 text-white":"bg-green-50 text-green-950 hover:bg-green-100"}`}>{i.icon} {i.title}</button>)}
             </nav>
           )}
-
           {error&&<div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-4 text-sm font-semibold text-red-900">{error}</div>}
           {loading&&<div role="status" className="text-xs font-medium text-green-900">กำลังอ่านข้อมูล…</div>}
 
           {tab==="dashboard"&&boot.role==="student"&&data&&<RotcStudentDashboard book={data} navigate={n=>void selectTab(n)}/>}
           {tab==="dashboard"&&boot.role==="teacher"&&<RotcDashboard stats={data as DashboardStats|null} year={boot.year} allCompanies={Boolean(boot.isAdmin||boot.company==="ทุกกองร้อย")} loading={loading} refresh={()=>void reload("dashboard",true)} onOpenDetail={setDetail}/>}
-
           {(tab==="directEvaluate"||tab==="deleteVolunteer")&&boot.role==="teacher"&&<RotcDirectVolunteerManager mode={tab} boot={boot} api={api} clearCache={clearCache}/>}
 
           {tab==="attendance"&&boot.role==="teacher"&&<Panel title="เช็กชื่อ นศท. ประจำวัน" side={<button className={altBtn} disabled={loading||busyAction||attendanceDirty||unitsLoading||!unitOptions.length} onClick={()=>void loadAttendance()}>🔍 เรียกรายชื่อ</button>}>
@@ -630,7 +643,7 @@ export default function RotcPage(){
               </div>
             </div>
             <form className="mb-4 flex gap-2" onSubmit={e=>{e.preventDefault();setPage(0);setSearch(query);}}><input className={inputCls} placeholder="ค้นหารหัส 5 หลัก หรือชื่อ-สกุล" value={query} onChange={e=>setQuery(e.target.value)}/><button className={btn}>ค้นหา</button></form>
-            <div className="overflow-x-auto"><table className="w-full min-w-[680px] text-sm"><thead className="bg-green-100 text-green-950"><tr><th className="p-3">ลำดับ</th><th className="p-3 text-left">รหัส</th><th className="p-3 text-left">ชื่อ-สกุล</th><th className="p-3">ชั้น/ห้อง</th><th className="p-3">กองร้อย/หมวด/หมู่</th><th className="p-3">แก้ไข</th></tr></thead><tbody>{(data?.rows||[]).map((s:Row,i:number)=><tr key={s.student_code} className="border-b"><td className="p-3 text-center">{page*50+i+1}</td><td className="p-3 font-mono">{s.student_code}</td><td className="p-3 font-semibold">{s.full_name}</td><td className="p-3 text-center">{s.grade_level}/{s.classroom}</td><td className="p-3 text-center">{s.company}/{s.platoon}/{s.squad}</td><td className="p-3 text-center"><button type="button" className="font-bold text-blue-800 underline" onClick={()=>setEditingStudent(s)}>แก้ไข</button></td></tr>)}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-170 text-sm"><thead className="bg-green-100 text-green-950"><tr><th className="p-3">ลำดับ</th><th className="p-3 text-left">รหัส</th><th className="p-3 text-left">ชื่อ-สกุล</th><th className="p-3">ชั้น/ห้อง</th><th className="p-3">กองร้อย/หมวด/หมู่</th><th className="p-3">แก้ไข</th></tr></thead><tbody>{(data?.rows||[]).map((s:Row,i:number)=><tr key={s.student_code} className="border-b"><td className="p-3 text-center">{page*50+i+1}</td><td className="p-3 font-mono">{s.student_code}</td><td className="p-3 font-semibold">{s.full_name}</td><td className="p-3 text-center">{s.grade_level}/{s.classroom}</td><td className="p-3 text-center">{s.company}/{s.platoon}/{s.squad}</td><td className="p-3 text-center"><button type="button" className="font-bold text-blue-800 underline" onClick={()=>setEditingStudent(s)}>แก้ไข</button></td></tr>)}</tbody></table></div>
             <div className="mt-4 flex items-center justify-between text-sm"><span>รวม {data?.total??"–"} คน</span><div className="flex gap-2"><button className={altBtn} disabled={page===0} onClick={()=>setPage(page-1)}>ก่อนหน้า</button><span className="p-2">หน้า {page+1}</span><button className={altBtn} disabled={(page+1)*50>=(data?.total||0)} onClick={()=>setPage(page+1)}>ถัดไป</button></div></div>
           </Panel>}
 
@@ -664,46 +677,90 @@ export default function RotcPage(){
                 <div className="flex items-end"><button disabled={busyAction} className={btn}>ส่งขออนุมัติ</button></div>
               </form>
             </Panel>}
-            <Panel title={boot.role==="teacher"?"อนุมัติและตรวจหลักฐานจิตอาสา":"ประวัติกิจกรรมของฉัน"} side={boot.role==="teacher"?<div className="flex flex-wrap items-center gap-2"><button type="button" className={btn} disabled={!chosen.length||busyAction} onClick={()=>void bulkApprove("APPROVED")}>✓ อนุมัติ ({chosen.length})</button><button type="button" className={altBtn} disabled={!chosen.length||busyAction} onClick={()=>void bulkApprove("REJECTED")}>✕ ไม่อนุมัติ</button><a href="https://drive.google.com/drive/folders/1MYAO8S5W-aYhb-mmqpONFzsc3dr7vbxM" target="_blank" rel="noopener noreferrer" className={altBtn}>📂 โฟลเดอร์ Drive</a></div>:undefined}>
+
+            <Panel
+              title={boot.role==="teacher"?"อนุมัติและตรวจหลักฐานจิตอาสา":"ประวัติกิจกรรมของฉัน"}
+              side={boot.role==="teacher"?<div className="flex flex-wrap items-center gap-2"><button type="button" className={btn} disabled={!chosen.length||busyAction} onClick={()=>void bulkApprove("APPROVED")}>✓ อนุมัติ ({chosen.length})</button><button type="button" className={altBtn} disabled={!chosen.length||busyAction} onClick={()=>void bulkApprove("REJECTED")}>✕ ไม่อนุมัติ</button><a href="https://drive.google.com/drive/folders/1MYAO8S5W-aYhb-mmqpONFzsc3dr7vbxM" target="_blank" rel="noopener noreferrer" className={altBtn}>📂 โฟลเดอร์ Drive</a></div>:undefined}
+            >
               {boot.role==="student"&&<RotcPdpaNotice/>}
               {boot.role==="teacher"&&<div className="mb-3 flex flex-wrap items-end justify-between gap-3">
                 <Field title="กรองสถานะ"><select className={inputCls} value={volunteerFilter} onChange={e=>{setPage(0);setChosen([]);setVolunteerFilter(e.target.value);}}><option value="">ทุกรายการ</option><option value="PENDING">รออนุมัติ</option><option value="APPROVED">อนุมัติแล้ว</option><option value="NEEDS_EVIDENCE">รอหลักฐาน/ตรวจทั้งหมด</option><option value="REVIEW">ส่งหลักฐานแล้วรอตรวจ</option><option value="PASSED">ตรวจผ่านแล้ว</option><option value="FAILED">ไม่ผ่าน</option></select></Field>
                 <label className="flex items-center gap-2 text-sm font-black text-green-950"><input ref={selectAllRef} type="checkbox" className="size-5 accent-green-800" disabled={!selectableIds.length} checked={allSelected} onChange={e=>setChosen(p=>updateSelectionOnPage(p,selectableIds,e.target.checked))}/>เลือกทั้งหมดในหน้านี้ ({selectableIds.length})</label>
               </div>}
-              <div className="space-y-3">{(Array.isArray(data)?data:[]).map((r:Row)=>{
-                const directImgs:EvidenceImg[]=[
-  ...(Array.isArray(r.evidence_paths)?r.evidence_paths:[]),
-  ...(Array.isArray(r.legacy_evidence_urls)?r.legacy_evidence_urls:[]),
-].filter((p:unknown):p is string=>typeof p==="string"&&p.trim().length>0).map(driveImgUrl);
 
-                const shownImgs=evidenceMap[r.id]?.length?evidenceMap[r.id]:directImgs;
-                const totalImgs=(r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0);
-                const priors=priorEvidenceMap[r.id],isPriorOpen=Boolean(priorOpenIds[r.id]);
-                const canDirectEval=r.pre_status!=="REJECTED"&&!["PASSED","FAILED"].includes(r.post_status);
-                return <div key={r.id} className="rounded-xl border border-slate-200 p-3">
-                  <div className="flex items-start gap-2">{boot.role==="teacher"&&r.pre_status==="PENDING"&&<input type="checkbox" className="mt-1 size-5" checked={chosen.includes(r.id)} onChange={e=>setChosen(p=>e.target.checked?[...p,r.id]:p.filter(x=>x!==r.id))}/>}
-                    <div className="min-w-0 flex-1">
-                      <strong>{r.activity_name}</strong>
-                      <p className="text-sm text-slate-700">{boot.role==="teacher"?`${r.student_name} (${r.student_code}) · `:""}{r.activity_date} · 📍 {r.location||"-"} · {minutesText(r.minutes_requested)}</p>
-                      <div className="mt-1 flex flex-wrap gap-2"><Pill status={r.pre_status}/><Pill status={r.post_status}/>{totalImgs>0&&<span className="rounded-lg bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-900">📷 {totalImgs} ภาพ</span>}</div>
-                      {shownImgs.length>0&&<div className="mt-2 flex flex-wrap gap-2">{shownImgs.map((img,idx)=><button key={idx} type="button" onClick={()=>void openEvidence(r.id,false)} className="overflow-hidden rounded-xl border border-emerald-300 bg-slate-50 text-left shadow-sm"><img src={img.url} referrerPolicy="no-referrer" alt="" className="h-24 w-32 object-cover"/>{evidenceMap[r.id]&&<span className="block px-1.5 py-0.5 text-[10px] font-bold text-slate-700">{img.exifTakenAt?`📸 ${img.exifTakenAt.slice(0,16)}`:"ไม่มี EXIF"}</span>}</button>)}</div>}
-                      {boot.role==="teacher"&&isPriorOpen&&<div className="mt-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5 text-xs">{!priors?.length?"ยังไม่มีภาพจากกิจกรรมอื่นในปีนี้":priors.map(g=><div key={g.id} className="mb-2 rounded border bg-white p-2"><b>{g.activity_name}</b> ({g.activity_date})<div className="mt-1 flex flex-wrap gap-1.5">{g.images.map((im,i)=><a key={i} href={im.viewUrl||im.url} target="_blank" rel="noopener noreferrer"><img src={im.url} referrerPolicy="no-referrer" alt="" className="h-16 w-20 rounded object-cover"/></a>)}</div></div>)}</div>}
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {boot.role==="teacher"&&<>
-                          <button className={altBtn} disabled={r.pre_status!=="PENDING"||busyAction} onClick={()=>void bulkApprove("APPROVED",[r.id])}>อนุมัติ</button>
-                          <button className={altBtn} disabled={r.pre_status!=="PENDING"||busyAction} onClick={()=>void bulkApprove("REJECTED",[r.id])}>ปฏิเสธ</button>
-                          <button className={altBtn} disabled={r.pre_status!=="APPROVED"||r.post_status!=="REVIEW"||busyAction} onClick={()=>void evaluate(r)}>ประเมินชั่วโมงจริง</button>
-                          {canDirectEval&&<button type="button" className="rounded-xl bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800" disabled={busyAction} onClick={()=>void promptDirectEvaluateSingle(r,api,()=>{clearCache();void reload("volunteers",true);})}>⚡ ประเมินตรง (ไม่ใช้รูป)</button>}
-                          {totalImgs>0&&<button type="button" className={altBtn} onClick={()=>void togglePriorComparison(r.id)}>{isPriorOpen?"ซ่อนภาพเทียบ":"🔎 เทียบภาพกิจกรรมอื่น"}</button>}
-                          {boot.isAdmin&&<><button className={altBtn} type="button" onClick={()=>void correctReview(r)}>✏️ แก้ผลย้อนหลัง</button><button className={altBtn} type="button" onClick={()=>void showReviewAudit(r)}>📋 ประวัติแก้ไข</button></>}
-                        </>}
-                        {totalImgs>0&&<><button type="button" className={altBtn} disabled={evidenceLoadingId===r.id} onClick={()=>void openEvidence(r.id,true)}>🕒 เช็ก EXIF</button><button type="button" className={altBtn} onClick={()=>void openEvidence(r.id,false)}>🔍 ขยายดูภาพ</button></>}
-                        {boot.role==="student"&&r.pre_status==="APPROVED"&&!["PASSED","FAILED"].includes(r.post_status)&&<button className={altBtn} onClick={()=>{setUploadId(r.id);setFiles([]);}}>📷 ส่งภาพหลักฐาน</button>}
-                      </div>
-                    </div>
-                  </div>
-                </div>;
-              })}</div>
+              <div className="overflow-x-auto rounded-xl border border-slate-200">
+                <table className="w-full min-w-170 border-collapse text-left text-sm">
+                  <thead className="bg-slate-50 text-xs font-bold text-slate-700">
+                    <tr className="border-b border-slate-200">
+                      {boot.role==="teacher"&&<th className="w-10 px-3 py-2.5 text-center">เลือก</th>}
+                      {boot.role==="teacher"&&<th className="px-3 py-2.5">นศท.</th>}
+                      <th className="px-3 py-2.5">กิจกรรม / วันที่ / สถานที่</th>
+                      <th className="whitespace-nowrap px-3 py-2.5">เวลาที่ขอ</th>
+                      <th className="px-3 py-2.5">สถานะ</th>
+                      <th className="px-3 py-2.5">หลักฐาน</th>
+                      <th className="px-3 py-2.5">จัดการ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {(Array.isArray(data)?data:[]).length===0?(
+                      <tr><td colSpan={boot.role==="teacher"?7:5} className="px-4 py-8 text-center text-slate-500">ไม่พบรายการกิจกรรมจิตอาสา</td></tr>
+                    ):(
+                      (Array.isArray(data)?data:[]).map((r:Row)=>{
+                        const totalImgs=(r.evidence_paths?.length||0)+(r.legacy_evidence_urls?.length||0);
+                        const priors=priorEvidenceMap[r.id],isPriorOpen=Boolean(priorOpenIds[r.id]);
+                        const canDirectEval=r.pre_status!=="REJECTED"&&!["PASSED","FAILED"].includes(r.post_status);
+                        return <tr key={r.id} className="align-top hover:bg-slate-50/70">
+                          {boot.role==="teacher"&&<td className="px-3 py-3 text-center">
+                            {r.pre_status==="PENDING"?<input type="checkbox" className="mt-0.5 size-5 accent-green-800" checked={chosen.includes(r.id)} onChange={e=>setChosen(p=>e.target.checked?[...p,r.id]:p.filter(x=>x!==r.id))}/>:<span className="text-slate-300">-</span>}
+                          </td>}
+                          {boot.role==="teacher"&&<td className="whitespace-nowrap px-3 py-3">
+                            <div className="font-bold text-slate-900">{r.student_name}</div>
+                            <div className="text-xs text-slate-500">{r.student_code}</div>
+                          </td>}
+                          <td className="min-w-56 px-3 py-3">
+                            <div className="font-bold text-slate-900">{r.activity_name}</div>
+                            <div className="mt-0.5 text-xs text-slate-600">{r.activity_date} · 📍 {r.location||"-"}</div>
+                            {boot.role==="teacher"&&isPriorOpen&&<div className="mt-2 rounded-xl border border-indigo-200 bg-indigo-50/60 p-2 text-xs">
+                              {!priors?.length?<span className="text-slate-600">ยังไม่มีภาพจากกิจกรรมอื่นในปีนี้</span>:priors.map(g=><div key={g.id} className="mb-1.5 rounded border border-indigo-100 bg-white p-2 last:mb-0">
+                                <b>{g.activity_name}</b> ({g.activity_date})
+                                <div className="mt-1 flex flex-wrap gap-1.5">
+                                  {g.images.map((im,i)=><a key={i} href={im.viewUrl||im.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50">🖼️ ภาพที่ {i+1} ↗</a>)}
+                                </div>
+                              </div>)}
+                            </div>}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-3 text-slate-700">{minutesText(r.minutes_requested)}</td>
+                          <td className="px-3 py-3"><div className="flex flex-wrap gap-1.5"><Pill status={r.pre_status}/><Pill status={r.post_status}/></div></td>
+                          <td className="px-3 py-3">
+                            {totalImgs>0?<div className="flex flex-wrap gap-1.5">
+                              <button type="button" className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50" disabled={evidenceLoadingId===r.id} onClick={()=>void openEvidence(r.id,false)}>{evidenceLoadingId===r.id?"กำลังเปิด…":`📷 ดูภาพ / EXIF (${totalImgs})`}</button>
+                              {boot.role==="teacher"&&<button type="button" className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-900 hover:bg-indigo-100" onClick={()=>void togglePriorComparison(r.id)}>{isPriorOpen?"ซ่อนเทียบ":"🔎 เทียบภาพ"}</button>}
+                            </div>:<span className="text-xs text-slate-400">ยังไม่มีภาพ</span>}
+                          </td>
+                          <td className="px-3 py-3">
+                            <div className="flex flex-wrap gap-1.5">
+                              {boot.role==="teacher"&&<>
+                                {r.pre_status==="PENDING"&&<>
+                                  <button type="button" className="rounded-lg bg-green-800 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-green-900 disabled:opacity-50" disabled={busyAction} onClick={()=>void bulkApprove("APPROVED",[r.id])}>อนุมัติ</button>
+                                  <button type="button" className="rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50" disabled={busyAction} onClick={()=>void bulkApprove("REJECTED",[r.id])}>ปฏิเสธ</button>
+                                </>}
+                                {r.pre_status==="APPROVED"&&r.post_status==="REVIEW"&&<button type="button" className="rounded-lg border border-green-700 bg-green-50 px-2.5 py-1.5 text-xs font-bold text-green-900 hover:bg-green-100 disabled:opacity-50" disabled={busyAction} onClick={()=>void evaluate(r)}>ประเมินชั่วโมงจริง</button>}
+                                {canDirectEval&&<button type="button" className="rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50" disabled={busyAction} onClick={()=>void promptDirectEvaluateSingle(r,api,()=>{clearCache();void reload("volunteers",true);})}>⚡ ประเมินตรง</button>}
+                                {boot.isAdmin&&<>
+                                  <button type="button" className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100" onClick={()=>void correctReview(r)}>✏️ แก้ผล</button>
+                                  <button type="button" className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100" onClick={()=>void showReviewAudit(r)}>📋 ประวัติ</button>
+                                </>}
+                              </>}
+                              {boot.role==="student"&&r.pre_status==="APPROVED"&&!["PASSED","FAILED"].includes(r.post_status)&&<button type="button" className="rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800" onClick={()=>{setUploadId(r.id);setFiles([]);}}>📷 ส่งภาพหลักฐาน</button>}
+                            </div>
+                          </td>
+                        </tr>;
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
               <div className="mt-4 flex justify-between"><button className={altBtn} disabled={page===0} onClick={()=>setPage(page-1)}>ก่อนหน้า</button><span className="p-2 text-sm">หน้า {page+1}</span><button className={altBtn} disabled={!Array.isArray(data)||data.length<100} onClick={()=>setPage(page+1)}>ถัดไป</button></div>
             </Panel>
           </div>}
@@ -711,7 +768,7 @@ export default function RotcPage(){
           {tab==="evaluations"&&boot.role==="teacher"&&<Panel title={`ผลประเมิน นศท. ภาคเรียนที่ ${evaluationSemester}`}>
             <div className="mb-4 flex flex-wrap gap-2">{([1,2] as const).map(t=><button key={t} type="button" className={`rounded-xl border-2 px-5 py-2.5 text-sm font-black ${evaluationSemester===t?"border-green-900 bg-green-800 text-white":"border-slate-300 bg-white"}`} onClick={()=>{setPage(0);setData(null);setEvaluationSemester(t);}}>ภาคเรียนที่ {t} ({t===1?"1–5":"6–10"})</button>)}</div>
             <div className="mb-4 max-w-xs"><Field title="ชั้นปี นศท."><select className={inputCls} value={evaluationYear} onChange={e=>{setPage(0);setData(null);setEvaluationYear(e.target.value);}}><option value="">ทุกชั้นปีที่มีสิทธิ์</option>{(boot.isAdmin||boot.evaluationAll?[1,2,3]:(boot.evaluationYears||[])).map(y=><option key={y} value={y}>ชั้นปีที่ {y}</option>)}</select></Field></div>
-            <div className="overflow-x-auto"><table className="w-full min-w-[650px] text-sm"><thead className="bg-emerald-100"><tr><th className="p-3 text-left">รหัส</th><th className="p-3 text-left">ชื่อ-สกุล</th><th className="p-3">ชั้นปี</th><th className="p-3">ผ่าน</th><th className="p-3">ชั่วโมง</th><th className="p-3">ผลประเมิน</th></tr></thead><tbody>{(data?.rows||[]).map((r:Row)=><tr key={r.student_code} className="border-b"><td className="p-3">{r.student_code}</td><td className="p-3 font-semibold">{r.full_name}</td><td className="p-3 text-center">{r.training_year||"-"}</td><td className="p-3 text-center font-bold">{r.term_counted??0}/5</td><td className="p-3 text-center">{minutesText(r.term_minutes)}</td><td className="p-3 text-center"><span className={`rounded-lg px-2 py-1 text-xs font-black ${r.term_passed?"bg-emerald-100 text-emerald-950":"bg-amber-100 text-amber-950"}`}>{r.term_result}</span></td></tr>)}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-162.5 text-sm"><thead className="bg-emerald-100"><tr><th className="p-3 text-left">รหัส</th><th className="p-3 text-left">ชื่อ-สกุล</th><th className="p-3">ชั้นปี</th><th className="p-3">ผ่าน</th><th className="p-3">ชั่วโมง</th><th className="p-3">ผลประเมิน</th></tr></thead><tbody>{(data?.rows||[]).map((r:Row)=><tr key={r.student_code} className="border-b"><td className="p-3">{r.student_code}</td><td className="p-3 font-semibold">{r.full_name}</td><td className="p-3 text-center">{r.training_year||"-"}</td><td className="p-3 text-center font-bold">{r.term_counted??0}/5</td><td className="p-3 text-center">{minutesText(r.term_minutes)}</td><td className="p-3 text-center"><span className={`rounded-lg px-2 py-1 text-xs font-black ${r.term_passed?"bg-emerald-100 text-emerald-950":"bg-amber-100 text-amber-950"}`}>{r.term_result}</span></td></tr>)}</tbody></table></div>
             <div className="mt-4 flex justify-between"><span className="text-sm">{data?.total??0} คน</span><div className="flex gap-2"><button className={altBtn} disabled={page===0} onClick={()=>setPage(page-1)}>ก่อนหน้า</button><span className="p-2 text-sm">หน้า {page+1}</span><button className={altBtn} disabled={(page+1)*50>=(data?.total||0)} onClick={()=>setPage(page+1)}>ถัดไป</button></div></div>
           </Panel>}
 
@@ -731,7 +788,7 @@ export default function RotcPage(){
           </Panel>}
 
           {tab==="instructors"&&boot.role==="teacher"&&boot.isAdmin&&<Panel title="จัดการครูผู้กำกับ นศท." side={<button className={btn} type="button" onClick={()=>setEditingInstructor({...defaultInstructor})}>+ เพิ่มครูผู้กำกับ</button>}>
-            <div className="overflow-x-auto"><table className="w-full min-w-[600px] text-sm"><thead className="bg-emerald-100"><tr><th className="p-3 text-left">ชื่อ</th><th className="p-3 text-left">อีเมล</th><th className="p-3">กองร้อย</th><th className="p-3">ชั้นปีประเมิน</th><th className="p-3">สถานะ</th><th className="p-3">จัดการ</th></tr></thead><tbody>{(data?.rows||[]).map((r:Row)=><tr key={r.email} className="border-b"><td className="p-3 font-bold">{r.name}</td><td className="p-3">{r.email}</td><td className="p-3 text-center">{r.company}</td><td className="p-3 text-center">{(r.training_years||[]).join(", ")||"-"}</td><td className="p-3 text-center"><Pill status={r.is_active?"APPROVED":"REJECTED"}/></td><td className="p-3 text-center"><button type="button" className={altBtn} onClick={()=>setEditingInstructor({...r})}>แก้ไข</button></td></tr>)}</tbody></table></div>
+            <div className="overflow-x-auto"><table className="w-full min-w-150 text-sm"><thead className="bg-emerald-100"><tr><th className="p-3 text-left">ชื่อ</th><th className="p-3 text-left">อีเมล</th><th className="p-3">กองร้อย</th><th className="p-3">ชั้นปีประเมิน</th><th className="p-3">สถานะ</th><th className="p-3">จัดการ</th></tr></thead><tbody>{(data?.rows||[]).map((r:Row)=><tr key={r.email} className="border-b"><td className="p-3 font-bold">{r.name}</td><td className="p-3">{r.email}</td><td className="p-3 text-center">{r.company}</td><td className="p-3 text-center">{(r.training_years||[]).join(", ")||"-"}</td><td className="p-3 text-center"><Pill status={r.is_active?"APPROVED":"REJECTED"}/></td><td className="p-3 text-center"><button type="button" className={altBtn} onClick={()=>setEditingInstructor({...r})}>แก้ไข</button></td></tr>)}</tbody></table></div>
           </Panel>}
 
           {tab==="book"&&<Panel title={boot.role==="teacher"?"ประวัติและผลกิจกรรม นศท.":"ผลกิจกรรมของฉัน"} side={<button type="button" className={altBtn} onClick={()=>void reload("book",true)}>↻ รีเฟรช</button>}>
@@ -742,8 +799,7 @@ export default function RotcPage(){
             </div>}
             {data?.student&&<div className="space-y-4">
               <div className="rounded-xl bg-green-100 p-4"><h3 className="text-xl font-black text-green-950">{data.student.full_name}</h3><p className="text-sm text-green-950">รหัส {data.student.student_code} · ม.{data.student.grade_level}/{data.student.classroom} · กองร้อย {data.student.company}/{data.student.platoon}/{data.student.squad}</p></div>
-                            <RotcTermProgress book={data}/>
-
+              <RotcTermProgress book={data}/>
               {/* สรุปสถานะกิจกรรมจิตอาสาทั้งหมดของ นศท. รายบุคคล */}
               {(()=>{
                 const allVols:Row[]=Array.isArray(data.volunteers)?data.volunteers:[];
@@ -775,15 +831,14 @@ export default function RotcPage(){
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <p className="font-bold text-slate-900">{v.activity_name}</p>
-                            <p className="text-xs text-slate-600">
-                              วันที่ {v.activity_date||"-"} · 📍 {v.location||"ไม่ระบุสถานที่"} · {v.activity_id?"สมัครจากประกาศ":"จิตอาสาทำเอง"}
-                            </p>
+                            <p className="text-xs text-slate-600">วันที่ {v.activity_date||"-"} · 📍 {v.location||"ไม่ระบุสถานที่"} · {v.activity_id?"สมัครจากประกาศ":"จิตอาสาทำเอง"}</p>
                             <p className="mt-1 text-xs font-semibold text-slate-700">
                               ขอ {minutesText(v.minutes_requested)} · รับรอง {v.minutes_awarded==null?"ยังไม่รับรอง":minutesText(v.minutes_awarded)}
                               {imgCount>0?` · 📷 แนบรูป ${imgCount} ภาพ`:""}
                             </p>
                           </div>
-                          <div className="flex flex-wrap gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {imgCount>0&&<button type="button" className="rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-900 hover:bg-emerald-100" onClick={()=>void openEvidence(v.id,false)}>📷 ดูภาพ</button>}
                             <Pill status={v.pre_status}/>
                             <Pill status={v.post_status}/>
                           </div>
@@ -793,7 +848,6 @@ export default function RotcPage(){
                   </div>:<p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">ยังไม่มีรายการกิจกรรมจิตอาสาในปีการศึกษานี้</p>}
                 </div>;
               })()}
-
               {/* สถิติการมาเรียนและประวัติเช็กชื่อ */}
               <div>
                 <h3 className="mb-2 font-black text-slate-900">✅ สถิติการมาเรียน</h3>
@@ -816,7 +870,6 @@ export default function RotcPage(){
                   </table>
                 </div>:<p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-600">ยังไม่มีประวัติเช็กชื่อในปีการศึกษานี้</p>}
               </div>
-
             </div>}
           </Panel>}
 
