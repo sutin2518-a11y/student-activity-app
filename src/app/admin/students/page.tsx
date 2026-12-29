@@ -172,6 +172,7 @@ function StudentMasterTab() {
   const [editing, setEditing] = useState<Student | null>(null);
   const [form, setForm] = useState<FormData | null>(null);
   const [club, setClub] = useState<ClubChoice | null>(null);
+  const [removeClub, setRemoveClub] = useState(false);
   const [clubItems, setClubItems] = useState<ClubChoice[] | null>(null);
   const [clubBusy, setClubBusy] = useState(false);
   const [clubError, setClubError] = useState("");
@@ -468,6 +469,7 @@ function StudentMasterTab() {
   const openNew = () => {
     setEditing(null);
     setClub(null);
+    setRemoveClub(false);
     setClubItems(null);
     setClubError("");
     setPendingUniform(null);
@@ -480,6 +482,7 @@ function StudentMasterTab() {
   const openEdit = (student: Student) => {
     setEditing(student);
     setClub(null);
+    setRemoveClub(false);
     setPendingUniform(null);
     setNewUniform(null);
     setForm({
@@ -508,8 +511,8 @@ function StudentMasterTab() {
       return;
     }
 
-    // ตรวจเงื่อนไขระดับชั้นของชุมนุมก่อนส่ง
-    if (club) {
+    // ตรวจเงื่อนไขระดับชั้นของชุมนุมก่อนส่ง (ข้ามหากเป็นการถอนชื่อออก)
+    if (!removeClub && club) {
       const check = checkClubGradeEligibility(
         form.grade_level,
         club.condition_text ?? club.grade_condition,
@@ -525,11 +528,11 @@ function StudentMasterTab() {
     setError("");
     try {
       if (editing) {
-        // ส่ง assignClub ไปพร้อม PATCH /api/admin/students โดยตรง (รองรับชุมนุมเต็มและนักเรียนเดิมตกหล่น)
+        // ส่ง removeClub หรือ assignClub ไปพร้อม PATCH /api/admin/students โดยตรง (รองรับถอนชื่อ / เปลี่ยนชุมนุม / บรรจุชุมนุมเต็ม)
         await apiRequest("PATCH", "", {
           id: editing.id,
           student,
-          ...(club ? { assignClub: club } : {}),
+          ...(removeClub ? { removeClub: true } : club ? { assignClub: club } : {}),
         });
 
         // หากมีการเลือกเพิ่มหรือเปลี่ยนสังกัดเครื่องแบบ ม.ต้น
@@ -564,7 +567,11 @@ function StudentMasterTab() {
           }
         }
 
-        notice("บันทึกข้อมูลนักเรียนและกิจกรรมเรียบร้อยแล้ว");
+        notice(
+          removeClub
+            ? "บันทึกข้อมูลและถอนชื่อออกจากชุมนุมเรียบร้อยแล้ว"
+            : "บันทึกข้อมูลนักเรียนและกิจกรรมเรียบร้อยแล้ว",
+        );
       } else {
         const created = await apiRequest<{ record?: { id?: string | number } }>("POST", "", {
           student,
@@ -617,6 +624,7 @@ function StudentMasterTab() {
       setForm(null);
       setEditing(null);
       setClub(null);
+      setRemoveClub(false);
       setPendingUniform(null);
       setNewUniform(null);
     } catch (e) {
@@ -1241,6 +1249,8 @@ function StudentMasterTab() {
                   disabled={saving}
                   assignClub={club}
                   onAssignClubChange={setClub}
+                  removeClub={removeClub}
+                  onRemoveClubChange={setRemoveClub}
                   onUniformChange={setPendingUniform}
                 />
               )}

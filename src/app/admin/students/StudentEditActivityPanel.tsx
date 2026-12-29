@@ -39,6 +39,8 @@ interface Props {
   disabled?: boolean;
   assignClub: ClubChoice | null;
   onAssignClubChange: (club: ClubChoice | null) => void;
+  removeClub?: boolean;
+  onRemoveClubChange?: (remove: boolean) => void;
   onUniformChange: (change: PendingUniformChange | null) => void;
 }
 
@@ -49,6 +51,8 @@ export default function StudentEditActivityPanel({
   disabled,
   assignClub,
   onAssignClubChange,
+  removeClub = false,
+  onRemoveClubChange,
   onUniformChange,
 }: Props) {
   const gradeNum = String(gradeLevel || "").replace(/\D/g, "");
@@ -59,8 +63,9 @@ export default function StudentEditActivityPanel({
   const [currentClubs, setCurrentClubs] = useState<string[]>([]);
   const [isRotc, setIsRotc] = useState(false);
 
-  // ส่วนบรรจุชุมนุมโดยแอดมิน (นักเรียนใหม่ + นักเรียนเดิมที่ยังไม่มีชุมนุม)
+  // ส่วนจัดการชุมนุมโดยแอดมิน (บรรจุใหม่ / เปลี่ยนชุมนุม / ถอนชื่อออก)
   const [enableTransferClub, setEnableTransferClub] = useState(false);
+  const [isChangingClub, setIsChangingClub] = useState(false);
   const [clubItems, setClubItems] = useState<ClubChoice[] | null>(null);
   const [clubBusy, setClubBusy] = useState(false);
   const [clubErr, setClubErr] = useState("");
@@ -78,7 +83,9 @@ export default function StudentEditActivityPanel({
       setLoading(true);
       setLoadErr("");
       setEnableTransferClub(false);
+      setIsChangingClub(false);
       onAssignClubChange(null);
+      onRemoveClubChange?.(false);
       onUniformChange(null);
       try {
         const { data: sess } = await supabase.auth.getSession();
@@ -216,6 +223,28 @@ export default function StudentEditActivityPanel({
     } finally {
       setClubBusy(false);
     }
+  }
+
+  function handleStartChangeClub() {
+    onRemoveClubChange?.(false);
+    setIsChangingClub(true);
+    onAssignClubChange(null);
+    if (clubItems === null) void loadClubCatalog();
+  }
+
+  function handleCancelChangeClub() {
+    setIsChangingClub(false);
+    onAssignClubChange(null);
+  }
+
+  function handleStartRemoveClub() {
+    setIsChangingClub(false);
+    onAssignClubChange(null);
+    onRemoveClubChange?.(true);
+  }
+
+  function handleCancelRemoveClub() {
+    onRemoveClubChange?.(false);
   }
 
   return (
@@ -357,18 +386,107 @@ export default function StudentEditActivityPanel({
 
           {/* 2. กิจกรรมชุมนุม (ม.1–ม.6) */}
           <div className="space-y-2.5 rounded-2xl border border-indigo-200 bg-indigo-50/40 p-4">
-            <h3 className="text-sm font-bold text-indigo-950">🧩 กิจกรรมชุมนุม</h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-indigo-950">🧩 กิจกรรมชุมนุม</h3>
+
+              {currentClubs.length > 0 && !removeClub && !isChangingClub && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={handleStartChangeClub}
+                    className="rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+                  >
+                    เปลี่ยนชุมนุม
+                  </button>
+                  {onRemoveClubChange && (
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={handleStartRemoveClub}
+                      className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                    >
+                      ถอนชื่อออก
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             {currentClubs.length > 0 ? (
-              <div className="space-y-1 text-xs">
-                <p className="font-semibold text-slate-800">
-                  ชุมนุมปัจจุบัน:{" "}
-                  <span className="text-indigo-800">{currentClubs.join(", ")}</span>
-                </p>
-                <p className="text-slate-500">
-                  * นักเรียนมีชุมนุมแล้ว หากต้องการย้ายหรือเปลี่ยนแปลงให้ใช้ระบบคำขอเข้าชุมนุมตามขั้นตอนเดิม
-                </p>
-              </div>
+              removeClub ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800">
+                  <span>
+                    ⚠️ จะถอนชื่อออกจาก <strong>{currentClubs.join(", ")}</strong> เมื่อกดบันทึก
+                  </span>
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={handleCancelRemoveClub}
+                    className="font-bold underline hover:text-rose-950"
+                  >
+                    ยกเลิก
+                  </button>
+                </div>
+              ) : isChangingClub ? (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-600">
+                      ชุมนุมเดิม:{" "}
+                      <strong className="text-slate-800">{currentClubs.join(", ")}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={disabled}
+                      onClick={handleCancelChangeClub}
+                      className="font-semibold text-slate-600 underline hover:text-slate-900"
+                    >
+                      ยกเลิกการเปลี่ยน
+                    </button>
+                  </div>
+
+                  {clubItems === null ? (
+                    <button
+                      type="button"
+                      disabled={clubBusy || disabled}
+                      onClick={() => void loadClubCatalog()}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
+                    >
+                      {clubBusy
+                        ? "กำลังโหลดรายชื่อชุมนุม..."
+                        : "โหลดรายชื่อชุมนุม (แสดงครบทุกชุมนุม) ▾"}
+                    </button>
+                  ) : (
+                    <ClubChoicePicker
+                      items={clubItems}
+                      value={assignClub}
+                      onChange={onAssignClubChange}
+                      disabled={disabled}
+                      studentGrade={gradeLevel}
+                      allowFullForAdmin
+                    />
+                  )}
+                  <p className="text-[11px] text-slate-500">
+                    แอดมินสามารถเปลี่ยนชุมนุมให้ได้ทันทีแม้ชุมนุมเต็มแล้ว (ยกเว้นระดับชั้นไม่ตรงเงื่อนไข)
+                  </p>
+                  {clubErr && (
+                    <p role="alert" className="text-xs text-red-700">
+                      {clubErr}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-1 text-xs">
+                  <p className="font-semibold text-slate-800">
+                    ชุมนุมปัจจุบัน:{" "}
+                    <span className="text-indigo-800">{currentClubs.join(", ")}</span>
+                  </p>
+                  <p className="text-slate-500">
+                    * แอดมินสามารถกดปุ่ม <strong>เปลี่ยนชุมนุม</strong> หรือ{" "}
+                    <strong>ถอนชื่อออก</strong> ด้านบนได้ทันที (จะมีผลเมื่อกดบันทึก)
+                  </p>
+                </div>
+              )
             ) : (
               <div className="space-y-2.5">
                 <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-indigo-950">

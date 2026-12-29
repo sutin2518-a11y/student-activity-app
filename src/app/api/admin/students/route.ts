@@ -15,14 +15,6 @@ type StudentInput = {
   gender: string | null;
 };
 
-function isPlaceholderClubName(name: string): boolean {
-  const n = name.trim().toLowerCase();
-  if (!n || n === "-" || n === "—" || n === "–" || n === "null" || n === "none") {
-    return true;
-  }
-  return /^(?:ยัง)?ไม่มี(?:ชุมนุม)?$|^ไม่ระบุ$|^รอจัดชุมนุม$/.test(n);
-}
-
 function reply(body: unknown, status = 200) {
   return NextResponse.json(body, {
     status,
@@ -275,23 +267,18 @@ async function write(
   });
   if (error) return databaseError(error.code, error.message);
 
-  // บรรจุชุมนุมโดยแอดมิน (รองรับทั้งนักเรียนใหม่ และนักเรียนเดิมที่ยังไม่มีชุมนุม / ลงทะเบียนไม่ทัน)
+  // จัดการชุมนุมโดยแอดมิน (ถอนชื่อออก / บรรจุใหม่ / เปลี่ยนชุมนุม)
   let clubAssigned = false;
-  if (operation === "UPDATE" && body.assignClub != null) {
-    const c = body.assignClub as Record<string, unknown>;
-    const sourceTitle =
-      typeof c?.source_title === "string" ? c.source_title.trim() : "";
+  let clubRemoved = false;
+
+  if (operation === "UPDATE" && (body.removeClub === true || body.assignClub != null)) {
     const studentCode = String(
       (body.student as Record<string, unknown> | undefined)?.student_id_card ??
         "",
     ).trim();
 
-    if (
-      !sourceTitle ||
-      sourceTitle.length > 500 ||
-      !/^\d{4,12}$/.test(studentCode)
-    ) {
-      return reply({ error: "ข้อมูลชุมนุมหรือรหัสนักเรียนไม่ถูกต้อง" }, 400);
+    if (!/^\d{4,12}$/.test(studentCode)) {
+      return reply({ error: "รหัสนักเรียนไม่ถูกต้อง" }, 400);
     }
 
     const { data: settingsRow } = await auth.admin
@@ -303,76 +290,89 @@ async function write(
       String(settingsRow?.academic_year ?? "").trim() || "2569";
 
     const idKeys = [...new Set([studentCode, String(id)])];
-    const { data: existingClubs, error: checkErr } = await auth.admin
-      .from("club_activities")
-      .select("id, club_name")
-      .eq("academic_year", currentYear)
-      .in("student_id", idKeys)
-      .limit(20);
 
-    if (checkErr) return databaseError(checkErr.code, checkErr.message);
-
-    const rows = (existingClubs ?? []) as {
-      id: number | string;
-      club_name: string | null;
-    }[];
-    const hasRealClub = rows.some(
-      (r) => !isPlaceholderClubName(String(r.club_name ?? "")),
-    );
-    if (hasRealClub) {
-      return reply(
-        {
-          error:
-            "นักเรียนมีชุมนุมในปีการศึกษานี้แล้ว กรุณาใช้ระบบคำขอเข้าชุมนุมตามขั้นตอนเดิม",
-        },
-        409,
-      );
-    }
-
-    const clubRowData = {
-      student_id: studentCode,
-      full_name: String(payload.full_name ?? "").trim(),
-      grade_level: String(payload.grade_level ?? "").trim(),
-      classroom: String(payload.classroom ?? "").trim(),
-      no: String(payload.no ?? "").trim(),
-      club_name: sourceTitle,
-    };
-
-    if (rows.length > 0) {
-      // อัปเดตทับแถวค่าหลอกเดิม (เช่น "ไม่มีชุมนุม" / "-") เพื่อไม่ให้เกิดแถวซ้ำ
-      const { error: updateClubErr } = await auth.admin
+    // กรณีที่ 1: ถอนชื่อออกจากชุมนุมทั้งหมดในปีการศึกษาปัจจุบัน
+    if (body.removeClub === true) {
+      const { error: deleteClubErr } = await auth.admin
         .from("club_activities")
-        .update(clubRowData)
-        .eq("id", rows[0].id);
-      if (updateClubErr) {
-        return databaseError(updateClubErr.code, updateClubErr.message);
+        .delete()
+        .eq("academic_year", currentYear)
+        .in("student_id", idKeys);
+
+      if (deleteClubErr) {
+        return databaseError(deleteClubErr.code, deleteClubErr.message);
       }
-      if (rows.length > 1) {
-        await auth.admin
+      clubRemoved = true;
+    }
+    // กรณีที่ 2: บรรจุชุมนุมใหม่ หรือ เปลี่ยนชุมนุมเดิม
+    else if (body.assignClub != null) {
+      const c = body.assignClub as Record<string, unknown>;
+      const sourceTitle =
+        typeof c?.source_title === "string" ? c.source_title.trim() : "";
+
+      if (!sourceTitle || sourceTitle.length > 500) {
+        return reply({ error: "ข้อมูลชุมนุมไม่ถูกต้อง" }, 400);
+      }
+
+      const { data: existingClubs, error: checkErr } = await auth.admin
+        .from("club_activities")
+        .select("id, club_name")
+        .eq("academic_year", currentYear)
+        .in("student_id", idKeys)
+        .limit(20);
+
+      if (checkErr) return databaseError(checkErr.code, checkErr.message);
+
+      const rows = (existingClubs ?? []) as {
+        id: number | string;
+        club_name: string | null;
+      }[];
+
+      const clubRowData = {
+        student_id: studentCode,
+        full_name: String(payload.full_name ?? "").trim(),
+        grade_level: String(payload.grade_level ?? "").trim(),
+        classroom: String(payload.classroom ?? "").trim(),
+        no: String(payload.no ?? "").trim(),
+        club_name: sourceTitle,
+      };
+
+      if (rows.length > 0) {
+        // อัปเดตทับแถวเดิม (รองรับทั้งเปลี่ยนชุมนุมและทับค่าหลอก) และลบแถวซ้ำถ้ามี
+        const { error: updateClubErr } = await auth.admin
           .from("club_activities")
-          .delete()
-          .in(
-            "id",
-            rows.slice(1).map((r) => r.id),
-          );
+          .update(clubRowData)
+          .eq("id", rows[0].id);
+        if (updateClubErr) {
+          return databaseError(updateClubErr.code, updateClubErr.message);
+        }
+        if (rows.length > 1) {
+          await auth.admin
+            .from("club_activities")
+            .delete()
+            .in(
+              "id",
+              rows.slice(1).map((r) => r.id),
+            );
+        }
+      } else {
+        const { error: insertClubErr } = await auth.admin
+          .from("club_activities")
+          .insert({
+            ...clubRowData,
+            academic_year: currentYear,
+          });
+        if (insertClubErr) {
+          return databaseError(insertClubErr.code, insertClubErr.message);
+        }
       }
-    } else {
-      const { error: insertClubErr } = await auth.admin
-        .from("club_activities")
-        .insert({
-          ...clubRowData,
-          academic_year: currentYear,
-        });
-      if (insertClubErr) {
-        return databaseError(insertClubErr.code, insertClubErr.message);
-      }
-    }
 
-    clubAssigned = true;
+      clubAssigned = true;
+    }
   }
 
   invalidateRosters();
-  return reply({ record: data?.record ?? data, clubAssigned });
+  return reply({ record: data?.record ?? data, clubAssigned, clubRemoved });
 }
 
 export async function GET(req: NextRequest) {
