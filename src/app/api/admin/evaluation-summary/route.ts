@@ -21,6 +21,9 @@ class Denied extends Error {
   }
 }
 
+type Category = "club" | "uniform" | "social";
+type EvalStatus = "PASS" | "FAIL" | "PENDING";
+
 const clean = (v: unknown) => String(v ?? "").trim();
 const normGrade = (v: unknown) => clean(v).replace(/\D/g, "");
 const normRoom = (v: unknown) => clean(v).replace(/^ห้อง\s*/i, "");
@@ -33,8 +36,6 @@ function isPlaceholderClubName(name: string): boolean {
   return /^(?:ยัง)?ไม่มี(?:ชุมนุม)?$|^ไม่ระบุ$|^รอจัดชุมนุม$/.test(n);
 }
 
-type EvalStatus = "PASS" | "FAIL" | "PENDING";
-
 function normalizeEvalResult(v: unknown): EvalStatus {
   const s = clean(v).toUpperCase();
   if (!s) return "PENDING";
@@ -43,26 +44,6 @@ function normalizeEvalResult(v: unknown): EvalStatus {
     return "FAIL";
   }
   return "PENDING";
-}
-
-function formatUniformLabel(row: Record<string, unknown>, fallbackGrade: string): string {
-  const act = clean(
-    row.activity_type ?? row.activity_name ?? row.activity ?? row.uniform_type ?? row.type,
-  );
-  const grade = normGrade(row.grade_level ?? row.grade ?? fallbackGrade);
-  const group = clean(row.group_name ?? row.group_no ?? row.group);
-  const troop = clean(row.troop_name ?? row.troop_no ?? row.troop ?? row.kong);
-  const patrol = clean(row.patrol_name ?? row.patrol_no ?? row.patrol ?? row.moo ?? row.squad);
-  const unit = clean(row.unit_name ?? row.unit_label ?? row.section);
-
-  const parts: string[] = [];
-  if (group) parts.push(group.includes("กลุ่ม") ? group : `กลุ่ม ${group}`);
-  if (troop) parts.push(troop.includes("กอง") ? troop : `กอง ${troop}`);
-  if (patrol) parts.push(patrol.includes("หมู่") ? patrol : `หมู่ ${patrol}`);
-  if (!parts.length && unit) parts.push(unit);
-
-  const head = [act || "กิจกรรมเครื่องแบบ", grade ? `ม.${grade}` : ""].filter(Boolean).join(" ");
-  return parts.length ? `${head} · ${parts.join(" ")}` : head;
 }
 
 function pickAdvisorName(row: Record<string, unknown> | undefined): string {
@@ -74,21 +55,8 @@ function pickAdvisorName(row: Record<string, unknown> | undefined): string {
       row.advisor ??
       row.teacher ??
       row.evaluator_name ??
-      row.submitted_by_name ??
-      row.updated_by_name ??
       "",
   );
-}
-
-function isRowExplicitlySubmitted(row: Record<string, unknown> | undefined): boolean {
-  if (!row) return false;
-  const st = clean(row.status ?? row.submission_status).toUpperCase();
-  if (["SUBMITTED", "CONFIRMED", "LOCKED", "COMPLETED", "APPROVED", "DONE"].includes(st)) {
-    return true;
-  }
-  if (row.is_submitted === true || row.submitted === true) return true;
-  if (clean(row.submitted_at)) return true;
-  return false;
 }
 
 async function requireAdminContext(req: NextRequest) {
@@ -136,7 +104,7 @@ async function requireAdminContext(req: NextRequest) {
     clean((settingsRes.data?.[0] as { academic_year?: unknown } | undefined)?.academic_year) ||
     "2569";
 
-  return { client, defaultYear };
+  return { client, userId: user.id, defaultYear };
 }
 
 async function fetchAllRows<T>(
@@ -200,14 +168,17 @@ export type EvalActivityRow = {
   failCount: number;
   pendingCount: number;
   submissionStatus: "SUBMITTED" | "PARTIAL" | "NOT_SUBMITTED";
-  submittedAt: string | null;
+  // พารามิเตอร์สำหรับบันทึกประเมินแทนให้ตรง PK ของแต่ละตาราง
+  saveTarget:
+    | { kind: "club"; order_no: number; source_title: string }
+    | { kind: "uniform"; activity_name: string; grade: string }
+    | { kind: "social"; grade: string; classroom: string }
+    | null;
   students: EvalStudentDetail[];
 };
 
 function buildStudentEvalLookup(evalRows: Record<string, unknown>[]) {
   const statusByStudent = new Map<string, EvalStatus>();
-  const rowByStudent = new Map<string, Record<string, unknown>>();
-
   for (const row of evalRows) {
     const res = row.results;
     if (!res || typeof res !== "object" || Array.isArray(res)) continue;
@@ -217,18 +188,17 @@ function buildStudentEvalLookup(evalRows: Record<string, unknown>[]) {
       const st = normalizeEvalResult(v);
       if (st !== "PENDING" || !statusByStudent.has(key)) {
         statusByStudent.set(key, st);
-        rowByStudent.set(key, row);
       }
     }
   }
-  return { statusByStudent, rowByStudent };
+  return statusByStudent;
 }
 
 export async function GET(req: NextRequest) {
   try {
-    const { client, defaultYear } = await requireAdminContext(req);
+    const { client, userId, defaultYear } = await requireAdminContext(req);
     const sp = req.nextUrl.searchParams;
-    const category = (clean(sp.get("category")) || "club") as "club" | "uniform" | "social";
+    const category = (clean(sp.get("category")) || "club") as Category;
     if (!["club", "uniform", "social"].includes(category)) {
       throw new Denied("หมวดกิจกรรมไม่ถูกต้อง", 400);
     }
@@ -262,21 +232,26 @@ export async function GET(req: NextRequest) {
       if (idStr) studentById.set(idStr, s);
     }
 
-    // โครงสร้างกลุ่มชั่วคราวก่อนคำนวณสรุป
     type GroupBucket = {
       key: string;
       activityName: string;
       advisorName: string;
-      matchedEvalRow?: Record<string, unknown>;
+      saveTarget: EvalActivityRow["saveTarget"];
       students: Map<string, { student: (typeof students)[number]; extraNote?: string }>;
     };
 
     const buckets = new Map<string, GroupBucket>();
-    const getOrCreateBucket = (key: string, activityName: string): GroupBucket => {
+    const getOrCreateBucket = (
+      key: string,
+      activityName: string,
+      saveTarget: EvalActivityRow["saveTarget"],
+    ): GroupBucket => {
       let b = buckets.get(key);
       if (!b) {
-        b = { key, activityName, advisorName: "", students: new Map() };
+        b = { key, activityName, advisorName: "", saveTarget, students: new Map() };
         buckets.set(key, b);
+      } else if (!b.saveTarget && saveTarget) {
+        b.saveTarget = saveTarget;
       }
       return b;
     };
@@ -284,7 +259,7 @@ export async function GET(req: NextRequest) {
     let evalRows: Record<string, unknown>[] = [];
 
     if (category === "club") {
-      const [clubs, evalRes] = await Promise.all([
+      const [clubs, evalRes, catalogRes, clubTeachersRes] = await Promise.all([
         fetchAllRows<Record<string, unknown>>((from, to) =>
           client
             .from("club_activities")
@@ -298,15 +273,49 @@ export async function GET(req: NextRequest) {
           .select("*")
           .eq("academic_year", year)
           .eq("semester", semester),
+        client.rpc("sa40e4_catalog", {
+          actor_id: userId,
+          demo_grade: null,
+          demo_room: null,
+          demo_special: null,
+        }),
+        client.from("club_teachers").select("*").limit(2000),
       ]);
 
       evalRows = (evalRes.data ?? []) as Record<string, unknown>[];
 
-      // เก็บ eval row แยกตามชื่อชุมนุม
-      const evalByClubName = new Map<string, Record<string, unknown>>();
+      // สร้าง map ชื่อชุมนุม -> { order_no, source_title } จาก catalog และตารางประเมิน
+      const clubTargetMap = new Map<string, { order_no: number; source_title: string }>();
+      for (const row of (catalogRes.data ?? []) as {
+        choices?: { order_no?: number; source_title?: string; club_name?: string }[];
+      }[]) {
+        for (const ch of row.choices ?? []) {
+          const cname = clean(ch.club_name);
+          const orderNo = Number(ch.order_no);
+          const src = clean(ch.source_title);
+          if (cname && Number.isFinite(orderNo) && src && !clubTargetMap.has(cname)) {
+            clubTargetMap.set(cname, { order_no: orderNo, source_title: src });
+          }
+        }
+      }
       for (const er of evalRows) {
-        const cname = clean(er.club_name ?? er.activity_name ?? er.title);
-        if (cname) evalByClubName.set(cname, er);
+        const orderNo = Number(er.order_no);
+        const src = clean(er.source_title);
+        if (src && Number.isFinite(orderNo) && !clubTargetMap.has(src)) {
+          clubTargetMap.set(src, { order_no: orderNo, source_title: src });
+        }
+      }
+
+      // map ครูที่ปรึกษาชุมนุมจาก club_teachers
+      const advisorByClub = new Map<string, Set<string>>();
+      for (const ct of (clubTeachersRes.data ?? []) as Record<string, unknown>[]) {
+        const cname = clean(ct.club_name ?? ct.source_title ?? ct.activity_name);
+        const tname = pickAdvisorName(ct);
+        if (cname && tname) {
+          const set = advisorByClub.get(cname) ?? new Set<string>();
+          set.add(tname);
+          advisorByClub.set(cname, set);
+        }
       }
 
       for (const c of clubs) {
@@ -317,21 +326,24 @@ export async function GET(req: NextRequest) {
         const st = studentByCode.get(sid) ?? studentById.get(sid);
         if (!st) continue;
 
-        const bucket = getOrCreateBucket(clubName, clubName);
-        const adv = pickAdvisorName(c);
-        if (adv && !bucket.advisorName) bucket.advisorName = adv;
+        const targetInfo = clubTargetMap.get(clubName);
+        const saveTarget: EvalActivityRow["saveTarget"] = targetInfo
+          ? { kind: "club", order_no: targetInfo.order_no, source_title: targetInfo.source_title }
+          : null;
+
+        const bucket = getOrCreateBucket(clubName, clubName, saveTarget);
+        if (!bucket.advisorName) {
+          const fromMap = advisorByClub.get(clubName);
+          if (fromMap && fromMap.size > 0) {
+            bucket.advisorName = [...fromMap].join(", ");
+          } else {
+            const adv = pickAdvisorName(c);
+            if (adv) bucket.advisorName = adv;
+          }
+        }
 
         const stKey = clean(st.student_id_card) || clean(st.id);
         bucket.students.set(stKey, { student: st });
-      }
-
-      // เติมข้อมูลจากตารางประเมิน (ครูที่ปรึกษา + ชุมนุมที่มีแถวประเมินอยู่แล้ว)
-      for (const [cname, er] of evalByClubName.entries()) {
-        if (isPlaceholderClubName(cname)) continue;
-        const bucket = getOrCreateBucket(cname, cname);
-        bucket.matchedEvalRow = er;
-        const adv = pickAdvisorName(er);
-        if (adv && !bucket.advisorName) bucket.advisorName = adv;
       }
     } else if (category === "uniform") {
       const [uniforms, evalRes] = await Promise.all([
@@ -351,6 +363,7 @@ export async function GET(req: NextRequest) {
 
       evalRows = (evalRes.data ?? []) as Record<string, unknown>[];
 
+      // จัดกลุ่มตาม (ประเภทกิจกรรมเครื่องแบบ + ระดับชั้น ม.1–ม.3) โดยไม่แยกกลุ่ม/กอง/หมู่
       for (const u of uniforms) {
         const sid = clean(u.student_id_card ?? u.student_id);
         const st = studentByCode.get(sid) ?? studentById.get(sid);
@@ -359,10 +372,17 @@ export async function GET(req: NextRequest) {
         const gradeNum = normGrade(st.grade_level);
         if (!["1", "2", "3"].includes(gradeNum)) continue;
 
-        const label = formatUniformLabel(u, gradeNum);
-        const bucket = getOrCreateBucket(label, label);
-        const adv = pickAdvisorName(u);
-        if (adv && !bucket.advisorName) bucket.advisorName = adv;
+        const actName =
+          clean(u.activity_type ?? u.activity_name ?? u.activity ?? u.uniform_type ?? u.type) ||
+          "กิจกรรมเครื่องแบบ";
+        const key = `${actName}|${gradeNum}`;
+        const label = `${actName} ม.${gradeNum}`;
+
+        const bucket = getOrCreateBucket(key, label, {
+          kind: "uniform",
+          activity_name: actName,
+          grade: `ม.${gradeNum}`,
+        });
 
         const stKey = clean(st.student_id_card) || clean(st.id);
         bucket.students.set(stKey, { student: st });
@@ -419,8 +439,13 @@ export async function GET(req: NextRequest) {
         const r = normRoom(st.classroom) || "-";
         if (!g) continue;
         const roomKey = `${g}/${r}`;
-        const label = `กิจกรรมเพื่อสังคมฯ ห้อง ม.${g}/${r}`;
-        const bucket = getOrCreateBucket(roomKey, label);
+        const label = `ห้อง ม.${g}/${r}`;
+
+        const bucket = getOrCreateBucket(roomKey, label, {
+          kind: "social",
+          grade: `ม.${g}`,
+          classroom: r,
+        });
 
         const code = clean(st.student_id_card);
         const mins = minutesByCode.get(code) ?? 0;
@@ -432,8 +457,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const { statusByStudent, rowByStudent } = buildStudentEvalLookup(evalRows);
-
+    const statusByStudent = buildStudentEvalLookup(evalRows);
     const activities: EvalActivityRow[] = [];
 
     for (const bucket of buckets.values()) {
@@ -441,7 +465,6 @@ export async function GET(req: NextRequest) {
       let passCount = 0;
       let failCount = 0;
       let pendingCount = 0;
-      let matchedEvalRow = bucket.matchedEvalRow;
 
       for (const { student: st, extraNote } of bucket.students.values()) {
         const code = clean(st.student_id_card);
@@ -449,16 +472,13 @@ export async function GET(req: NextRequest) {
         const status: EvalStatus =
           statusByStudent.get(code) ?? statusByStudent.get(idStr) ?? "PENDING";
 
-        if (!matchedEvalRow) {
-          matchedEvalRow = rowByStudent.get(code) ?? rowByStudent.get(idStr);
-        }
-
         if (status === "PASS") passCount += 1;
         else if (status === "FAIL") failCount += 1;
         else pendingCount += 1;
 
         const g = normGrade(st.grade_level);
         const r = normRoom(st.classroom);
+
         studentList.push({
           id: idStr || code,
           student_id_card: code || "-",
@@ -478,34 +498,25 @@ export async function GET(req: NextRequest) {
         return a.student_id_card.localeCompare(b.student_id_card);
       });
 
-      const advisorFromEval = pickAdvisorName(matchedEvalRow);
-      const advisorName = bucket.advisorName || advisorFromEval || "-";
-      const evaluatedCount = passCount + failCount;
       const studentCount = studentList.length;
-
-      let submissionStatus: "SUBMITTED" | "PARTIAL" | "NOT_SUBMITTED" = "NOT_SUBMITTED";
-      if (
-        isRowExplicitlySubmitted(matchedEvalRow) ||
-        (studentCount > 0 && evaluatedCount >= studentCount)
-      ) {
-        submissionStatus = "SUBMITTED";
-      } else if (evaluatedCount > 0) {
-        submissionStatus = "PARTIAL";
-      }
-
-      const submittedAt =
-        clean(matchedEvalRow?.submitted_at ?? matchedEvalRow?.updated_at) || null;
+      const evaluatedCount = passCount + failCount;
+      const submissionStatus: "SUBMITTED" | "PARTIAL" | "NOT_SUBMITTED" =
+        studentCount > 0 && evaluatedCount >= studentCount
+          ? "SUBMITTED"
+          : evaluatedCount > 0
+            ? "PARTIAL"
+            : "NOT_SUBMITTED";
 
       activities.push({
         key: bucket.key,
         activityName: bucket.activityName,
-        advisorName,
+        advisorName: bucket.advisorName || "-",
         studentCount,
         passCount,
         failCount,
         pendingCount,
         submissionStatus,
-        submittedAt,
+        saveTarget: bucket.saveTarget,
         students: studentList,
       });
     }
@@ -530,6 +541,7 @@ export async function GET(req: NextRequest) {
         if (item.submissionStatus === "SUBMITTED") acc.submittedActivities += 1;
         else acc.notSubmittedActivities += 1;
         acc.totalStudents += item.studentCount;
+        acc.totalPendingStudents += item.pendingCount;
         acc.totalFailStudents += item.failCount;
         return acc;
       },
@@ -538,6 +550,7 @@ export async function GET(req: NextRequest) {
         submittedActivities: 0,
         notSubmittedActivities: 0,
         totalStudents: 0,
+        totalPendingStudents: 0,
         totalFailStudents: 0,
       },
     );
@@ -545,7 +558,187 @@ export async function GET(req: NextRequest) {
     return reply({ category, year, defaultYear, semester, summary, activities });
   } catch (e) {
     if (e instanceof Denied) return reply({ error: e.message }, e.status);
-    console.error("evaluation-summary error:", e instanceof Error ? e.message : "unknown");
+    console.error("evaluation-summary GET error:", e instanceof Error ? e.message : "unknown");
     return reply({ error: "ไม่สามารถโหลดสรุปผลการประเมินได้ กรุณาลองใหม่" }, 500);
+  }
+}
+
+// POST: ประเมินแทนครู (รองรับทั้งรายกิจกรรมและแบบเหมาหลายกิจกรรมพร้อมกัน)
+// บันทึกเฉพาะนักเรียนที่ยังไม่มีผลประเมิน (ไม่เขียนทับผล ผ/มผ ที่ครูบันทึกไว้แล้ว)
+export async function POST(req: NextRequest) {
+  try {
+    const { client, userId, defaultYear } = await requireAdminContext(req);
+    const body = (await req.json().catch(() => null)) as {
+      category?: Category;
+      year?: string;
+      semester?: 1 | 2;
+      defaultResult?: "PASS" | "FAIL";
+      items?: {
+        saveTarget: EvalActivityRow["saveTarget"];
+        studentCodes: string[];
+      }[];
+    } | null;
+
+    if (!body || !["club", "uniform", "social"].includes(String(body.category))) {
+      throw new Denied("ข้อมูลไม่ถูกต้อง", 400);
+    }
+
+    const category = body.category as Category;
+    const year = clean(body.year) || defaultYear;
+    const semester: 1 | 2 = Number(body.semester) === 2 ? 2 : 1;
+    const defaultResult: "PASS" | "FAIL" = body.defaultResult === "FAIL" ? "FAIL" : "PASS";
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (items.length === 0) {
+      throw new Denied("ไม่มีรายการที่ต้องประเมินแทน", 400);
+    }
+
+    const nowIso = new Date().toISOString();
+    const todayDate = nowIso.slice(0, 10);
+
+    let savedActivities = 0;
+    let savedStudents = 0;
+    let skippedActivities = 0;
+
+    for (const item of items) {
+      const target = item.saveTarget;
+      const codes = [...new Set((item.studentCodes ?? []).map(clean).filter(Boolean))];
+      if (!target || codes.length === 0) {
+        skippedActivities += 1;
+        continue;
+      }
+
+      if (category === "club" && target.kind === "club") {
+        const { data: existing } = await client
+          .from("sa39d_club_evaluations")
+          .select("results,revision,evidence_from,evidence_to")
+          .eq("academic_year", year)
+          .eq("order_no", target.order_no)
+          .eq("source_title", target.source_title)
+          .eq("semester", semester)
+          .maybeSingle();
+
+        const merged: Record<string, string> = {
+          ...((existing?.results as Record<string, string> | null) ?? {}),
+        };
+        let added = 0;
+        for (const code of codes) {
+          if (normalizeEvalResult(merged[code]) === "PENDING") {
+            merged[code] = defaultResult;
+            added += 1;
+          }
+        }
+        if (added === 0) continue;
+
+        const { error: upErr } = await client.from("sa39d_club_evaluations").upsert(
+          {
+            academic_year: year,
+            order_no: target.order_no,
+            source_title: target.source_title,
+            semester,
+            evidence_from: existing?.evidence_from || todayDate,
+            evidence_to: existing?.evidence_to || todayDate,
+            results: merged,
+            revision: (Number(existing?.revision) || 0) + 1,
+            updated_at: nowIso,
+            updated_by: userId,
+          },
+          { onConflict: "academic_year,order_no,source_title,semester" },
+        );
+        if (upErr) throw new Error(upErr.message);
+        savedActivities += 1;
+        savedStudents += added;
+      } else if (category === "uniform" && target.kind === "uniform") {
+        const { data: existing } = await client
+          .from("sa49_uniform_evaluations")
+          .select("results,revision,evidence_from,evidence_to")
+          .eq("academic_year", year)
+          .eq("activity_name", target.activity_name)
+          .eq("grade", target.grade)
+          .eq("semester", semester)
+          .maybeSingle();
+
+        const merged: Record<string, string> = {
+          ...((existing?.results as Record<string, string> | null) ?? {}),
+        };
+        let added = 0;
+        for (const code of codes) {
+          if (normalizeEvalResult(merged[code]) === "PENDING") {
+            merged[code] = defaultResult;
+            added += 1;
+          }
+        }
+        if (added === 0) continue;
+
+        const { error: upErr } = await client.from("sa49_uniform_evaluations").upsert(
+          {
+            academic_year: year,
+            activity_name: target.activity_name,
+            grade: target.grade,
+            semester,
+            evidence_from: existing?.evidence_from || todayDate,
+            evidence_to: existing?.evidence_to || todayDate,
+            results: merged,
+            revision: (Number(existing?.revision) || 0) + 1,
+            updated_at: nowIso,
+            updated_by: userId,
+          },
+          { onConflict: "academic_year,activity_name,grade,semester" },
+        );
+        if (upErr) throw new Error(upErr.message);
+        savedActivities += 1;
+        savedStudents += added;
+      } else if (category === "social" && target.kind === "social") {
+        const { data: existing } = await client
+          .from("sa49_volunteer_evaluations")
+          .select("results,revision")
+          .eq("academic_year", year)
+          .eq("semester", semester)
+          .eq("grade", target.grade)
+          .eq("classroom", target.classroom)
+          .maybeSingle();
+
+        const merged: Record<string, string> = {
+          ...((existing?.results as Record<string, string> | null) ?? {}),
+        };
+        let added = 0;
+        for (const code of codes) {
+          if (normalizeEvalResult(merged[code]) === "PENDING") {
+            merged[code] = defaultResult;
+            added += 1;
+          }
+        }
+        if (added === 0) continue;
+
+        const { error: upErr } = await client.from("sa49_volunteer_evaluations").upsert(
+          {
+            academic_year: year,
+            semester,
+            grade: target.grade,
+            classroom: target.classroom,
+            results: merged,
+            revision: (Number(existing?.revision) || 0) + 1,
+            updated_at: nowIso,
+            updated_by: userId,
+          },
+          { onConflict: "academic_year,semester,grade,classroom" },
+        );
+        if (upErr) throw new Error(upErr.message);
+        savedActivities += 1;
+        savedStudents += added;
+      } else {
+        skippedActivities += 1;
+      }
+    }
+
+    return reply({
+      ok: true,
+      savedActivities,
+      savedStudents,
+      skippedActivities,
+    });
+  } catch (e) {
+    if (e instanceof Denied) return reply({ error: e.message }, e.status);
+    console.error("evaluation-summary POST error:", e instanceof Error ? e.message : "unknown");
+    return reply({ error: "บันทึกการประเมินแทนไม่สำเร็จ กรุณาลองใหม่" }, 500);
   }
 }

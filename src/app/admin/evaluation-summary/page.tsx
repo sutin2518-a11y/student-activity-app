@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { saConfirm } from "@/lib/sa-dialog";
 
 type Category = "club" | "uniform" | "social";
 type EvalStatus = "PASS" | "FAIL" | "PENDING";
@@ -17,6 +18,12 @@ type EvalStudentDetail = {
   extraNote?: string;
 };
 
+type SaveTarget =
+  | { kind: "club"; order_no: number; source_title: string }
+  | { kind: "uniform"; activity_name: string; grade: string }
+  | { kind: "social"; grade: string; classroom: string }
+  | null;
+
 type EvalActivityRow = {
   key: string;
   activityName: string;
@@ -26,7 +33,7 @@ type EvalActivityRow = {
   failCount: number;
   pendingCount: number;
   submissionStatus: "SUBMITTED" | "PARTIAL" | "NOT_SUBMITTED";
-  submittedAt: string | null;
+  saveTarget: SaveTarget;
   students: EvalStudentDetail[];
 };
 
@@ -40,6 +47,7 @@ type ApiResponse = {
     submittedActivities: number;
     notSubmittedActivities: number;
     totalStudents: number;
+    totalPendingStudents: number;
     totalFailStudents: number;
   };
   activities: EvalActivityRow[];
@@ -47,22 +55,25 @@ type ApiResponse = {
 
 const CATEGORY_META: Record<
   Category,
-  { label: string; icon: string; activeTab: string }
+  { label: string; icon: string; activeTab: string; showAdvisor: boolean }
 > = {
   club: {
     label: "กิจกรรมชุมนุม",
     icon: "🧩",
     activeTab: "bg-indigo-700 text-white shadow-sm",
+    showAdvisor: true,
   },
   uniform: {
     label: "กิจกรรมเครื่องแบบ (ม.ต้น)",
     icon: "⚜️",
     activeTab: "bg-purple-700 text-white shadow-sm",
+    showAdvisor: false, // ตัดครูผู้กำกับและกลุ่ม/กอง/หมู่ออก
   },
   social: {
     label: "กิจกรรมเพื่อสังคมฯ (รายห้อง)",
     icon: "🤝",
     activeTab: "bg-emerald-700 text-white shadow-sm",
+    showAdvisor: false,
   },
 };
 
@@ -73,14 +84,14 @@ export default function EvaluationSummaryPage() {
 
   const [data, setData] = useState<ApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
 
-  // ตัวกรองตารางหลัก
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"ALL" | "SUBMITTED" | "NOT_SUBMITTED" | "HAS_FAIL">("ALL");
 
-  // กิจกรรมที่กดเปิดดูรายชื่อนักเรียน
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [studentFilter, setStudentFilter] = useState<"ALL" | "FAIL" | "PASS" | "PENDING">("ALL");
   const [studentSearch, setStudentSearch] = useState("");
@@ -128,6 +139,8 @@ export default function EvaluationSummaryPage() {
     };
   }, [category, year, semester, reloadTick]);
 
+  const meta = CATEGORY_META[category];
+
   const yearOptions = useMemo(() => {
     const base = Number(data?.defaultYear || year || 2569);
     const list = [base - 1, base, base + 1].map(String);
@@ -150,6 +163,16 @@ export default function EvaluationSummaryPage() {
     });
   }, [data, search, statusFilter]);
 
+  const pendingActivities = useMemo(
+    () => filteredActivities.filter((a) => a.pendingCount > 0 && a.saveTarget !== null),
+    [filteredActivities],
+  );
+
+  const pendingStudentTotal = useMemo(
+    () => pendingActivities.reduce((sum, a) => sum + a.pendingCount, 0),
+    [pendingActivities],
+  );
+
   const selectedActivity = useMemo(
     () => data?.activities.find((a) => a.key === selectedKey) ?? null,
     [data, selectedKey],
@@ -168,8 +191,6 @@ export default function EvaluationSummaryPage() {
     });
   }, [selectedActivity, studentFilter, studentSearch]);
 
-  const meta = CATEGORY_META[category];
-
   const switchCategory = (next: Category) => {
     setCategory(next);
     setSelectedKey(null);
@@ -177,6 +198,64 @@ export default function EvaluationSummaryPage() {
     setStatusFilter("ALL");
     setStudentFilter("ALL");
     setStudentSearch("");
+    setNotice("");
+    setError("");
+  };
+
+  // ประเมินแทน (ใช้ได้ทั้งรายกิจกรรม และแบบเหมาทุกกิจกรรมที่ยังไม่ประเมิน)
+  const runBatchEvaluate = async (targets: EvalActivityRow[], label: string) => {
+    const valid = targets.filter((a) => a.pendingCount > 0 && a.saveTarget !== null);
+    if (!valid.length || saving) return;
+
+    const totalPending = valid.reduce((s, a) => s + a.pendingCount, 0);
+    const ok = await saConfirm(
+      `ยืนยันประเมินแทน "${label}" ใช่หรือไม่?\n\n` +
+        `• จำนวนกิจกรรม: ${valid.length} รายการ\n` +
+        `• นักเรียนที่ยังไม่ประเมิน: ${totalPending.toLocaleString("th-TH")} คน (จะบันทึกเป็น "ผ่าน / ผ")\n` +
+        `• ผลประเมินเดิม (ผ/มผ) ที่ครูบันทึกไว้แล้วจะไม่ถูกเขียนทับ`,
+    );
+    if (!ok) return;
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) throw new Error("กรุณาเข้าสู่ระบบใหม่");
+
+      const res = await fetch("/api/admin/evaluation-summary", {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          category,
+          year: year || data?.year,
+          semester,
+          defaultResult: "PASS",
+          items: valid.map((a) => ({
+            saveTarget: a.saveTarget,
+            studentCodes: a.students
+              .filter((s) => s.status === "PENDING")
+              .map((s) => s.student_id_card),
+          })),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "ประเมินแทนไม่สำเร็จ");
+
+      setNotice(
+        `ประเมินแทนสำเร็จ ${body.savedActivities ?? 0} กิจกรรม (${(body.savedStudents ?? 0).toLocaleString("th-TH")} คน)`,
+      );
+      setReloadTick((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ประเมินแทนไม่สำเร็จ");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const exportSummaryExcel = async () => {
@@ -188,106 +267,54 @@ export default function EvaluationSummaryPage() {
         [
           "ที่",
           "ชื่อกิจกรรม",
-          "ชื่อครูที่ปรึกษา",
+          ...(meta.showAdvisor ? ["ชื่อครูที่ปรึกษาชุมนุม"] : []),
           "จำนวนนักเรียน",
-          "จำนวน นร.ผ.",
-          "จำนวน นร.มผ.",
-          "สถานะส่งผลการประเมิน",
+          "ผ",
+          "มผ",
+          "ยังไม่ประเมิน",
+          "สถานะ",
         ],
         ...filteredActivities.map((a, i) => [
           i + 1,
           a.activityName,
-          a.advisorName,
+          ...(meta.showAdvisor ? [a.advisorName] : []),
           a.studentCount,
           a.passCount,
           a.failCount,
+          a.pendingCount,
           a.submissionStatus === "SUBMITTED"
             ? "ส่งแล้ว"
             : a.submissionStatus === "PARTIAL"
-              ? `กำลังประเมิน (${a.passCount + a.failCount}/${a.studentCount})`
+              ? "บางส่วน"
               : "ยังไม่ส่ง",
         ]),
       ];
       const sheet = XLSX.utils.aoa_to_sheet(rows);
-      sheet["!cols"] = [
-        { wch: 6 },
-        { wch: 38 },
-        { wch: 28 },
-        { wch: 15 },
-        { wch: 14 },
-        { wch: 14 },
-        { wch: 22 },
-      ];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, sheet, "สรุปผลประเมิน");
-      XLSX.writeFile(
-        wb,
-        `CKW-eval-summary-${category}-${data?.year ?? "2569"}-T${semester}.xlsx`,
-      );
+      XLSX.writeFile(wb, `CKW-eval-${category}-${data?.year ?? "2569"}-T${semester}.xlsx`);
     } finally {
       setExporting(false);
     }
   };
 
-  const exportStudentsExcel = async (act: EvalActivityRow) => {
-    if (exporting) return;
-    setExporting(true);
-    try {
-      const XLSX = await import("xlsx");
-      const rows = [
-        [
-          "ที่",
-          "เลขประจำตัว",
-          "ชื่อ–สกุล",
-          "ชั้น/ห้อง",
-          ...(category === "social" ? ["ชั่วโมงสะสม"] : []),
-          "ผลการประเมิน",
-        ],
-        ...visibleStudents.map((s, i) => [
-          i + 1,
-          s.student_id_card,
-          s.full_name,
-          s.gradeRoom,
-          ...(category === "social" ? [s.extraNote ?? ""] : []),
-          s.status === "PASS" ? "ผ" : s.status === "FAIL" ? "มผ" : "ยังไม่ประเมิน",
-        ]),
-      ];
-      const sheet = XLSX.utils.aoa_to_sheet(rows);
-      sheet["!cols"] = [
-        { wch: 6 },
-        { wch: 14 },
-        { wch: 30 },
-        { wch: 12 },
-        ...(category === "social" ? [{ wch: 16 }] : []),
-        { wch: 16 },
-      ];
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, sheet, "รายชื่อผลการประเมิน");
-      XLSX.writeFile(
-        wb,
-        `CKW-eval-${act.activityName.slice(0, 24)}-${data?.year ?? "2569"}-T${semester}.xlsx`,
-      );
-    } finally {
-      setExporting(false);
-    }
-  };
+  const colSpanCount = meta.showAdvisor ? 8 : 7;
 
   return (
     <div className="w-full space-y-4 text-slate-900">
-      {/* ส่วนหัว + เลือกปีการศึกษา/ภาคเรียน + สลับ 3 หมวด */}
+      {/* ส่วนหัว + เลือกปี/เทอม + แท็บ 3 หมวด */}
       <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 md:p-6 print:hidden">
         <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">
-              📋 สรุปการส่งผลการประเมินรายกิจกรรม
+              ✅ ติดตามและประเมินกิจกรรมแทนครู
             </h1>
             <p className="mt-1 text-sm text-slate-500">
-              ติดตามสถานะการส่งผลประเมินของครูที่ปรึกษา ตรวจสอบยอด นร. มผ. และเปิดดูรายชื่อรายกิจกรรม
+              ตรวจสอบสถานะการส่งผลประเมิน ดูรายชื่อนักเรียน และประเมินแทนครูได้ทั้งรายกิจกรรมหรือเหมาทั้งหมดเมื่อพ้นกำหนด
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* เลือกปีการศึกษา */}
             <select
               aria-label="เลือกปีการศึกษา"
               value={year || data?.year || ""}
@@ -304,7 +331,6 @@ export default function EvaluationSummaryPage() {
               ))}
             </select>
 
-            {/* เลือกภาคเรียน */}
             <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
               {([1, 2] as const).map((sem) => (
                 <button
@@ -333,9 +359,10 @@ export default function EvaluationSummaryPage() {
             >
               📥 ส่งออก Excel
             </button>
+
             <button
               type="button"
-              disabled={loading}
+              disabled={loading || saving}
               onClick={() => setReloadTick((n) => n + 1)}
               className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
             >
@@ -344,40 +371,61 @@ export default function EvaluationSummaryPage() {
           </div>
         </div>
 
-        {/* แท็บสลับ 3 หมวด */}
-        <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-          {(["club", "uniform", "social"] as Category[]).map((cat) => {
-            const m = CATEGORY_META[cat];
-            const active = category === cat;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => switchCategory(cat)}
-                className={`rounded-xl px-4 py-2.5 text-sm font-bold transition-all ${
-                  active ? m.activeTab : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                {m.icon} {m.label}
-              </button>
-            );
-          })}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+          <div className="flex flex-wrap gap-2">
+            {(["club", "uniform", "social"] as Category[]).map((cat) => {
+              const m = CATEGORY_META[cat];
+              const active = category === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => switchCategory(cat)}
+                  className={`rounded-xl px-4 py-2.5 text-sm font-bold transition-all ${
+                    active ? m.activeTab : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                  }`}
+                >
+                  {m.icon} {m.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {!selectedActivity && pendingActivities.length > 0 && (
+            <button
+              type="button"
+              disabled={saving || loading}
+              onClick={() =>
+                void runBatchEvaluate(
+                  pendingActivities,
+                  `ทุกกิจกรรมที่ยังไม่ประเมินในหมวด${meta.label}`,
+                )
+              }
+              className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
+            >
+              {saving
+                ? "กำลังบันทึกประเมินแทน..."
+                : `⚡ ประเมินแทนทั้งหมด (${pendingActivities.length} กิจกรรม / ${pendingStudentTotal.toLocaleString("th-TH")} คน)`}
+            </button>
+          )}
         </div>
       </section>
 
       {error && (
-        <div
-          role="alert"
-          className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 print:hidden"
-        >
+        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800">
           {error}
         </div>
       )}
+      {notice && (
+        <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-900">
+          ✓ {notice}
+        </div>
+      )}
 
-      {/* มุมมอง 2: รายชื่อนักเรียนในกิจกรรมที่กดเลือก */}
+      {/* มุมมอง 2: รายชื่อนักเรียนในกิจกรรม */}
       {selectedActivity ? (
         <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-6">
-          <div className="flex flex-col justify-between gap-3 border-b border-slate-100 pb-4 md:flex-row md:items-center print:border-b-2 print:border-slate-800">
+          <div className="flex flex-col justify-between gap-3 border-b border-slate-100 pb-4 md:flex-row md:items-center">
             <div className="space-y-1">
               <button
                 type="button"
@@ -394,24 +442,32 @@ export default function EvaluationSummaryPage() {
                 {meta.icon} {selectedActivity.activityName}
               </h2>
               <p className="text-xs text-slate-600">
-                ครูที่ปรึกษา: <strong>{selectedActivity.advisorName}</strong> · ปีการศึกษา{" "}
-                {data?.year ?? "—"} ภาคเรียนที่ {semester} · นักเรียนทั้งหมด{" "}
+                {meta.showAdvisor && (
+                  <>
+                    ครูที่ปรึกษา: <strong>{selectedActivity.advisorName}</strong> ·{" "}
+                  </>
+                )}
+                ปีการศึกษา {data?.year ?? "—"} ภาคเรียนที่ {semester} · ทั้งหมด{" "}
                 <strong>{selectedActivity.studentCount}</strong> คน (ผ.{" "}
                 <strong className="text-emerald-700">{selectedActivity.passCount}</strong> / มผ.{" "}
-                <strong className="text-rose-700">{selectedActivity.failCount}</strong> / รอประเมิน{" "}
+                <strong className="text-rose-700">{selectedActivity.failCount}</strong> / ยังไม่ประเมิน{" "}
                 <strong className="text-amber-700">{selectedActivity.pendingCount}</strong>)
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 print:hidden">
-              <button
-                type="button"
-                disabled={exporting}
-                onClick={() => void exportStudentsExcel(selectedActivity)}
-                className="rounded-xl border border-emerald-700 px-3.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-40"
-              >
-                📥 ส่งออก Excel
-              </button>
+              {selectedActivity.pendingCount > 0 && selectedActivity.saveTarget && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() =>
+                    void runBatchEvaluate([selectedActivity], selectedActivity.activityName)
+                  }
+                  className="rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  ⚡ ประเมินแทนที่เหลือ ({selectedActivity.pendingCount} คน)
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => window.print()}
@@ -422,7 +478,6 @@ export default function EvaluationSummaryPage() {
             </div>
           </div>
 
-          {/* ตัวกรองในหน้ารายชื่อนักเรียน */}
           <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
             <input
               type="text"
@@ -435,9 +490,9 @@ export default function EvaluationSummaryPage() {
               {(
                 [
                   { id: "ALL", label: `ทั้งหมด (${selectedActivity.studentCount})` },
-                  { id: "FAIL", label: `เฉพาะ มผ. (${selectedActivity.failCount})` },
-                  { id: "PASS", label: `เฉพาะ ผ. (${selectedActivity.passCount})` },
-                  { id: "PENDING", label: `รอประเมิน (${selectedActivity.pendingCount})` },
+                  { id: "PENDING", label: `ยังไม่ประเมิน (${selectedActivity.pendingCount})` },
+                  { id: "FAIL", label: `มผ. (${selectedActivity.failCount})` },
+                  { id: "PASS", label: `ผ. (${selectedActivity.passCount})` },
                 ] as const
               ).map((f) => (
                 <button
@@ -458,12 +513,11 @@ export default function EvaluationSummaryPage() {
             </div>
           </div>
 
-          {/* ตารางรายชื่อนักเรียน */}
           <div className="overflow-x-auto rounded-xl border border-slate-200">
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="bg-slate-100 text-xs font-bold text-slate-700">
                 <tr>
-                  <th className="w-16 p-3.5 text-center">ที่</th>
+                  <th className="w-14 p-3.5 text-center">ที่</th>
                   <th className="w-32 p-3.5">เลขประจำตัว</th>
                   <th className="p-3.5">ชื่อ–สกุล</th>
                   <th className="w-28 p-3.5 text-center">ชั้น/ห้อง</th>
@@ -472,62 +526,44 @@ export default function EvaluationSummaryPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {visibleStudents.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={category === "social" ? 6 : 5}
-                      className="p-8 text-center text-slate-500"
-                    >
-                      ไม่พบรายชื่อนักเรียนในเงื่อนไขที่เลือก
+                {visibleStudents.map((s, idx) => (
+                  <tr
+                    key={s.id}
+                    className={s.status === "FAIL" ? "bg-rose-50/50" : "hover:bg-slate-50"}
+                  >
+                    <td className="p-3.5 text-center text-slate-600">{idx + 1}</td>
+                    <td className="p-3.5 font-mono font-semibold text-slate-800">{s.student_id_card}</td>
+                    <td className="p-3.5 font-semibold text-slate-900">{s.full_name}</td>
+                    <td className="p-3.5 text-center text-slate-700">{s.gradeRoom}</td>
+                    {category === "social" && (
+                      <td className="p-3.5 text-right font-mono text-xs font-bold text-slate-700">
+                        {s.extraNote}
+                      </td>
+                    )}
+                    <td className="p-3.5 text-center">
+                      {s.status === "PASS" ? (
+                        <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                          ✓ ผ่าน (ผ)
+                        </span>
+                      ) : s.status === "FAIL" ? (
+                        <span className="inline-flex rounded-full bg-rose-100 px-3 py-1 text-xs font-extrabold text-rose-800">
+                          ✕ ไม่ผ่าน (มผ)
+                        </span>
+                      ) : (
+                        <span className="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
+                          ยังไม่ประเมิน
+                        </span>
+                      )}
                     </td>
                   </tr>
-                ) : (
-                  visibleStudents.map((s, idx) => (
-                    <tr
-                      key={s.id}
-                      className={
-                        s.status === "FAIL"
-                          ? "bg-rose-50/50 hover:bg-rose-50"
-                          : "hover:bg-slate-50"
-                      }
-                    >
-                      <td className="p-3.5 text-center text-slate-600">{idx + 1}</td>
-                      <td className="p-3.5 font-mono font-semibold text-slate-800">
-                        {s.student_id_card}
-                      </td>
-                      <td className="p-3.5 font-semibold text-slate-900">{s.full_name}</td>
-                      <td className="p-3.5 text-center text-slate-700">{s.gradeRoom}</td>
-                      {category === "social" && (
-                        <td className="p-3.5 text-right font-mono text-xs font-bold text-slate-700">
-                          {s.extraNote}
-                        </td>
-                      )}
-                      <td className="p-3.5 text-center">
-                        {s.status === "PASS" ? (
-                          <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                            ✓ ผ่าน (ผ)
-                          </span>
-                        ) : s.status === "FAIL" ? (
-                          <span className="inline-flex rounded-full bg-rose-100 px-3 py-1 text-xs font-extrabold text-rose-800">
-                            ✕ ไม่ผ่าน (มผ)
-                          </span>
-                        ) : (
-                          <span className="inline-flex rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                            รอประเมิน
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                )}
+                ))}
               </tbody>
             </table>
           </div>
         </section>
       ) : (
-        /* มุมมอง 1: ตารางสรุปรายกิจกรรมตามแบบ */
+        /* มุมมอง 1: ตารางหลัก */
         <>
-          {/* การ์ดสรุป 4 ช่อง */}
           <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-4">
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <span className="block text-xs font-semibold text-slate-500">กิจกรรมทั้งหมด</span>
@@ -536,48 +572,43 @@ export default function EvaluationSummaryPage() {
               </strong>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-sm">
-              <span className="block text-xs font-semibold text-emerald-700">
-                ส่งผลการประเมินแล้ว
-              </span>
+              <span className="block text-xs font-semibold text-emerald-700">ประเมินครบแล้ว</span>
               <strong className="mt-1 block text-2xl font-extrabold text-emerald-800">
                 {loading ? "—" : (data?.summary.submittedActivities ?? 0).toLocaleString("th-TH")}
               </strong>
             </div>
             <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4 shadow-sm">
-              <span className="block text-xs font-semibold text-amber-800">
-                ยังไม่ส่งผลการประเมิน
-              </span>
+              <span className="block text-xs font-semibold text-amber-800">ยังไม่ประเมิน (คน)</span>
               <strong className="mt-1 block text-2xl font-extrabold text-amber-900">
-                {loading
-                  ? "—"
-                  : (data?.summary.notSubmittedActivities ?? 0).toLocaleString("th-TH")}
+                {loading ? "—" : (data?.summary.totalPendingStudents ?? 0).toLocaleString("th-TH")}
               </strong>
             </div>
             <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 shadow-sm">
-              <span className="block text-xs font-semibold text-rose-700">
-                จำนวน นร. มผ. รวม
-              </span>
+              <span className="block text-xs font-semibold text-rose-700">จำนวน นร. มผ.</span>
               <strong className="mt-1 block text-2xl font-extrabold text-rose-800">
                 {loading ? "—" : (data?.summary.totalFailStudents ?? 0).toLocaleString("th-TH")}
               </strong>
             </div>
           </div>
 
-          {/* ช่องค้นหา + ตัวกรองสถานะ */}
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="ค้นหาชื่อกิจกรรม หรือ ชื่อครูที่ปรึกษา..."
+              placeholder={
+                meta.showAdvisor
+                  ? "ค้นหาชื่อชุมนุม หรือ ชื่อครูที่ปรึกษา..."
+                  : "ค้นหาชื่อกิจกรรมหรือห้องเรียน..."
+              }
               className="h-10 w-full max-w-sm rounded-xl border border-slate-300 px-3.5 text-sm outline-none focus:border-red-600"
             />
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
                   { id: "ALL", label: "ทั้งหมด" },
-                  { id: "SUBMITTED", label: "ส่งแล้ว" },
-                  { id: "NOT_SUBMITTED", label: "ยังไม่ส่ง" },
+                  { id: "NOT_SUBMITTED", label: "มีคนยังไม่ประเมิน" },
+                  { id: "SUBMITTED", label: "ประเมินครบแล้ว" },
                   { id: "HAS_FAIL", label: "มี นร. มผ." },
                 ] as const
               ).map((f) => (
@@ -599,68 +630,60 @@ export default function EvaluationSummaryPage() {
             </div>
           </section>
 
-          {/* ตารางสรุปรายกิจกรรม */}
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] text-left text-sm">
                 <thead className="bg-slate-100 text-xs font-bold text-slate-700">
                   <tr>
-                    <th className="w-14 p-4 text-center">ที่</th>
-                    <th className="p-4">ชื่อกิจกรรม</th>
-                    <th className="p-4">ชื่อครูที่ปรึกษา</th>
+                    <th className="p-4">กิจกรรม</th>
+                    {meta.showAdvisor && <th className="p-4">ชื่อครูที่ปรึกษาชุมนุม</th>}
                     <th className="w-28 p-4 text-center">จำนวนนักเรียน</th>
-                    <th className="w-28 p-4 text-center">จำนวน นร.มผ.</th>
-                    <th className="w-44 p-4 text-center">สถานะส่งผลการประเมิน</th>
-                    <th className="w-40 p-4 text-right">รายชื่อ นร.</th>
+                    <th className="w-16 p-4 text-center">ผ</th>
+                    <th className="w-16 p-4 text-center">มผ</th>
+                    <th className="w-24 p-4 text-center">ยังไม่ประเมิน</th>
+                    <th className="w-36 p-4 text-center">แสดงรายชื่อนักเรียน</th>
+                    <th className="w-32 p-4 text-right">จัดการ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
                     <tr>
-                      <td colSpan={7} className="p-10 text-center text-slate-500">
+                      <td colSpan={colSpanCount} className="p-10 text-center text-slate-500">
                         กำลังโหลดข้อมูลผลการประเมิน...
                       </td>
                     </tr>
                   ) : filteredActivities.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="p-10 text-center text-slate-500">
+                      <td colSpan={colSpanCount} className="p-10 text-center text-slate-500">
                         ไม่พบรายการกิจกรรมในเงื่อนไขที่เลือก
                       </td>
                     </tr>
                   ) : (
-                    filteredActivities.map((a, idx) => (
+                    filteredActivities.map((a) => (
                       <tr key={a.key} className="hover:bg-slate-50">
-                        <td className="p-4 text-center font-medium text-slate-500">{idx + 1}</td>
                         <td className="p-4 font-bold text-slate-900">{a.activityName}</td>
-                        <td className="p-4 text-slate-700">{a.advisorName}</td>
+                        {meta.showAdvisor && (
+                          <td className="p-4 text-slate-700">{a.advisorName}</td>
+                        )}
                         <td className="p-4 text-center font-semibold text-slate-800">
-                          {a.studentCount.toLocaleString("th-TH")}
+                          {a.studentCount}
+                        </td>
+                        <td className="p-4 text-center font-semibold text-emerald-700">
+                          {a.passCount}
+                        </td>
+                        <td className="p-4 text-center font-semibold text-rose-700">
+                          {a.failCount}
                         </td>
                         <td className="p-4 text-center">
-                          {a.failCount > 0 ? (
-                            <span className="inline-flex min-w-8 justify-center rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-extrabold text-rose-800">
-                              {a.failCount.toLocaleString("th-TH")}
+                          {a.pendingCount > 0 ? (
+                            <span className="inline-flex min-w-8 justify-center rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-extrabold text-amber-900">
+                              {a.pendingCount}
                             </span>
                           ) : (
-                            <span className="font-semibold text-slate-400">0</span>
+                            <span className="text-xs font-bold text-emerald-700">ครบแล้ว</span>
                           )}
                         </td>
                         <td className="p-4 text-center">
-                          {a.submissionStatus === "SUBMITTED" ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                              ✓ ส่งแล้ว
-                            </span>
-                          ) : a.submissionStatus === "PARTIAL" ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
-                              ⏳ กำลังประเมิน ({a.passCount + a.failCount}/{a.studentCount})
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-800">
-                              ✕ ยังไม่ส่ง
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-4 text-right">
                           <button
                             type="button"
                             onClick={() => {
@@ -668,10 +691,24 @@ export default function EvaluationSummaryPage() {
                               setStudentFilter("ALL");
                               setStudentSearch("");
                             }}
-                            className="rounded-xl bg-red-700 px-3 py-2 text-xs font-bold text-white shadow-sm hover:bg-red-800"
+                            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
                           >
-                            📋 แสดงรายชื่อ นร.
+                            📋 แสดงรายชื่อ
                           </button>
+                        </td>
+                        <td className="p-4 text-right">
+                          {a.pendingCount > 0 && a.saveTarget ? (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() => void runBatchEvaluate([a], a.activityName)}
+                              className="rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-40"
+                            >
+                              ประเมินแทน
+                            </button>
+                          ) : (
+                            <span className="text-xs font-semibold text-slate-400">เรียบร้อย</span>
+                          )}
                         </td>
                       </tr>
                     ))
