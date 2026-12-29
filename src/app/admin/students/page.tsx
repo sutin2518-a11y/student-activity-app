@@ -525,21 +525,12 @@ function StudentMasterTab() {
     setError("");
     try {
       if (editing) {
+        // ส่ง assignClub ไปพร้อม PATCH /api/admin/students โดยตรง (รองรับชุมนุมเต็มและนักเรียนเดิมตกหล่น)
         await apiRequest("PATCH", "", {
           id: editing.id,
           student,
+          ...(club ? { assignClub: club } : {}),
         });
-
-        // หากเลือกบรรจุเข้าชุมนุมโดยแอดมิน (รองรับชุมนุมเต็มแล้ว และตรวจเงื่อนไขระดับชั้นฝั่งเซิร์ฟเวอร์)
-        if (club) {
-          await requestClub("", {
-            action: "ASSIGN",
-            student_code: editing.student_id_card,
-            order_no: club.order_no,
-            source_title: club.source_title,
-            confirmed: true,
-          });
-        }
 
         // หากมีการเลือกเพิ่มหรือเปลี่ยนสังกัดเครื่องแบบ ม.ต้น
         if (pendingUniform) {
@@ -580,14 +571,12 @@ function StudentMasterTab() {
           club: club && !club.is_full ? club : null,
         });
 
-        // หากเลือกชุมนุมที่เต็มแล้ว ให้บรรจุผ่านสิทธิ์แอดมินกลาง
-        if (club && club.is_full) {
-          await requestClub("", {
-            action: "ASSIGN",
-            student_code: student.student_id_card.trim(),
-            order_no: club.order_no,
-            source_title: club.source_title,
-            confirmed: true,
+        // หากเลือกชุมนุมที่เต็มแล้ว ให้บรรจุผ่าน PATCH /api/admin/students (สิทธิ์แอดมินกลาง)
+        if (club && club.is_full && created?.record?.id) {
+          await apiRequest("PATCH", "", {
+            id: created.record.id,
+            student,
+            assignClub: club,
           });
         }
 
