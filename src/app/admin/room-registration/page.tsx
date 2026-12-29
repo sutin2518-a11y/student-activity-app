@@ -82,6 +82,10 @@ const CATEGORY_META: Record<
   },
 };
 
+function isValidCategory(val: string | null | undefined): val is Category {
+  return val === "club" || val === "uniform" || val === "social";
+}
+
 export default function RoomRegistrationReportPage() {
   const [category, setCategory] = useState<Category>("club");
   const [semester, setSemester] = useState<1 | 2>(1);
@@ -99,13 +103,42 @@ export default function RoomRegistrationReportPage() {
   const [studentSearch, setStudentSearch] = useState("");
   const [exporting, setExporting] = useState(false);
 
-  // อ่าน query parameter ?category=club|uniform|social ตอนเปิดหน้า
-  useEffect(() => {
-    const p = new URLSearchParams(window.location.search);
-    const cat = p.get("category");
-    if (cat === "club" || cat === "uniform" || cat === "social") {
-      setCategory(cat);
+  const applyCategoryChange = (next: Category, syncUrl = false) => {
+    setCategory(next);
+    setGradeFilter("");
+    setSelectedRoomKey(null);
+    setOnlyUnregisteredInRoom(false);
+    setStudentSearch("");
+    if (syncUrl) {
+      window.history.replaceState(null, "", `/admin/room-registration?category=${next}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
     }
+  };
+
+  // อ่าน ?category= ตอนเปิดหน้า + รับสัญญาณสลับหมวดจาก Sidebar ด้านซ้ายทันที
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const cat = new URLSearchParams(window.location.search).get("category");
+      if (isValidCategory(cat)) {
+        applyCategoryChange(cat, false);
+      }
+    };
+
+    const onSidebarCategoryChange = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (isValidCategory(next)) {
+        applyCategoryChange(next, false);
+      }
+    };
+
+    syncFromUrl();
+    window.addEventListener("sa-room-category-change", onSidebarCategoryChange);
+    window.addEventListener("popstate", syncFromUrl);
+
+    return () => {
+      window.removeEventListener("sa-room-category-change", onSidebarCategoryChange);
+      window.removeEventListener("popstate", syncFromUrl);
+    };
   }, []);
 
   useEffect(() => {
@@ -148,12 +181,7 @@ export default function RoomRegistrationReportPage() {
   const meta = CATEGORY_META[category];
 
   const switchCategory = (next: Category) => {
-    setCategory(next);
-    setGradeFilter("");
-    setSelectedRoomKey(null);
-    setOnlyUnregisteredInRoom(false);
-    setStudentSearch("");
-    window.history.replaceState(null, "", `/admin/room-registration?category=${next}`);
+    applyCategoryChange(next, true);
   };
 
   const gradeOptions = useMemo(() => {
@@ -599,7 +627,7 @@ export default function RoomRegistrationReportPage() {
                         </td>
                         <td className="p-4 text-center">
                           {r.unregisteredCount > 0 ? (
-                            <span className="inline-flex min-w-[2.25rem] justify-center rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-extrabold text-rose-800">
+                            <span className="inline-flex min-w-9 justify-center rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-extrabold text-rose-800">
                               {r.unregisteredCount.toLocaleString("th-TH")}
                             </span>
                           ) : (
