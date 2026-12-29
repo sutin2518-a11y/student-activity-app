@@ -329,11 +329,20 @@ async function write(
       );
     }
 
+    const clubRowData = {
+      student_id: studentCode,
+      full_name: String(payload.full_name ?? "").trim(),
+      grade_level: String(payload.grade_level ?? "").trim(),
+      classroom: String(payload.classroom ?? "").trim(),
+      no: String(payload.no ?? "").trim(),
+      club_name: sourceTitle,
+    };
+
     if (rows.length > 0) {
       // อัปเดตทับแถวค่าหลอกเดิม (เช่น "ไม่มีชุมนุม" / "-") เพื่อไม่ให้เกิดแถวซ้ำ
       const { error: updateClubErr } = await auth.admin
         .from("club_activities")
-        .update({ club_name: sourceTitle, student_id: studentCode })
+        .update(clubRowData)
         .eq("id", rows[0].id);
       if (updateClubErr) {
         return databaseError(updateClubErr.code, updateClubErr.message);
@@ -351,14 +360,14 @@ async function write(
       const { error: insertClubErr } = await auth.admin
         .from("club_activities")
         .insert({
-          student_id: studentCode,
-          club_name: sourceTitle,
+          ...clubRowData,
           academic_year: currentYear,
         });
       if (insertClubErr) {
         return databaseError(insertClubErr.code, insertClubErr.message);
       }
     }
+
     clubAssigned = true;
   }
 
