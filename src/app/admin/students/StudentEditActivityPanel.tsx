@@ -16,6 +16,14 @@ import {
 
 const UNIFORM_ACTIVITIES = ["ลูกเสือ", "เนตรนารี", "ยุวกาชาด", "ผู้บำเพ็ญประโยชน์"];
 
+function isPlaceholderClubName(name: string): boolean {
+  const n = name.trim().toLowerCase();
+  if (!n || n === "-" || n === "—" || n === "–" || n === "null" || n === "none") {
+    return true;
+  }
+  return /^(?:ยัง)?ไม่มี(?:ชุมนุม)?$|^ไม่ระบุ$|^รอจัดชุมนุม$/.test(n);
+}
+
 export type PendingUniformChange = {
   operation: Operation;
   studentMasterId: string;
@@ -51,7 +59,7 @@ export default function StudentEditActivityPanel({
   const [currentClubs, setCurrentClubs] = useState<string[]>([]);
   const [isRotc, setIsRotc] = useState(false);
 
-  // ส่วนบรรจุชุมนุมเด็กย้ายเข้าใหม่
+  // ส่วนบรรจุชุมนุมโดยแอดมิน (นักเรียนใหม่ + นักเรียนเดิมที่ยังไม่มีชุมนุม)
   const [enableTransferClub, setEnableTransferClub] = useState(false);
   const [clubItems, setClubItems] = useState<ClubChoice[] | null>(null);
   const [clubBusy, setClubBusy] = useState(false);
@@ -106,9 +114,13 @@ export default function StudentEditActivityPanel({
         if (lookupRes.ok) {
           const detail = await lookupRes.json();
           const memberships: { club_name?: string }[] = detail?.club?.memberships ?? [];
-          setCurrentClubs(
-            [...new Set(memberships.map((m) => String(m.club_name ?? "").trim()).filter(Boolean))],
-          );
+          setCurrentClubs([
+            ...new Set(
+              memberships
+                .map((m) => String(m.club_name ?? "").trim())
+                .filter((name) => !isPlaceholderClubName(name)),
+            ),
+          ]);
           setIsRotc(Boolean(detail?.rotc?.enrolled));
         }
 
@@ -375,7 +387,7 @@ export default function StudentEditActivityPanel({
                   <span>
                     บรรจุเข้าชุมนุมโดยแอดมิน{" "}
                     <span className="font-normal text-slate-600">
-                      (ใช้เฉพาะกรณีนักเรียนย้ายเข้าใหม่ที่มาติดต่อแอดมินเท่านั้น)
+                      (รองรับทั้งนักเรียนใหม่ และนักเรียนเดิมที่ยังไม่มีชุมนุม / ลงทะเบียนไม่ทัน)
                     </span>
                   </span>
                 </label>
