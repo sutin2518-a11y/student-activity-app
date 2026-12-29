@@ -30,7 +30,6 @@ const menuGroups: MenuGroup[] = [
       { icon: "🚨", title: "ตรวจสอบตกหล่น & เสี่ยง มผ.", href: "/admin/risk-monitor" },
       { icon: "🔍", title: "ตรวจสอบนักเรียนรายบุคคล", href: "/admin/student-lookup" },
       { icon: "📈", title: "สรุปผลทุกกิจกรรม / สิ้นภาคเรียน", href: "/admin/activity-summaries" },
-      { icon: "✅", title: "สรุปผลและประเมินกิจกรรมแทนครู", href: "/admin/evaluation-summary" },
     ],
   },
   {
@@ -43,7 +42,7 @@ const menuGroups: MenuGroup[] = [
       { icon: "📊", title: "รายงานรายห้อง (ชุมนุม)", href: "/admin/room-registration?category=club" },
       { icon: "👥", title: "เช็คชื่อชุมนุม", href: "/teacher/club" },
       { icon: "📋", title: "ติดตามการเช็คชื่อชุมนุม", href: "/admin/club-attendance" },
-      { icon: "✅", title: "ติดตามและประเมินชุมนุม", href: "/admin/club-evaluation" },
+      { icon: "✅", title: "ติดตามและประเมินชุมนุม", href: "/admin/evaluation-summary?category=club" },
       { icon: "🏫", title: "นำเข้าข้อมูลชุมนุม (CSV)", href: "/teacher/club/import" },
     ],
   },
@@ -55,6 +54,7 @@ const menuGroups: MenuGroup[] = [
       { icon: "🎽", title: "จัดการทะเบียนเครื่องแบบ", href: "/admin/uniform" },
       { icon: "📊", title: "รายงานรายห้อง (เครื่องแบบ)", href: "/admin/room-registration?category=uniform" },
       { icon: "📋", title: "เช็คชื่อเครื่องแบบ", href: "/teacher/uniform" },
+      { icon: "✅", title: "ติดตามและประเมินเครื่องแบบ", href: "/admin/evaluation-summary?category=uniform" },
       { icon: "📜", title: "ทะเบียนวุฒิครูผู้กำกับ", href: "/admin/uniform/qualifications" },
       { icon: "📥", title: "นำเข้าเครื่องแบบ (CSV)", href: "/admin/uniform-import" },
     ],
@@ -66,6 +66,7 @@ const menuGroups: MenuGroup[] = [
     items: [
       { icon: "🤝", title: "จัดการกิจกรรมจิตอาสา", href: "/admin/volunteer" },
       { icon: "📊", title: "รายงานรายห้อง (เพื่อสังคมฯ)", href: "/admin/room-registration?category=social" },
+      { icon: "✅", title: "ติดตามและประเมินเพื่อสังคมฯ", href: "/admin/evaluation-summary?category=social" },
       { icon: "🔎", title: "ตรวจสอบกิจกรรมจิตอาสา", href: "/teacher/volunteer" },
     ],
   },
@@ -102,7 +103,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     Object.fromEntries(menuGroups.map((g) => [g.id, Boolean(g.defaultOpen)]))
   );
 
-  // ซิงก์หมวดหมู่รายงานรายห้องจาก URL สำหรับไฮไลต์และกางกลุ่มเมนูให้ตรงหมวด
+  // ซิงก์หมวดหมู่จาก URL สำหรับไฮไลต์และกางกลุ่มเมนูให้ตรงหมวด
   useEffect(() => {
     const syncCategory = () => {
       const cat = new URLSearchParams(window.location.search).get("category");

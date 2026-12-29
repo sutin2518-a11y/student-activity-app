@@ -55,27 +55,44 @@ type ApiResponse = {
 
 const CATEGORY_META: Record<
   Category,
-  { label: string; icon: string; activeTab: string; showAdvisor: boolean }
+  {
+    label: string;
+    icon: string;
+    activeTab: string;
+    showAdvisor: boolean;
+    advisorCol: string;
+    activityCol: string;
+  }
 > = {
   club: {
     label: "กิจกรรมชุมนุม",
     icon: "🧩",
     activeTab: "bg-indigo-700 text-white shadow-sm",
     showAdvisor: true,
+    advisorCol: "ชื่อครูที่ปรึกษาชุมนุม",
+    activityCol: "ชื่อชุมนุม",
   },
   uniform: {
     label: "กิจกรรมเครื่องแบบ (ม.ต้น)",
     icon: "⚜️",
     activeTab: "bg-purple-700 text-white shadow-sm",
-    showAdvisor: false, // ตัดครูผู้กำกับและกลุ่ม/กอง/หมู่ออก
+    showAdvisor: false,
+    advisorCol: "",
+    activityCol: "กิจกรรมเครื่องแบบ",
   },
   social: {
     label: "กิจกรรมเพื่อสังคมฯ (รายห้อง)",
     icon: "🤝",
     activeTab: "bg-emerald-700 text-white shadow-sm",
-    showAdvisor: false,
+    showAdvisor: true,
+    advisorCol: "ครูที่ปรึกษาประจำชั้น",
+    activityCol: "ห้องเรียน",
   },
 };
+
+function isValidCategory(val: string | null | undefined): val is Category {
+  return val === "club" || val === "uniform" || val === "social";
+}
 
 export default function EvaluationSummaryPage() {
   const [category, setCategory] = useState<Category>("club");
@@ -90,12 +107,50 @@ export default function EvaluationSummaryPage() {
   const [reloadTick, setReloadTick] = useState(0);
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "SUBMITTED" | "NOT_SUBMITTED" | "HAS_FAIL">("ALL");
+  const [statusFilter, setStatusFilter] = useState<
+    "ALL" | "SUBMITTED" | "NOT_SUBMITTED" | "HAS_FAIL"
+  >("ALL");
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [studentFilter, setStudentFilter] = useState<"ALL" | "FAIL" | "PASS" | "PENDING">("ALL");
+  const [studentFilter, setStudentFilter] = useState<
+    "ALL" | "FAIL" | "PASS" | "PENDING"
+  >("ALL");
   const [studentSearch, setStudentSearch] = useState("");
   const [exporting, setExporting] = useState(false);
+
+  const applyCategoryChange = (next: Category, syncUrl = false) => {
+    setCategory(next);
+    setSelectedKey(null);
+    setSearch("");
+    setStatusFilter("ALL");
+    setStudentFilter("ALL");
+    setStudentSearch("");
+    setNotice("");
+    setError("");
+    if (syncUrl) {
+      window.history.replaceState(null, "", `/admin/evaluation-summary?category=${next}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }
+  };
+
+  // ซิงก์หมวดจาก URL และรับสัญญาณสลับหมวดทันทีเมื่อกดจาก Sidebar
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const cat = new URLSearchParams(window.location.search).get("category");
+      if (isValidCategory(cat)) applyCategoryChange(cat, false);
+    };
+    const onSidebarChange = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (isValidCategory(next)) applyCategoryChange(next, false);
+    };
+    syncFromUrl();
+    window.addEventListener("sa-room-category-change", onSidebarChange);
+    window.addEventListener("popstate", syncFromUrl);
+    return () => {
+      window.removeEventListener("sa-room-category-change", onSidebarChange);
+      window.removeEventListener("popstate", syncFromUrl);
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -191,18 +246,6 @@ export default function EvaluationSummaryPage() {
     });
   }, [selectedActivity, studentFilter, studentSearch]);
 
-  const switchCategory = (next: Category) => {
-    setCategory(next);
-    setSelectedKey(null);
-    setSearch("");
-    setStatusFilter("ALL");
-    setStudentFilter("ALL");
-    setStudentSearch("");
-    setNotice("");
-    setError("");
-  };
-
-  // ประเมินแทน (ใช้ได้ทั้งรายกิจกรรม และแบบเหมาทุกกิจกรรมที่ยังไม่ประเมิน)
   const runBatchEvaluate = async (targets: EvalActivityRow[], label: string) => {
     const valid = targets.filter((a) => a.pendingCount > 0 && a.saveTarget !== null);
     if (!valid.length || saving) return;
@@ -266,8 +309,8 @@ export default function EvaluationSummaryPage() {
       const rows = [
         [
           "ที่",
-          "ชื่อกิจกรรม",
-          ...(meta.showAdvisor ? ["ชื่อครูที่ปรึกษาชุมนุม"] : []),
+          meta.activityCol,
+          ...(meta.showAdvisor ? [meta.advisorCol] : []),
           "จำนวนนักเรียน",
           "ผ",
           "มผ",
@@ -302,7 +345,7 @@ export default function EvaluationSummaryPage() {
 
   return (
     <div className="w-full space-y-4 text-slate-900">
-      {/* ส่วนหัว + เลือกปี/เทอม + แท็บ 3 หมวด */}
+      {/* ส่วนหัว */}
       <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 md:p-6 print:hidden">
         <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
           <div>
@@ -380,7 +423,7 @@ export default function EvaluationSummaryPage() {
                 <button
                   key={cat}
                   type="button"
-                  onClick={() => switchCategory(cat)}
+                  onClick={() => applyCategoryChange(cat, true)}
                   className={`rounded-xl px-4 py-2.5 text-sm font-bold transition-all ${
                     active ? m.activeTab : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                   }`}
@@ -401,7 +444,7 @@ export default function EvaluationSummaryPage() {
                   `ทุกกิจกรรมที่ยังไม่ประเมินในหมวด${meta.label}`,
                 )
               }
-              className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
+              className="whitespace-nowrap rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-50"
             >
               {saving
                 ? "กำลังบันทึกประเมินแทน..."
@@ -444,7 +487,7 @@ export default function EvaluationSummaryPage() {
               <p className="text-xs text-slate-600">
                 {meta.showAdvisor && (
                   <>
-                    ครูที่ปรึกษา: <strong>{selectedActivity.advisorName}</strong> ·{" "}
+                    {meta.advisorCol}: <strong>{selectedActivity.advisorName}</strong> ·{" "}
                   </>
                 )}
                 ปีการศึกษา {data?.year ?? "—"} ภาคเรียนที่ {semester} · ทั้งหมด{" "}
@@ -463,7 +506,7 @@ export default function EvaluationSummaryPage() {
                   onClick={() =>
                     void runBatchEvaluate([selectedActivity], selectedActivity.activityName)
                   }
-                  className="rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  className="whitespace-nowrap rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
                   ⚡ ประเมินแทนที่เหลือ ({selectedActivity.pendingCount} คน)
                 </button>
@@ -471,7 +514,7 @@ export default function EvaluationSummaryPage() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                className="whitespace-nowrap rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
               >
                 🖨️ พิมพ์รายชื่อ
               </button>
@@ -542,15 +585,15 @@ export default function EvaluationSummaryPage() {
                     )}
                     <td className="p-3.5 text-center">
                       {s.status === "PASS" ? (
-                        <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                        <span className="inline-flex whitespace-nowrap rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
                           ✓ ผ่าน (ผ)
                         </span>
                       ) : s.status === "FAIL" ? (
-                        <span className="inline-flex rounded-full bg-rose-100 px-3 py-1 text-xs font-extrabold text-rose-800">
+                        <span className="inline-flex whitespace-nowrap rounded-full bg-rose-100 px-3 py-1 text-xs font-extrabold text-rose-800">
                           ✕ ไม่ผ่าน (มผ)
                         </span>
                       ) : (
-                        <span className="inline-flex rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
+                        <span className="inline-flex whitespace-nowrap rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900">
                           ยังไม่ประเมิน
                         </span>
                       )}
@@ -598,8 +641,8 @@ export default function EvaluationSummaryPage() {
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
                 meta.showAdvisor
-                  ? "ค้นหาชื่อชุมนุม หรือ ชื่อครูที่ปรึกษา..."
-                  : "ค้นหาชื่อกิจกรรมหรือห้องเรียน..."
+                  ? `ค้นหา${meta.activityCol} หรือ ${meta.advisorCol}...`
+                  : `ค้นหา${meta.activityCol}...`
               }
               className="h-10 w-full max-w-sm rounded-xl border border-slate-300 px-3.5 text-sm outline-none focus:border-red-600"
             />
@@ -632,12 +675,16 @@ export default function EvaluationSummaryPage() {
 
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-left text-sm">
+              <table className="w-full min-w-[820px] table-fixed text-left text-sm">
                 <thead className="bg-slate-100 text-xs font-bold text-slate-700">
                   <tr>
-                    <th className="p-4">กิจกรรม</th>
-                    {meta.showAdvisor && <th className="p-4">ชื่อครูที่ปรึกษาชุมนุม</th>}
-                    <th className="w-28 p-4 text-center">จำนวนนักเรียน</th>
+                    <th className={meta.showAdvisor ? "w-[24%] p-4" : "w-[32%] p-4"}>
+                      {meta.activityCol}
+                    </th>
+                    {meta.showAdvisor && (
+                      <th className="w-[26%] p-4">{meta.advisorCol}</th>
+                    )}
+                    <th className="w-24 p-4 text-center">จำนวนนักเรียน</th>
                     <th className="w-16 p-4 text-center">ผ</th>
                     <th className="w-16 p-4 text-center">มผ</th>
                     <th className="w-24 p-4 text-center">ยังไม่ประเมิน</th>
@@ -661,9 +708,13 @@ export default function EvaluationSummaryPage() {
                   ) : (
                     filteredActivities.map((a) => (
                       <tr key={a.key} className="hover:bg-slate-50">
-                        <td className="p-4 font-bold text-slate-900">{a.activityName}</td>
+                        <td className="p-4 font-bold text-slate-900 break-words">
+                          {a.activityName}
+                        </td>
                         {meta.showAdvisor && (
-                          <td className="p-4 text-slate-700">{a.advisorName}</td>
+                          <td className="p-4 text-slate-700 break-words">
+                            {a.advisorName}
+                          </td>
                         )}
                         <td className="p-4 text-center font-semibold text-slate-800">
                           {a.studentCount}
@@ -680,7 +731,9 @@ export default function EvaluationSummaryPage() {
                               {a.pendingCount}
                             </span>
                           ) : (
-                            <span className="text-xs font-bold text-emerald-700">ครบแล้ว</span>
+                            <span className="whitespace-nowrap text-xs font-bold text-emerald-700">
+                              ครบแล้ว
+                            </span>
                           )}
                         </td>
                         <td className="p-4 text-center">
@@ -691,7 +744,7 @@ export default function EvaluationSummaryPage() {
                               setStudentFilter("ALL");
                               setStudentSearch("");
                             }}
-                            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                            className="whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
                           >
                             📋 แสดงรายชื่อ
                           </button>
@@ -702,12 +755,14 @@ export default function EvaluationSummaryPage() {
                               type="button"
                               disabled={saving}
                               onClick={() => void runBatchEvaluate([a], a.activityName)}
-                              className="rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-40"
+                              className="whitespace-nowrap rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-800 disabled:opacity-40"
                             >
                               ประเมินแทน
                             </button>
                           ) : (
-                            <span className="text-xs font-semibold text-slate-400">เรียบร้อย</span>
+                            <span className="whitespace-nowrap text-xs font-semibold text-slate-400">
+                              เรียบร้อย
+                            </span>
                           )}
                         </td>
                       </tr>
