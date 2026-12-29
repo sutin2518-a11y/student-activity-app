@@ -30,6 +30,7 @@ const menuGroups: MenuGroup[] = [
       { icon: "🚨", title: "ตรวจสอบตกหล่น & เสี่ยง มผ.", href: "/admin/risk-monitor" },
       { icon: "🔍", title: "ตรวจสอบนักเรียนรายบุคคล", href: "/admin/student-lookup" },
       { icon: "📈", title: "สรุปผลทุกกิจกรรม / สิ้นภาคเรียน", href: "/admin/activity-summaries" },
+      { icon: "✅", title: "สรุปผลและประเมินกิจกรรมแทนครู", href: "/admin/evaluation-summary" },
     ],
   },
   {
