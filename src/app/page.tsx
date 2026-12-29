@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { activityPath, destinations, roles, sections, type Role } from "@/lib/sa-home";
 import { useSaHome } from "@/hooks/useSaHome";
 import { useSaActivityStats } from "@/hooks/useSaActivityStats";
+import RegistrationQuickLinks from "@/components/student/RegistrationQuickLinks";
 
 export default function HomePage() {
   const { account, total, refresh, asOf, stale } = useSaHome();
@@ -29,6 +30,7 @@ export default function HomePage() {
     ? { key: "guidance", title: "งานแนะแนว", image: "guidance", icon: "🧭", bg: "bg-amber-700", text: "text-amber-700", action: "อยู่ระหว่างเตรียมระบบ", href: "/student/guidance" }
     : { key: "portal", title: "ห้องเรียนของฉัน", image: "guidance", icon: "🏫", bg: "bg-amber-700", text: "text-amber-700", action: "ดูรายชื่อนักเรียนในที่ปรึกษา", href: account?.role ? "/teacher/my-class" : "/login?activity=teacher.my-class" };
   const items = [...cards, extra];
+
   function describeAdminActivity(key: string): [string, string] {
     if (!activityStats) {
       return [statsLoading ? "กำลังโหลดสถิติ…" : "สถิติยังไม่พร้อม", "โปรดกดลองใหม่เมื่อข้อมูลพร้อม"];
@@ -57,9 +59,10 @@ export default function HomePage() {
       window.location.replace("/");
     } catch { setError("ออกจากระบบไม่สำเร็จ กรุณาลองใหม่"); setBusy(false); }
   }
+
   const identity = (
     <div aria-live="polite" className="flex max-w-full items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-md">
-      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-red-50 font-black text-red-800">{account?.name?.slice(0,1) || "👤"}</span>
+      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-red-50 font-black text-red-800">{account?.name?.slice(0, 1) || "👤"}</span>
       <div className="min-w-0 flex-1">
         <p className="max-w-60 truncate font-bold" title={account?.name}>{account === undefined ? <span role="status" aria-label="กำลังเปิดบัญชี" className="inline-block h-3 w-24 rounded bg-slate-200" /> : account?.name || "ผู้เยี่ยมชมทั่วไป"}</p>
         {account && <p className="text-[11px] text-slate-600">{account.role ? roles[account.role] + (account.note ? " · " + account.note : "") : account.note}</p>}
@@ -68,21 +71,23 @@ export default function HomePage() {
       {account && <button disabled={busy} onClick={logout} className="shrink-0 py-2 font-semibold text-red-800 hover:underline">ออกจากระบบ</button>}
     </div>
   );
+
   const menu = <>
-    <Link href="/" onClick={()=>setOpen(false)} className="rounded-lg bg-red-800 px-4 py-2 text-white">หน้าหลัก</Link>
+    <Link href="/" onClick={() => setOpen(false)} className="rounded-lg bg-red-800 px-4 py-2 text-white">หน้าหลัก</Link>
     {items.map(i => <Link prefetch={false} key={i.key} href={i.href} className="rounded-lg px-3 py-2 hover:bg-slate-100">
       <span className="block text-[10px] text-slate-500">{roles[role]}</span>{i.icon} {i.title}
     </Link>)}
     <Link prefetch={false} href="/rotc" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-green-900">🛡️ นักศึกษาวิชาทหาร นศท.</Link>
     <Link prefetch={false} href="/group-sports" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">🏆 กีฬากลุ่มจังหวัดพะเยา</Link>
-    <a href="#news" onClick={()=>setOpen(false)} className="px-3 py-2">ข่าวประชาสัมพันธ์</a>
-    <a href="#calendar" onClick={()=>setOpen(false)} className="px-3 py-2">ปฏิทินกิจกรรม</a>
+    <a href="#news" onClick={() => setOpen(false)} className="px-3 py-2">ข่าวประชาสัมพันธ์</a>
+    <a href="#calendar" onClick={() => setOpen(false)} className="px-3 py-2">ปฏิทินกิจกรรม</a>
   </>;
+
   return (
     <div className="min-h-screen bg-slate-100 font-sans text-slate-800 pb-10 relative overflow-x-hidden">
-      {open && <div className="fixed inset-0 z-50 bg-black/60" onClick={()=>setOpen(false)} onKeyDown={e=>{if(e.key==="Escape")setOpen(false)}}>
-        <nav aria-label="เมนูทั้งหมด" className="flex h-full w-72 flex-col gap-2 overflow-y-auto bg-white p-4 text-sm font-bold shadow-xl" onClick={e=>e.stopPropagation()}>
-          <button autoFocus onClick={()=>setOpen(false)} className="p-3 text-right text-red-800">ปิดเมนู ×</button>
+      {open && <div className="fixed inset-0 z-50 bg-black/60" onClick={() => setOpen(false)} onKeyDown={e => { if (e.key === "Escape") setOpen(false); }}>
+        <nav aria-label="เมนูทั้งหมด" className="flex h-full w-72 flex-col gap-2 overflow-y-auto bg-white p-4 text-sm font-bold shadow-xl" onClick={e => e.stopPropagation()}>
+          <button autoFocus onClick={() => setOpen(false)} className="p-3 text-right text-red-800">ปิดเมนู ×</button>
           <Link prefetch={false} href={portal} className="p-2">{account?.name || (account === null ? "เข้าสู่ระบบ" : "กำลังตรวจสอบ…")}</Link>
           {menu}
           {account && <button disabled={busy} onClick={logout} className="p-2 text-red-800">ออกจากระบบ</button>}
@@ -96,7 +101,7 @@ export default function HomePage() {
       {error && <p role="alert" className="bg-red-50 p-3 text-center text-red-900">{error}</p>}
       <nav aria-label="เมนูกิจกรรม" className="relative z-20 mx-auto mt-3 max-w-7xl px-3 md:-mt-4 md:px-4">
         <div className="flex items-center gap-1 overflow-x-auto whitespace-nowrap rounded-xl bg-white p-2 text-sm font-bold shadow-md">
-          <button aria-label="เปิดเมนูทั้งหมด" aria-expanded={open} onClick={()=>setOpen(true)} className="size-10 shrink-0 rounded-lg bg-slate-100 text-xl">☰</button>
+          <button aria-label="เปิดเมนูทั้งหมด" aria-expanded={open} onClick={() => setOpen(true)} className="size-10 shrink-0 rounded-lg bg-slate-100 text-xl">☰</button>
           {menu}
         </div>
       </nav>
@@ -105,10 +110,10 @@ export default function HomePage() {
           <div className="flex flex-wrap items-center gap-2">
             {account?.role ? <h2 className="font-bold text-red-800">เมนูสำหรับ{roles[role]}</h2> :
             <div role="group" aria-label="เลือกชุดเมนู" className="flex rounded-lg bg-slate-100 p-1 text-sm font-bold">
-              {(["student","teacher"] as const).map(r=><button key={r} aria-pressed={role===r} onClick={()=>setPreview(r)}
-                className={`rounded-md px-3 py-2 ${role===r ? "bg-red-800 text-white shadow" : "text-slate-700"}`}>สำหรับ{roles[r]}</button>)}
+              {(["student", "teacher"] as const).map(r => <button key={r} aria-pressed={role === r} onClick={() => setPreview(r)}
+                className={`rounded-md px-3 py-2 ${role === r ? "bg-red-800 text-white shadow" : "text-slate-700"}`}>สำหรับ{roles[r]}</button>)}
             </div>}
-            {role==="admin" && <>
+            {role === "admin" && <>
               <Link href="/teacher" className="rounded-lg bg-red-50 p-2 text-sm text-red-800">เปิดเมนูครู</Link>
               <span className="text-xs text-slate-500">{activityStats?.year ? `สถิติปีการศึกษา ${activityStats.year}` : "สถิติกิจกรรม"}</span>
               <button type="button" onClick={retryStats} disabled={statsLoading} className="rounded-lg px-2 py-1 text-xs text-red-800 hover:bg-red-50 disabled:opacity-50" aria-label="โหลดสถิติการ์ดกิจกรรมใหม่">↻ สถิติ</button>
@@ -118,10 +123,14 @@ export default function HomePage() {
           <div className="hidden items-center gap-3 text-sm md:flex" aria-live="polite">
             <span className="text-slate-600">นักเรียนที่ใช้งานในทะเบียนกลาง</span>
             <strong className="text-lg">{total === undefined ? "กำลังโหลด…" : total === null ? "โหลดไม่ได้" : total.toLocaleString("en-US") + " คน"}</strong>
-            {asOf!==undefined && total!=null && <span className="text-xs text-slate-500">{stale?"อัปเดตไม่สำเร็จ ใช้ยอดเดิม ณ ":"ข้อมูล ณ "}{new Date(asOf).toLocaleTimeString("th-TH",{timeZone:"Asia/Bangkok"})}</span>}
+            {asOf !== undefined && total != null && <span className="text-xs text-slate-500">{stale ? "อัปเดตไม่สำเร็จ ใช้ยอดเดิม ณ " : "ข้อมูล ณ "}{new Date(asOf).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok" })}</span>}
             <button onClick={refresh} aria-label="โหลดข้อมูลใหม่" className="rounded-lg bg-slate-100 px-2 py-1 hover:bg-slate-200">{total === null ? "ลองใหม่" : "↻"}</button>
           </div>
         </div>
+
+        {/* ปุ่มลัดลงทะเบียนชุมนุม และเครื่องแบบ ม.1 หญิง (แสดงเฉพาะมุมมองนักเรียน) */}
+        {role === "student" && <RegistrationQuickLinks />}
+
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {items.map(item => {
             const pendingGuidance = role === "admin" && item.key === "guidance";
@@ -149,6 +158,7 @@ export default function HomePage() {
           })}
         </div>
         <Link prefetch={false} href="/rotc" className="flex flex-wrap items-center gap-4 rounded-2xl border border-green-200 bg-green-900 px-5 py-4 text-white shadow-sm hover:bg-green-950"><span className="text-3xl">🛡️</span><span className="min-w-0 flex-1"><strong className="block text-lg">ระบบนักศึกษาวิชาทหาร (นศท.)</strong><span className="text-sm text-green-100">ทะเบียน เช็กชื่อ จิตอาสา อนุมัติ ประเมินผล และสมุดพกดิจิทัล</span></span><span className="text-xl">→</span></Link>
+
         {/* 📰 2. คอลัมน์ด้านล่าง 3 ส่วน */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-2">
           {/* ข่าวประชาสัมพันธ์ */}
@@ -162,7 +172,7 @@ export default function HomePage() {
             <div className="space-y-3">
               {[
                 { type: "ประกาศ", color: "bg-red-600", text: "กำหนดการรับสมัครกิจกรรมชุมนุม ปีการศึกษา 2569", date: "12 ม.ค. 2569" },
-                { type: "ข่าวสาร", color: "bg-blue-500", text: "กิจกรรมจิตอาสา \"เชียงคำสะอาด เมืองน่าอยู่\"", date: "10 ม.ค. 2569" },
+                { type: "ข่าวสาร", color: "bg-blue-500", text: 'กิจกรรมจิตอาสา "เชียงคำสะอาด เมืองน่าอยู่"', date: "10 ม.ค. 2569" },
                 { type: "ประชาสัมพันธ์", color: "bg-emerald-500", text: "เปิดรับสมัครชมรมดนตรีสากล", date: "8 ม.ค. 2569" },
                 { type: "ประกาศ", color: "bg-red-600", text: "กำหนดการเข้าค่ายลูกเสือ - เนตรนารี ประจำปี 2569", date: "5 ม.ค. 2569" },
                 { type: "ข่าวสาร", color: "bg-orange-500", text: "แนะแนวการศึกษาต่อระดับอุดมศึกษา", date: "3 ม.ค. 2569" },
@@ -215,7 +225,7 @@ export default function HomePage() {
             <div className="grid grid-cols-2 gap-2 mb-4">
               {cards.slice(1).map(i => <Link key={i.key} prefetch={false} href={i.href} className="rounded-lg bg-blue-50 p-3 text-xs font-semibold text-blue-800">{i.icon} {i.title} · {roles[role]}</Link>)}
             </div>
-            <Link prefetch={false} href={portal} className="mt-auto group bg-gradient-to-r from-slate-800 to-slate-700 rounded-xl p-4 flex items-center justify-between text-white hover:from-slate-700 hover:to-slate-600 transition shadow-md">
+            <Link prefetch={false} href={portal} className="mt-auto group bg-linear-to-r from-slate-800 to-slate-700 rounded-xl p-4 flex items-center justify-between text-white hover:from-slate-700 hover:to-slate-600 transition shadow-md">
               <div>
                 <p className="font-bold text-sm">ร่วมกิจกรรม สร้างประสบการณ์</p>
                 <p className="text-xs text-slate-300 mt-1">พัฒนาตนเอง สู่อนาคตที่ดีกว่า</p>
@@ -237,7 +247,6 @@ export default function HomePage() {
           </nav>
         </div>
       </div>
-
     </div>
   );
 }
