@@ -39,6 +39,7 @@ const menuGroups: MenuGroup[] = [
     items: [
       { icon: "📚", title: "จัดการข้อมูลชุมนุม", href: "/admin/clubs" },
       { icon: "📨", title: "คำขอเข้าชุมนุม", href: "/admin/club-requests" },
+      { icon: "📊", title: "รายงานรายห้อง (ชุมนุม)", href: "/admin/room-registration?category=club" },
       { icon: "👥", title: "เช็คชื่อชุมนุม", href: "/teacher/club" },
       { icon: "📋", title: "ติดตามการเช็คชื่อชุมนุม", href: "/admin/club-attendance" },
       { icon: "✅", title: "ติดตามและประเมินชุมนุม", href: "/admin/club-evaluation" },
@@ -51,6 +52,7 @@ const menuGroups: MenuGroup[] = [
     defaultOpen: false,
     items: [
       { icon: "🎽", title: "จัดการทะเบียนเครื่องแบบ", href: "/admin/uniform" },
+      { icon: "📊", title: "รายงานรายห้อง (เครื่องแบบ)", href: "/admin/room-registration?category=uniform" },
       { icon: "📋", title: "เช็คชื่อเครื่องแบบ", href: "/teacher/uniform" },
       { icon: "📜", title: "ทะเบียนวุฒิครูผู้กำกับ", href: "/admin/uniform/qualifications" },
       { icon: "📥", title: "นำเข้าเครื่องแบบ (CSV)", href: "/admin/uniform-import" },
@@ -62,6 +64,7 @@ const menuGroups: MenuGroup[] = [
     defaultOpen: false,
     items: [
       { icon: "🤝", title: "จัดการกิจกรรมจิตอาสา", href: "/admin/volunteer" },
+      { icon: "📊", title: "รายงานรายห้อง (เพื่อสังคมฯ)", href: "/admin/room-registration?category=social" },
       { icon: "🔎", title: "ตรวจสอบกิจกรรมจิตอาสา", href: "/teacher/volunteer" },
     ],
   },
@@ -73,7 +76,7 @@ const menuGroups: MenuGroup[] = [
       { icon: "🛡️", title: "ระบบนักศึกษาวิชาทหาร (นศท.)", href: "/rotc" },
     ],
   },
-    {
+  {
     id: "settings",
     title: "ตั้งค่าและทะเบียนกลาง",
     defaultOpen: false,
@@ -93,9 +96,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [isOpen, setIsOpen] = useState(true);
   const [pendingClubRequests, setPendingClubRequests] = useState(0);
   const [authStatus, setAuthStatus] = useState<"checking" | "authorized" | "denied">("checking");
+  const [activeCategory, setActiveCategory] = useState<string>("club");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(menuGroups.map((g) => [g.id, Boolean(g.defaultOpen)]))
   );
+
+  // ซิงก์หมวดหมู่รายงานรายห้องจาก URL สำหรับไฮไลต์และกางกลุ่มเมนูให้ตรงหมวด
+  useEffect(() => {
+    const syncCategory = () => {
+      const cat = new URLSearchParams(window.location.search).get("category");
+      setActiveCategory(cat || "club");
+    };
+    syncCategory();
+    window.addEventListener("popstate", syncCategory);
+    return () => window.removeEventListener("popstate", syncCategory);
+  }, [pathname]);
 
   // Route Guard: ตรวจสอบสิทธิ์ผู้ดูแลระบบหลักก่อนแสดงหน้า /admin
   useEffect(() => {
@@ -198,11 +213,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
   }, [authStatus, pathname]);
 
-  const activeHref = [...allMenus]
-    .filter(
-      (menu) => pathname === menu.href || pathname.startsWith(menu.href + "/")
-    )
-    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  // คำนวณเมนูที่กำลังเปิดอยู่ (รองรับทั้ง path ปกติ และ query ?category=...)
+  const activeHref = (() => {
+    const queryMatch = allMenus.find((menu) => {
+      if (!menu.href.includes("?")) return false;
+      const [basePath, query] = menu.href.split("?");
+      const cat = new URLSearchParams(query).get("category") || "club";
+      return pathname === basePath && activeCategory === cat;
+    });
+    if (queryMatch) return queryMatch.href;
+
+    return [...allMenus]
+      .filter((menu) => !menu.href.includes("?"))
+      .filter(
+        (menu) => pathname === menu.href || pathname.startsWith(menu.href + "/")
+      )
+      .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  })();
 
   // กางกลุ่มที่มีเมนูที่กำลังเปิดอยู่โดยอัตโนมัติ
   useEffect(() => {
@@ -247,6 +274,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         title={menu.title}
         aria-label={menu.title}
         aria-current={isActive ? "page" : undefined}
+        onClick={() => {
+          if (menu.href.includes("?category=")) {
+            const cat = new URLSearchParams(menu.href.split("?")[1]).get("category");
+            if (cat) {
+              setActiveCategory(cat);
+              window.dispatchEvent(new CustomEvent("sa-room-category-change", { detail: cat }));
+            }
+          }
+        }}
         className={`relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
           !isOpen ? "justify-center" : ""
         } ${
