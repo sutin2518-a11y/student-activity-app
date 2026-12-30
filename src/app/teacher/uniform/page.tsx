@@ -1,3 +1,4 @@
+// src/app/teacher/uniform/page.tsx
 "use client";
 
 import { useState, useEffect, useRef } from "react";
@@ -7,6 +8,22 @@ import Swal from "sweetalert2";
 import { supabase } from "@/lib/supabase";
 
 const VALID_STATUSES = new Set(["มา", "ลา", "ป่วย", "ขาด"]);
+const EMPTY_LEVEL = "__EMPTY__";
+
+const toLevelKey = (v: string | null | undefined) => {
+  const s = String(v ?? "").trim();
+  return s ? s : EMPTY_LEVEL;
+};
+
+const formatLevelOption = (k: string) =>
+  k === EMPTY_LEVEL || k === "EMPTY" || k === "-" ? "ไม่ระบุ" : k;
+
+const sortLevelKeys = (keys: string[]) =>
+  Array.from(new Set(keys)).sort((a, b) => {
+    if (a === EMPTY_LEVEL) return 1;
+    if (b === EMPTY_LEVEL) return -1;
+    return a.localeCompare(b, "th", { numeric: true });
+  });
 
 type RosterIssue = {
   rowId: string;
@@ -109,7 +126,9 @@ export default function TeacherUniformPage() {
   const [manageAction, setManageAction] = useState<"create" | "update" | "delete">("create");
   const [manageRow, setManageRow] = useState<RosterIssue | null>(null);
   const [manageCode, setManageCode] = useState("");
-  const [manageUnit, setManageUnit] = useState("");
+  const [manageL1, setManageL1] = useState("");
+  const [manageL2, setManageL2] = useState("");
+  const [manageL3, setManageL3] = useState("");
   const [manageReason, setManageReason] = useState("");
   const [manageBusy, setManageBusy] = useState(false);
   const [duplicateCollapsed, setDuplicateCollapsed] = useState(0);
@@ -375,6 +394,9 @@ export default function TeacherUniformPage() {
     setSelectedL3("ALL");
     setManageOpen(false);
     setManageRow(null);
+    setManageL1("");
+    setManageL2("");
+    setManageL3("");
     setSessionRevision(0);
     setSavedAt(null);
     setDirty(false);
@@ -557,6 +579,74 @@ export default function TeacherUniformPage() {
       )
     : [];
 
+  // ตัวเลือกสังกัดแบบแยก 2–3 ช่องสำหรับฟอร์มจัดการทะเบียน (Cascading)
+  const hasManageL3 =
+    Boolean(levelLabels.l3) && unitOptions.some((u) => toLevelKey(u.level_3) !== EMPTY_LEVEL);
+  const manageL1Options = sortLevelKeys(unitOptions.map((u) => toLevelKey(u.level_1)));
+  const manageL2Options = manageL1
+    ? sortLevelKeys(
+        unitOptions
+          .filter((u) => toLevelKey(u.level_1) === manageL1)
+          .map((u) => toLevelKey(u.level_2))
+      )
+    : [];
+  const manageL3Options =
+    hasManageL3 && manageL1 && manageL2
+      ? sortLevelKeys(
+          unitOptions
+            .filter(
+              (u) => toLevelKey(u.level_1) === manageL1 && toLevelKey(u.level_2) === manageL2
+            )
+            .map((u) => toLevelKey(u.level_3))
+        )
+      : [];
+
+  const selectedManageUnit: UnitChoice | null =
+    unitOptions.find(
+      (u) =>
+        toLevelKey(u.level_1) === manageL1 &&
+        toLevelKey(u.level_2) === manageL2 &&
+        (!hasManageL3 || toLevelKey(u.level_3) === manageL3)
+    ) ?? null;
+
+  function handleManageL1Change(nextL1: string) {
+    setManageL1(nextL1);
+    const nextL2Opts = nextL1
+      ? sortLevelKeys(
+          unitOptions
+            .filter((u) => toLevelKey(u.level_1) === nextL1)
+            .map((u) => toLevelKey(u.level_2))
+        )
+      : [];
+    const autoL2 = nextL2Opts.length === 1 ? nextL2Opts[0] : "";
+    setManageL2(autoL2);
+
+    if (hasManageL3 && nextL1 && autoL2) {
+      const nextL3Opts = sortLevelKeys(
+        unitOptions
+          .filter((u) => toLevelKey(u.level_1) === nextL1 && toLevelKey(u.level_2) === autoL2)
+          .map((u) => toLevelKey(u.level_3))
+      );
+      setManageL3(nextL3Opts.length === 1 ? nextL3Opts[0] : "");
+    } else {
+      setManageL3("");
+    }
+  }
+
+  function handleManageL2Change(nextL2: string) {
+    setManageL2(nextL2);
+    if (hasManageL3 && manageL1 && nextL2) {
+      const nextL3Opts = sortLevelKeys(
+        unitOptions
+          .filter((u) => toLevelKey(u.level_1) === manageL1 && toLevelKey(u.level_2) === nextL2)
+          .map((u) => toLevelKey(u.level_3))
+      );
+      setManageL3(nextL3Opts.length === 1 ? nextL3Opts[0] : "");
+    } else {
+      setManageL3("");
+    }
+  }
+
   const displayedStudents = students.filter((s) => {
     if (selectedL1 !== "ALL" && s.level_1 !== selectedL1) return false;
     if (selectedL2 !== "ALL" && s.level_2 !== selectedL2) return false;
@@ -594,24 +684,79 @@ export default function TeacherUniformPage() {
     setManageRow(row);
     setManageCode(row?.studentCode || "");
     setManageReason("");
-    const current = row
-      ? { level_1: row.level_1 || null, level_2: row.level_2 || null, level_3: row.level_3 || null }
-      : null;
-    const currentKey = current ? JSON.stringify(current) : "";
-    setManageUnit(
-      currentKey && unitOptions.some((u) => JSON.stringify(u) === currentKey)
-        ? currentKey
-        : unitOptions[0]
-        ? JSON.stringify(unitOptions[0])
-        : ""
-    );
+
+    // เติมสังกัดตั้งต้น: กรณีแก้ไขดึงจากนักเรียนเดิม, กรณีเพิ่มใหม่ดึงจากตัวกรองด้านบน (ถ้ากรองไว้)
+    if (row) {
+      const r1 = toLevelKey(row.level_1);
+      const r2 = toLevelKey(row.level_2);
+      const r3 = toLevelKey(row.level_3);
+      const exact = unitOptions.find(
+        (u) =>
+          toLevelKey(u.level_1) === r1 &&
+          toLevelKey(u.level_2) === r2 &&
+          (!hasManageL3 || toLevelKey(u.level_3) === r3)
+      );
+      if (exact) {
+        setManageL1(toLevelKey(exact.level_1));
+        setManageL2(toLevelKey(exact.level_2));
+        setManageL3(hasManageL3 ? toLevelKey(exact.level_3) : "");
+        return;
+      }
+    }
+
+    if (action === "create" && selectedL1 !== "ALL") {
+      const f1 = toLevelKey(selectedL1);
+      if (manageL1Options.includes(f1)) {
+        const f2Opts = sortLevelKeys(
+          unitOptions
+            .filter((u) => toLevelKey(u.level_1) === f1)
+            .map((u) => toLevelKey(u.level_2))
+        );
+        const f2 =
+          selectedL2 !== "ALL" && f2Opts.includes(toLevelKey(selectedL2))
+            ? toLevelKey(selectedL2)
+            : f2Opts.length === 1
+            ? f2Opts[0]
+            : "";
+        let f3 = "";
+        if (hasManageL3 && f2) {
+          const f3Opts = sortLevelKeys(
+            unitOptions
+              .filter((u) => toLevelKey(u.level_1) === f1 && toLevelKey(u.level_2) === f2)
+              .map((u) => toLevelKey(u.level_3))
+          );
+          f3 =
+            selectedL3 !== "ALL" && f3Opts.includes(toLevelKey(selectedL3))
+              ? toLevelKey(selectedL3)
+              : f3Opts.length === 1
+              ? f3Opts[0]
+              : "";
+        }
+        setManageL1(f1);
+        setManageL2(f2);
+        setManageL3(f3);
+        return;
+      }
+    }
+
+    if (unitOptions.length === 1) {
+      setManageL1(toLevelKey(unitOptions[0].level_1));
+      setManageL2(toLevelKey(unitOptions[0].level_2));
+      setManageL3(hasManageL3 ? toLevelKey(unitOptions[0].level_3) : "");
+    } else if (manageL1Options.length === 1) {
+      handleManageL1Change(manageL1Options[0]);
+    } else {
+      setManageL1("");
+      setManageL2("");
+      setManageL3("");
+    }
   }
 
   async function commitRosterChange() {
     if (!selectedActivity || manageBusy || saving || loading || dirty || manageReason.trim().length < 10) return;
     if (manageAction !== "create" && !manageRow) return;
-    if (manageAction !== "delete" && !manageUnit) return;
-    const unit = manageAction === "delete" ? {} : JSON.parse(manageUnit);
+    if (manageAction !== "delete" && !selectedManageUnit) return;
+    const unit = manageAction === "delete" ? {} : selectedManageUnit;
     const confirmed = await Swal.fire({
       icon: "warning",
       title: "ยืนยันแก้ไขทะเบียนเครื่องแบบ",
@@ -1081,44 +1226,102 @@ export default function TeacherUniformPage() {
                       </div>
                     )}
 
-                    <div className="grid gap-2 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2">
+                    <div className="grid gap-3 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2">
                       <div className="text-xs font-bold sm:col-span-2">
                         {manageAction === "create"
                           ? "เพิ่มรายการใหม่"
                           : manageAction === "update"
-                          ? "แก้ไขสังกัด"
+                          ? `แก้ไขสังกัด${manageRow?.displayName ? ` · ${manageRow.displayName}` : ""}`
                           : "ลบรายการที่ไม่มีประวัติเช็กชื่อ"}
                       </div>
-                      <label className="block text-xs font-bold text-slate-700">
+
+                      <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
                         รหัสนักเรียน
                         <input
                           inputMode="numeric"
                           value={manageCode}
                           disabled={manageAction !== "create" || manageBusy}
                           onChange={(e) => setManageCode(e.target.value)}
-                          className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
+                          className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 disabled:bg-slate-100 sm:max-w-xs"
                           placeholder="เช่น 32556"
                           maxLength={13}
                         />
                       </label>
+
+                      {/* ตัวเลือกสังกัดแบบแยก 2–3 ช่อง */}
                       {manageAction !== "delete" && (
-                        <label className="block text-xs font-bold text-slate-700">
-                          สังกัดกลุ่ม/กอง/หมู่
-                          <select
-                            aria-label="เลือกสังกัดที่จะบันทึก"
-                            value={manageUnit}
-                            onChange={(e) => setManageUnit(e.currentTarget.value)}
-                            className="mt-1 min-h-10 w-full touch-manipulation rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"
+                        <div className="space-y-1.5 sm:col-span-2">
+                          <span className="block text-xs font-bold text-slate-700">
+                            สังกัด ({levelLabels.l1} / {levelLabels.l2}
+                            {hasManageL3 ? ` / ${levelLabels.l3}` : ""})
+                          </span>
+                          <div
+                            className={`grid grid-cols-1 gap-2 ${
+                              hasManageL3 ? "sm:grid-cols-3" : "sm:grid-cols-2"
+                            }`}
                           >
-                            <option value="">— เลือกสังกัด —</option>
-                            {unitOptions.map((u, i) => (
-                              <option key={i} value={JSON.stringify(u)}>
-                                {[u.level_1, u.level_2, u.level_3].map((v) => v || "ไม่ระบุ").join(" / ")}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                            <select
+                              aria-label={`เลือก${levelLabels.l1}ที่จะบันทึก`}
+                              value={manageL1}
+                              disabled={manageBusy}
+                              onChange={(e) => handleManageL1Change(e.currentTarget.value)}
+                              className="min-h-10 w-full touch-manipulation rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 disabled:opacity-50"
+                            >
+                              <option value="">— เลือก{levelLabels.l1} —</option>
+                              {manageL1Options.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {formatLevelOption(opt)}
+                                </option>
+                              ))}
+                            </select>
+
+                            <select
+                              aria-label={`เลือก${levelLabels.l2}ที่จะบันทึก`}
+                              value={manageL2}
+                              disabled={manageBusy || !manageL1}
+                              onChange={(e) => handleManageL2Change(e.currentTarget.value)}
+                              className="min-h-10 w-full touch-manipulation rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 disabled:bg-slate-100 disabled:opacity-60"
+                            >
+                              <option value="">— เลือก{levelLabels.l2} —</option>
+                              {manageL2Options.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {formatLevelOption(opt)}
+                                </option>
+                              ))}
+                            </select>
+
+                            {hasManageL3 && (
+                              <select
+                                aria-label={`เลือก${levelLabels.l3}ที่จะบันทึก`}
+                                value={manageL3}
+                                disabled={manageBusy || !manageL2}
+                                onChange={(e) => setManageL3(e.currentTarget.value)}
+                                className="min-h-10 w-full touch-manipulation rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 disabled:bg-slate-100 disabled:opacity-60"
+                              >
+                                <option value="">— เลือก{levelLabels.l3} —</option>
+                                {manageL3Options.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {formatLevelOption(opt)}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+                          {selectedManageUnit && (
+                            <p className="text-[11px] font-semibold text-emerald-800">
+                              ✓ สังกัดที่จะบันทึก:{" "}
+                              {[
+                                selectedManageUnit.level_1,
+                                selectedManageUnit.level_2,
+                                ...(hasManageL3 ? [selectedManageUnit.level_3] : []),
+                              ]
+                                .map((v) => v || "ไม่ระบุ")
+                                .join(" / ")}
+                            </p>
+                          )}
+                        </div>
                       )}
+
                       <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
                         เหตุผลการแก้ไข (อย่างน้อย 10 ตัวอักษร)
                         <textarea
@@ -1141,7 +1344,7 @@ export default function TeacherUniformPage() {
                           manageReason.trim().length < 10 ||
                           !manageCode ||
                           (manageAction !== "create" && !manageRow) ||
-                          (manageAction !== "delete" && !manageUnit)
+                          (manageAction !== "delete" && !selectedManageUnit)
                         }
                         className="min-h-11 rounded-lg bg-red-800 px-4 py-2 text-sm font-bold text-white disabled:bg-slate-300 disabled:text-slate-600 sm:col-span-2"
                       >

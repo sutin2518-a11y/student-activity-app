@@ -1,5 +1,6 @@
+// src/app/admin/uniform/UniformStudentRegistry.tsx
 "use client";
-import { SearchableSelect } from "@/components/sa/ClubChoicePicker";
+
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import Swal from "sweetalert2";
@@ -9,10 +10,10 @@ import {
   type Unit,
   type Operation,
   gradeKey,
-  unitKey,
   unitLabel,
   operationChoices,
 } from "@/lib/sa-uniform-students";
+
 type Audit = {
   name?: string;
   id: string;
@@ -24,6 +25,7 @@ type Audit = {
   reason: string;
   batch_id: string;
 };
+
 type Data = {
   students: Student[];
   units: Unit[];
@@ -32,30 +34,68 @@ type Data = {
   active: number;
   total: number;
 };
+
+const EMPTY_LEVEL = "__EMPTY__";
+
+function toLevelKey(v: string | null | undefined) {
+  const s = String(v ?? "").trim();
+  return s ? s : EMPTY_LEVEL;
+}
+
+function formatLevelOption(k: string) {
+  return k === EMPTY_LEVEL || k === "EMPTY" || k === "-" ? "ไม่ระบุ" : k;
+}
+
+function sortLevelKeys(keys: string[]) {
+  return Array.from(new Set(keys)).sort((a, b) => {
+    if (a === EMPTY_LEVEL) return 1;
+    if (b === EMPTY_LEVEL) return -1;
+    return a.localeCompare(b, "th", { numeric: true });
+  });
+}
+
+function getLevelLabels(activityName = "") {
+  const act = activityName.toLowerCase();
+  if (act.includes("ลูกเสือ") || act.includes("เนตรนารี")) {
+    return { l1: "กลุ่ม", l2: "กอง", l3: "หมู่" };
+  }
+  if (act.includes("ยุวกาชาด")) {
+    return { l1: "หมู่", l2: "กลุ่ม", l3: "หน่วย" };
+  }
+  if (act.includes("ประโยชน์") || act.includes("บำเพ็ญ")) {
+    return { l1: "หมวด", l2: "หมู่", l3: "" };
+  }
+  return { l1: "ระดับ 1", l2: "ระดับ 2", l3: "ระดับ 3" };
+}
+
 const field =
-    "rounded-xl border border-slate-300 bg-white p-2.5 text-sm w-full",
+    "rounded-xl border border-slate-300 bg-white p-2.5 text-sm w-full disabled:bg-slate-100 disabled:opacity-60",
   btn =
     "rounded-xl border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-40",
   primary =
     "rounded-xl bg-blue-700 text-white px-4 py-2.5 text-sm font-bold disabled:opacity-40";
+
 const labels = {
   READY: "พร้อมย้าย",
   MISSING: "ไม่มีสังกัด",
   MULTIPLE: "มีหลายแถว / รอตรวจ",
   MISMATCH: "ข้อมูลไม่ตรงทะเบียน",
 };
+
 const cardStyles = {
   READY: "border-emerald-200 text-emerald-800 hover:bg-emerald-50",
   MISSING: "border-amber-200 text-amber-800 hover:bg-amber-50",
   MULTIPLE: "border-red-200 text-red-800 hover:bg-red-50",
   MISMATCH: "border-slate-300 text-slate-700 hover:bg-slate-100",
 };
+
 const statusStyles = {
   READY: "bg-emerald-50 text-emerald-800",
   MISSING: "bg-amber-50 text-amber-800",
   MULTIPLE: "bg-red-50 text-red-800",
   MISMATCH: "bg-slate-100 text-slate-700",
 };
+
 function ScopeDetails({ student: s }: { student: Student }) {
   if (!s.scopes.length)
     return <span className="text-slate-500">ไม่มีสังกัด · 0 แถว</span>;
@@ -90,6 +130,7 @@ function ScopeDetails({ student: s }: { student: Student }) {
     </div>
   );
 }
+
 async function request(
   body?: unknown,
   path = "",
@@ -114,6 +155,7 @@ async function request(
   if (!res.ok) throw Error(out.error || "เกิดข้อผิดพลาด");
   return out;
 }
+
 export default function UniformStudentRegistry() {
   const [data, setData] = useState<Data | null>(null),
     [loading, setLoading] = useState(true),
@@ -121,15 +163,20 @@ export default function UniformStudentRegistry() {
     [error, setError] = useState(""),
     [query, setQuery] = useState(""),
     [picked, setPicked] = useState<Student[]>([]),
-    [target, setTarget] = useState(""),
+    [destActivity, setDestActivity] = useState(""),
+    [destL1, setDestL1] = useState(""),
+    [destL2, setDestL2] = useState(""),
+    [destL3, setDestL3] = useState(""),
     [reason, setReason] = useState(""),
     [status, setStatus] = useState("all"),
     [grade, setGrade] = useState(""),
     [mode, setMode] = useState("manage"),
     [operation, setOperation] = useState<Operation>("move");
+
   const resultsRef = useRef<HTMLDivElement>(null),
     scrollRef = useRef<HTMLDivElement>(null);
   const [reviewJump, setReviewJump] = useState(0);
+
   useEffect(() => {
     if (reviewJump > 0) {
       if (scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -139,6 +186,7 @@ export default function UniformStudentRegistry() {
       });
     }
   }, [reviewJump]);
+
   const [page, setPage] = useState(1),
     [room, setRoom] = useState(""),
     [audit, setAudit] = useState<Audit[]>([]);
@@ -150,10 +198,19 @@ export default function UniformStudentRegistry() {
   const selected = picked.map((s) => s.id);
   const force = useRef(false);
   const previousQuery = useRef("");
+
+  function clearTarget() {
+    setDestActivity("");
+    setDestL1("");
+    setDestL2("");
+    setDestL3("");
+  }
+
   function resetPage() {
     setPage(1);
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }
+
   function reviewStatus(next: Student["status"] | "all") {
     setMode("manage");
     setGrade("");
@@ -163,14 +220,16 @@ export default function UniformStudentRegistry() {
     resetPage();
     setReviewJump((n) => n + 1);
   }
+
   function load() {
     force.current = true;
     setPicked([]);
-    setTarget("");
+    clearTarget();
     setQuery("");
     resetPage();
     setTick((t) => t + 1);
   }
+
   useEffect(() => {
     const ctrl = new AbortController();
     const delay =
@@ -214,7 +273,7 @@ export default function UniformStudentRegistry() {
           setData(null);
           setAudit([]);
           setPicked([]);
-          setTarget("");
+          clearTarget();
           setError(e instanceof Error ? e.message : "โหลดไม่สำเร็จ");
         }
       } finally {
@@ -229,15 +288,79 @@ export default function UniformStudentRegistry() {
       ctrl.abort();
     };
   }, [key, mode, grade, status, room, query, page]);
+
   const visible: Student[] = current ? (data?.students ?? []) : [];
   const options = operationChoices(operation, picked, data?.units ?? []);
-  const dest = options.find((u) => unitKey(u) === target);
+
+  // ตัวเลือกปลายทางแบบแยกช่อง (Cascading: กิจกรรม -> l1 -> l2 -> l3)
+  const activityOptions = Array.from(
+    new Set(options.map((u) => u.activity).filter(Boolean)),
+  ).sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
+
+  const effectiveActivity =
+    activityOptions.length === 1
+      ? activityOptions[0]
+      : activityOptions.includes(destActivity)
+        ? destActivity
+        : "";
+
+  const unitsByActivity = effectiveActivity
+    ? options.filter((u) => u.activity === effectiveActivity)
+    : [];
+
+  const levelLabels = getLevelLabels(effectiveActivity);
+  const hasL3 =
+    Boolean(levelLabels.l3) &&
+    unitsByActivity.some((u) => toLevelKey(u.l3) !== EMPTY_LEVEL);
+
+  const l1Options = sortLevelKeys(unitsByActivity.map((u) => toLevelKey(u.l1)));
+  const effectiveL1 =
+    l1Options.length === 1
+      ? l1Options[0]
+      : l1Options.includes(destL1)
+        ? destL1
+        : "";
+
+  const unitsByL1 = effectiveL1
+    ? unitsByActivity.filter((u) => toLevelKey(u.l1) === effectiveL1)
+    : [];
+
+  const l2Options = sortLevelKeys(unitsByL1.map((u) => toLevelKey(u.l2)));
+  const effectiveL2 =
+    l2Options.length === 1
+      ? l2Options[0]
+      : l2Options.includes(destL2)
+        ? destL2
+        : "";
+
+  const unitsByL2 = effectiveL2
+    ? unitsByL1.filter((u) => toLevelKey(u.l2) === effectiveL2)
+    : [];
+
+  const l3Options =
+    hasL3 && effectiveL2
+      ? sortLevelKeys(unitsByL2.map((u) => toLevelKey(u.l3)))
+      : [];
+  const effectiveL3 = !hasL3
+    ? ""
+    : l3Options.length === 1
+      ? l3Options[0]
+      : l3Options.includes(destL3)
+        ? destL3
+        : "";
+
+  const dest =
+    effectiveActivity && effectiveL1 && effectiveL2 && (!hasL3 || effectiveL3)
+      ? unitsByL2.find((u) => !hasL3 || toLevelKey(u.l3) === effectiveL3)
+      : undefined;
+
   const actionLabel =
     operation === "assign"
       ? "เพิ่มสังกัด"
       : operation === "change"
         ? "เปลี่ยนกิจกรรม"
         : "ย้ายหน่วย";
+
   function choose(id: string) {
     if (!id) return;
     if (selected.includes(id)) return;
@@ -252,9 +375,10 @@ export default function UniformStudentRegistry() {
       setQuery("");
       resetPage();
     }
-    setTarget("");
+    clearTarget();
     setError("");
   }
+
   async function save() {
     if (
       !dest ||
@@ -296,6 +420,7 @@ export default function UniformStudentRegistry() {
       setBusy(false);
     }
   }
+
   return (
     <div className="space-y-4">
       <div className="flex gap-2 flex-wrap items-center">
@@ -393,7 +518,7 @@ export default function UniformStudentRegistry() {
                       onClick={() => {
                         setOperation(op);
                         setPicked([]);
-                        setTarget("");
+                        clearTarget();
                         setQuery("");
                         setReason("");
                         resetPage();
@@ -474,7 +599,7 @@ export default function UniformStudentRegistry() {
                     disabled={busy}
                     onClick={() => {
                       setPicked([]);
-                      setTarget("");
+                      clearTarget();
                       setQuery("");
                     }}
                   >
@@ -510,7 +635,7 @@ export default function UniformStudentRegistry() {
                       disabled={busy}
                       onClick={() => {
                         setPicked((old) => old.filter((x) => x.id !== s.id));
-                        setTarget("");
+                        clearTarget();
                       }}
                     >
                       นำออก
@@ -519,28 +644,120 @@ export default function UniformStudentRegistry() {
                 ))}
                 {picked.length > 0 && (
                   <>
-                    <label className="block text-sm font-semibold">
-                      กลุ่ม กอง หมู่ปลายทาง
-                      <SearchableSelect
-                        label="หน่วยปลายทาง"
-                        items={[
-                          { value: "", label: "— เลือกหน่วยปลายทาง —" },
-                          ...options.map((u) => ({
-                            value: unitKey(u),
-                            label: `${u.activity} ม.${u.grade} · ${unitLabel(u)}`,
-                          })),
-                        ]}
-                        value={target}
-                        onChange={(next) => setTarget(next)}
-                        disabled={!options.length || busy}
-                      />
-                    </label>
-                    {!options.length && (
-                      <p className="text-sm text-amber-800">
-                        ไม่พบปลายทางที่ใช้ร่วมกันได้ ตรวจประเภทการดำเนินการ ระดับชั้น
-                        สังกัดซ้ำ หรือประวัติเดิม
-                      </p>
-                    )}
+                    <div className="space-y-2">
+                      <div className="text-sm font-semibold text-slate-800">
+                        สังกัดปลายทาง
+                        {effectiveActivity && (
+                          <span className="ml-2 text-xs font-normal text-slate-600">
+                            ({effectiveActivity} ม.{unitsByActivity[0]?.grade ?? picked[0]?.grade})
+                          </span>
+                        )}
+                      </div>
+
+                      {options.length > 0 ? (
+                        <>
+                          <div
+                            className={`grid grid-cols-1 gap-2 ${
+                              activityOptions.length > 1
+                                ? hasL3
+                                  ? "sm:grid-cols-4"
+                                  : "sm:grid-cols-3"
+                                : hasL3
+                                  ? "sm:grid-cols-3"
+                                  : "sm:grid-cols-2"
+                            }`}
+                          >
+                            {activityOptions.length > 1 && (
+                              <select
+                                aria-label="เลือกกิจกรรมปลายทาง"
+                                className={field}
+                                value={effectiveActivity}
+                                disabled={busy}
+                                onChange={(e) => {
+                                  setDestActivity(e.target.value);
+                                  setDestL1("");
+                                  setDestL2("");
+                                  setDestL3("");
+                                }}
+                              >
+                                <option value="">— เลือกประเภทกิจกรรม —</option>
+                                {activityOptions.map((act) => (
+                                  <option key={act} value={act}>
+                                    {act}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+
+                            <select
+                              aria-label={`เลือก${levelLabels.l1}ปลายทาง`}
+                              className={field}
+                              value={effectiveL1}
+                              disabled={busy || !effectiveActivity}
+                              onChange={(e) => {
+                                setDestL1(e.target.value);
+                                setDestL2("");
+                                setDestL3("");
+                              }}
+                            >
+                              <option value="">— เลือก{levelLabels.l1} —</option>
+                              {l1Options.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {formatLevelOption(opt)}
+                                </option>
+                              ))}
+                            </select>
+
+                            <select
+                              aria-label={`เลือก${levelLabels.l2}ปลายทาง`}
+                              className={field}
+                              value={effectiveL2}
+                              disabled={busy || !effectiveL1}
+                              onChange={(e) => {
+                                setDestL2(e.target.value);
+                                setDestL3("");
+                              }}
+                            >
+                              <option value="">— เลือก{levelLabels.l2} —</option>
+                              {l2Options.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {formatLevelOption(opt)}
+                                </option>
+                              ))}
+                            </select>
+
+                            {hasL3 && (
+                              <select
+                                aria-label={`เลือก${levelLabels.l3}ปลายทาง`}
+                                className={field}
+                                value={effectiveL3}
+                                disabled={busy || !effectiveL2}
+                                onChange={(e) => setDestL3(e.target.value)}
+                              >
+                                <option value="">— เลือก{levelLabels.l3} —</option>
+                                {l3Options.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {formatLevelOption(opt)}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
+                          </div>
+
+                          {dest && (
+                            <p className="text-xs font-semibold text-emerald-800">
+                              ✓ ปลายทางที่เลือก: {dest.activity} ม.{dest.grade} · {unitLabel(dest)}
+                            </p>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-sm text-amber-800">
+                          ไม่พบปลายทางที่ใช้ร่วมกันได้ ตรวจประเภทการดำเนินการ ระดับชั้น
+                          สังกัดซ้ำ หรือประวัติเดิม
+                        </p>
+                      )}
+                    </div>
+
                     <label className="block text-sm font-semibold">
                       เหตุผลการดำเนินการ
                       <input
