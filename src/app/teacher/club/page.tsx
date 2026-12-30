@@ -1,3 +1,4 @@
+// src/app/teacher/club/page.tsx
 "use client";
 
 import { saConfirm } from "@/lib/sa-dialog";
@@ -11,6 +12,7 @@ import { SearchableClubPicker } from "@/components/sa/ClubChoicePicker";
 import type { ClubAccessItem } from "@/lib/sa-club-access";
 
 type Status = "PRESENT" | "ABSENT" | "LEAVE" | "LATE";
+
 type Student = {
   student_id: string;
   full_name: string;
@@ -18,6 +20,7 @@ type Student = {
   classroom: string;
   no: number | string | null;
 };
+
 type Identity = {
   items: ClubAccessItem[];
   year: string;
@@ -26,6 +29,7 @@ type Identity = {
   review: number;
   today: string;
 };
+
 type Detail = {
   rows: Student[];
   marks: Record<string, Status>;
@@ -91,12 +95,14 @@ function ClubStatusSelect({
   name,
   selected,
   disabled,
+  compact = false,
   onChoose,
 }: {
   studentId: string;
   name: string;
   selected: Status | "";
   disabled: boolean;
+  compact?: boolean;
   onChoose: (id: string, status: Status) => void;
 }) {
   const colorClass =
@@ -119,7 +125,9 @@ function ClubStatusSelect({
         const val = e.currentTarget.value as Status;
         if (statuses.includes(val)) onChoose(studentId, val);
       }}
-      className={`min-h-10 w-full min-w-0 touch-manipulation rounded-md border px-1.5 py-1 text-base font-semibold disabled:opacity-50 lg:text-sm ${colorClass}`}
+      className={`min-h-10 w-full min-w-0 touch-manipulation rounded-md border px-1.5 py-1 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-50 ${
+        compact ? "text-xs" : "text-base lg:text-sm"
+      } ${colorClass}`}
     >
       <option value="" disabled>
         เลือก
@@ -267,10 +275,17 @@ export default function TeacherClubPage() {
 
   const rows = detail?.rows ?? [];
   const done = rows.filter((r) => Boolean(marks[r.student_id] && statuses.includes(marks[r.student_id]))).length;
+  const changedCount = detail
+    ? rows.filter((r) => marks[r.student_id] && marks[r.student_id] !== detail.marks[r.student_id]).length
+    : 0;
 
   async function save() {
     if (!detail || !selected || saveLock.current || done !== rows.length || !rows.length) return;
-    if (!(await saConfirm(`ยืนยันบันทึกการเช็กชื่อ ${rows.length} คน วันที่ ${date} ?`))) return;
+    const confirmText =
+      detail.revision > 0 && changedCount > 0
+        ? `ยืนยันอัปเดตการเช็กชื่อ (แก้ไข ${changedCount} คน · รวม ${rows.length} คน) วันที่ ${date} ?`
+        : `ยืนยันบันทึกการเช็กชื่อ ${rows.length} คน วันที่ ${date} ?`;
+    if (!(await saConfirm(confirmText))) return;
     saveLock.current = true;
     setSaving(true);
     setError("");
@@ -312,11 +327,13 @@ export default function TeacherClubPage() {
     router.push(href);
   }
 
+  const showFloatingBar = Boolean(selected && identity && detail && rows.length > 0);
+
   return (
     <main
       data-ckw-dirty={dirty}
       data-ckw-saving={saving}
-      className="min-h-screen bg-slate-50 p-2 text-slate-800 sm:p-4"
+      className="min-h-screen bg-slate-50 px-2 py-2 text-slate-800 sm:px-4 sm:py-3"
     >
       <div className="mx-auto max-w-4xl space-y-2">
         {/* ==================== HEADER / CONTROL BAR ==================== */}
@@ -343,7 +360,7 @@ export default function TeacherClubPage() {
                     const v = e.target.value;
                     if (v && (await canLeave())) void load(selected, v);
                   }}
-                  className="min-h-10 w-[124px] shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800"
+                  className="min-h-10 w-[122px] shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800"
                 />
               )}
 
@@ -353,7 +370,11 @@ export default function TeacherClubPage() {
                   aria-label="เมนูเพิ่มเติม"
                   aria-expanded={menuOpen}
                   onClick={() => setMenuOpen((prev) => !prev)}
-                  className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-lg font-bold text-slate-700 active:bg-slate-200"
+                  className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-lg font-bold active:bg-slate-200 ${
+                    menuOpen
+                      ? "border-rose-600 bg-rose-50 text-rose-900"
+                      : "border-slate-300 bg-slate-50 text-slate-700"
+                  }`}
                 >
                   {menuOpen ? "✕" : "☰"}
                   {Boolean(identity.review) && !menuOpen && (
@@ -363,12 +384,13 @@ export default function TeacherClubPage() {
               )}
             </div>
 
-            {identity && identity.items.length > 1 && (
+            {/* ถ้ามีหลายชุมนุมและยังไม่ได้เลือก แสดงช่องเลือกทันที; ถ้าเลือกแล้วซ่อนไว้ในเมนู ☰ */}
+            {identity && identity.items.length > 1 && !selected && (
               <div className="mt-2">
                 <SearchableClubPicker<ClubAccessItem>
                   key={identity.year + ":" + identity.teacherName}
                   items={identity.items}
-                  value={selected}
+                  value={null}
                   disabled={loading || saving}
                   allowClear={false}
                   clearOnType={false}
@@ -377,7 +399,7 @@ export default function TeacherClubPage() {
                   getSearchText={(c) => `${c.sourceTitle ?? ""} ${c.orderNo ?? ""}`}
                   getHint={(c) => (c.orderNo ? `#${c.orderNo}` : "")}
                   onChange={async (c) => {
-                    if (c && c.id !== selected?.id && (await canLeave())) {
+                    if (c && (await canLeave())) {
                       void load(c, date || identity.today);
                     }
                   }}
@@ -387,7 +409,7 @@ export default function TeacherClubPage() {
 
             {/* เมนู 3 ขีดของหน้าชุมนุม */}
             {menuOpen && identity && (
-              <div className="mt-2 space-y-1.5 border-t border-slate-100 pt-2 text-xs">
+              <div className="mt-2 space-y-2 border-t border-slate-100 pt-2 text-xs">
                 <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
                   <span className="truncate">
                     {identity.teacherName} · ปี {identity.year}
@@ -398,6 +420,31 @@ export default function TeacherClubPage() {
                     </span>
                   ) : null}
                 </div>
+
+                {identity.items.length > 1 && selected && (
+                  <div className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                    <span className="block font-bold text-slate-700">เปลี่ยนชุมนุม</span>
+                    <SearchableClubPicker<ClubAccessItem>
+                      key={identity.year + ":" + identity.teacherName + ":menu"}
+                      items={identity.items}
+                      value={selected}
+                      disabled={loading || saving}
+                      allowClear={false}
+                      clearOnType={false}
+                      getKey={(c) => c.id}
+                      getLabel={(c) => label(c, identity.items)}
+                      getSearchText={(c) => `${c.sourceTitle ?? ""} ${c.orderNo ?? ""}`}
+                      getHint={(c) => (c.orderNo ? `#${c.orderNo}` : "")}
+                      onChange={async (c) => {
+                        if (c && c.id !== selected.id && (await canLeave())) {
+                          setMenuOpen(false);
+                          void load(c, date || identity.today);
+                        }
+                      }}
+                    />
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
@@ -521,9 +568,15 @@ export default function TeacherClubPage() {
           </header>
         )}
 
-        {error && !detail && (
-          <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">
-            {error}
+        {error && (
+          <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+            ⚠️ {error}
+          </div>
+        )}
+
+        {notice && (
+          <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+            ✓ {notice}
           </div>
         )}
 
@@ -626,16 +679,24 @@ export default function TeacherClubPage() {
 
             {detail && (
               <>
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-slate-100 pb-2 text-xs">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-100 pb-2 text-xs">
                   <span className="font-extrabold text-slate-800">
                     {done}/{rows.length} คน
                   </span>
                   {statuses.map((s) => (
-                    <span key={s} className="text-slate-600">
-                      {labels[s]}{" "}
-                      <strong className="text-slate-900">
-                        {rows.filter((r) => marks[r.student_id] === s).length}
-                      </strong>
+                    <span
+                      key={s}
+                      className={
+                        s === "PRESENT"
+                          ? "font-semibold text-emerald-700"
+                          : s === "ABSENT"
+                          ? "font-semibold text-rose-700"
+                          : s === "LEAVE"
+                          ? "font-semibold text-amber-700"
+                          : "font-semibold text-blue-700"
+                      }
+                    >
+                      {labels[s]} {rows.filter((r) => marks[r.student_id] === s).length}
                     </span>
                   ))}
                   <button
@@ -655,130 +716,165 @@ export default function TeacherClubPage() {
                 )}
 
                 {isAppMode ? (
-                  /* โหมดแอปฯ มือถือ: ตาราง 1 คนต่อ 1 แถว + Dropdown เช็กชื่อ */
-                  <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-                    <table className="w-full min-w-[330px] table-fixed border-collapse text-left text-xs text-slate-800 sm:text-sm">
+                  /* โหมดแอปฯ มือถือ: พอดีจอ 100% ไม่ล้นขอบขวา (3 คอลัมน์) */
+                  <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                    <table className="w-full table-fixed border-collapse text-left text-xs text-slate-800">
                       <colgroup>
-                        <col className="w-[10%]" />
-                        <col className="w-[41%]" />
-                        <col className="w-[15%]" />
-                        <col className="w-[10%]" />
-                        <col className="w-[24%]" />
+                        <col className="w-9" />
+                        <col />
+                        <col className="w-[92px]" />
                       </colgroup>
-                      <thead className="sticky top-0 bg-slate-100 text-slate-800">
+                      <thead className="bg-slate-100 text-[11px] text-slate-700">
                         <tr className="border-b border-slate-200">
-                          <th className="px-1 py-2 text-center">ลำดับ</th>
-                          <th className="px-1.5 py-2 text-left">ชื่อ-สกุล</th>
-                          <th className="px-1 py-2 text-center">ชั้น/ห้อง</th>
-                          <th className="px-1 py-2 text-center">เลขที่</th>
+                          <th className="px-1 py-2 text-center">#</th>
+                          <th className="px-2 py-2 text-left">ชื่อ–สกุล</th>
                           <th className="px-1.5 py-2 text-center">เช็กชื่อ</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200">
-                        {rows.map((r, i) => (
-                          <tr key={r.student_id} className="align-middle odd:bg-white even:bg-slate-50">
-                            <td className="px-1 py-2 text-center font-semibold text-slate-600">{i + 1}</td>
-                            <td className="break-words px-1.5 py-2 font-semibold leading-snug text-slate-900">
-                              {r.full_name}
-                            </td>
-                            <td className="px-1 py-2 text-center text-[11px] text-slate-700">
-                              ม.{String(r.grade_level).replace(/^ม\.?\s*/, "")}/{r.classroom}
-                            </td>
-                            <td className="px-1 py-2 text-center text-xs text-slate-700">{r.no ?? "–"}</td>
-                            <td className="px-1.5 py-1.5 text-center">
-                              <ClubStatusSelect
-                                studentId={r.student_id}
-                                name={r.full_name}
-                                selected={marks[r.student_id] || ""}
-                                disabled={saving}
-                                onChoose={(id, st) => {
-                                  setMarks((old) => ({ ...old, [id]: st }));
-                                  setDirty(true);
-                                  setNotice("");
-                                }}
-                              />
-                            </td>
-                          </tr>
-                        ))}
+                        {rows.map((r, i) => {
+                          const isChanged =
+                            Boolean(marks[r.student_id]) &&
+                            marks[r.student_id] !== detail.marks[r.student_id];
+                          return (
+                            <tr
+                              key={r.student_id}
+                              className={`align-middle odd:bg-white even:bg-slate-50 ${
+                                isChanged ? "bg-blue-50/70" : ""
+                              }`}
+                            >
+                              <td className="px-1 py-2 text-center text-[11px] font-bold text-slate-500">
+                                {i + 1}
+                              </td>
+                              <td className="min-w-0 px-2 py-2">
+                                <div className="truncate text-[13px] font-bold text-slate-900">
+                                  {r.full_name}
+                                </div>
+                                <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                                  ม.{String(r.grade_level).replace(/^ม\.?\s*/, "")}/{r.classroom} · เลขที่{" "}
+                                  {r.no ?? "–"}
+                                </div>
+                              </td>
+                              <td className="px-1.5 py-1.5 text-center">
+                                <ClubStatusSelect
+                                  studentId={r.student_id}
+                                  name={r.full_name}
+                                  selected={marks[r.student_id] || ""}
+                                  disabled={saving}
+                                  compact
+                                  onChoose={(id, st) => {
+                                    setMarks((old) => ({ ...old, [id]: st }));
+                                    setDirty(true);
+                                    setNotice("");
+                                  }}
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 ) : (
                   /* โหมดเดสก์ท็อป: แสดงแบบเดิม */
                   <div className="divide-y divide-slate-200">
-                    {rows.map((r, i) => (
-                      <div key={r.student_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold">
-                            {i + 1}. {r.full_name}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {r.student_id} · ม.{String(r.grade_level).replace(/^ม\.?\s*/, "")}/{r.classroom} · เลขที่{" "}
-                            {r.no ?? "–"}
-                          </p>
+                    {rows.map((r, i) => {
+                      const isChanged =
+                        Boolean(marks[r.student_id]) &&
+                        marks[r.student_id] !== detail.marks[r.student_id];
+                      return (
+                        <div
+                          key={r.student_id}
+                          className={`flex flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-2 ${
+                            isChanged ? "bg-blue-50/70" : ""
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold">
+                              {i + 1}. {r.full_name}
+                            </p>
+                            <p className="text-xs text-slate-500">
+                              {r.student_id} · ม.{String(r.grade_level).replace(/^ม\.?\s*/, "")}/{r.classroom} · เลขที่{" "}
+                              {r.no ?? "–"}
+                            </p>
+                          </div>
+                          <div className="flex gap-1" role="group" aria-label={`สถานะ ${r.full_name}`}>
+                            {statuses.map((s) => (
+                              <button
+                                key={s}
+                                type="button"
+                                disabled={saving}
+                                aria-pressed={marks[r.student_id] === s}
+                                onClick={() => {
+                                  setMarks((old) => ({ ...old, [r.student_id]: s }));
+                                  setDirty(true);
+                                  setNotice("");
+                                }}
+                                className={`min-w-11 rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold ${
+                                  marks[r.student_id] === s ? colors[s] : "bg-white text-slate-600"
+                                }`}
+                              >
+                                {labels[s]}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                        <div className="flex gap-1" role="group" aria-label={`สถานะ ${r.full_name}`}>
-                          {statuses.map((s) => (
-                            <button
-                              key={s}
-                              type="button"
-                              disabled={saving}
-                              aria-pressed={marks[r.student_id] === s}
-                              onClick={() => {
-                                setMarks((old) => ({ ...old, [r.student_id]: s }));
-                                setDirty(true);
-                                setNotice("");
-                              }}
-                              className={`min-w-11 rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold ${
-                                marks[r.student_id] === s ? colors[s] : "bg-white text-slate-600"
-                              }`}
-                            >
-                              {labels[s]}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
                 {!rows.length && <p className="py-6 text-center text-sm text-slate-500">ไม่มีรายชื่อที่พร้อมเช็ก</p>}
-
-                {/* แถบบันทึกด้านล่าง */}
-                <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white/95 py-2.5 backdrop-blur-sm">
-                  {error && (
-                    <p role="alert" className="w-full text-xs font-semibold text-red-800">
-                      {error}
-                    </p>
-                  )}
-                  {notice && (
-                    <p role="status" className="w-full text-xs font-bold text-emerald-800">
-                      {notice}
-                    </p>
-                  )}
-                  <span className="text-xs text-slate-600">
-                    {done !== rows.length
-                      ? `เหลืออีก ${rows.length - done} คน`
-                      : dirty
-                      ? "พร้อมบันทึก"
-                      : detail.revision
-                      ? `บันทึกแล้วครั้งที่ ${detail.revision}`
-                      : ""}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={saving || loading || !dirty || !rows.length || done !== rows.length}
-                    onClick={() => void save()}
-                    className="min-h-11 rounded-xl bg-red-800 px-5 py-2 text-sm font-bold text-white shadow disabled:opacity-40"
-                  >
-                    {saving ? "กำลังบันทึก..." : `💾 บันทึก (${done}/${rows.length})`}
-                  </button>
-                </div>
               </>
             )}
           </section>
         )}
+
+        {/* เว้นระยะด้านล่างไม่ให้แถบบันทึกลอยบังแถวสุดท้าย */}
+        {showFloatingBar && <div aria-hidden="true" className="h-28 sm:h-20" />}
       </div>
+
+      {/* แถบบันทึกลอยด้านล่างเสมอ (สะดวกทั้งเช็กครั้งแรกและอัปเดตกรณีนักเรียนมาสาย) */}
+      {showFloatingBar && detail && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-3 pt-2 shadow-[0_-8px_24px_rgba(15,23,42,0.12)] backdrop-blur-md sm:px-6"
+          style={{ paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}
+        >
+          <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
+            <div className="min-w-0 text-left" aria-live="polite">
+              <p className="truncate text-xs font-bold text-slate-800">
+                เช็กแล้ว {done}/{rows.length} คน
+                {dirty && detail.revision > 0 && changedCount > 0
+                  ? ` · แก้เพิ่ม ${changedCount} คน`
+                  : ""}
+              </p>
+              <p className="truncate text-[11px] text-slate-500">
+                {done !== rows.length
+                  ? `เหลืออีก ${rows.length - done} คน`
+                  : dirty
+                  ? detail.revision > 0
+                    ? "มีการแก้ไข · กดบันทึกเพื่ออัปเดต"
+                    : "เช็กครบแล้ว · พร้อมบันทึก"
+                  : detail.revision > 0
+                  ? `บันทึกแล้วครั้งที่ ${detail.revision} · วันที่ ${date}`
+                  : `วันที่ ${date}`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={saving || loading || !dirty || !rows.length || done !== rows.length}
+              className="min-h-11 shrink-0 touch-manipulation rounded-xl bg-red-800 px-5 py-2 text-center text-sm font-bold text-white shadow-md transition active:bg-red-950 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
+            >
+              {saving
+                ? "กำลังบันทึก..."
+                : detail.revision > 0 && dirty && changedCount > 0
+                ? `💾 อัปเดต (${changedCount})`
+                : `💾 บันทึก (${done}/${rows.length})`}
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
