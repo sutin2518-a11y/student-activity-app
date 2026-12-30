@@ -1,6 +1,7 @@
+// src/app/teacher/my-class/page.tsx
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -53,7 +54,35 @@ type ProgressResult = {
   rooms: RoomProgress[];
 };
 
-type FilterKey = "all" | "no_club" | "vol_incomplete" | "attention";
+type HomeroomReport = {
+  id: number;
+  report_type: "transfer_in" | "transfer_out" | "room_transfer";
+  grade_level: string;
+  classroom: string;
+  target_grade_level: string | null;
+  target_classroom: string | null;
+  target_student_no: number | null;
+  student_id_card: string | null;
+  student_name: string;
+  student_no: number | null;
+  gender: string | null;
+  reason: string;
+  status: "pending" | "resolved" | "rejected";
+  reported_by_email: string;
+  admin_note: string | null;
+  created_at: string;
+};
+
+type FilterKey = "all" | "no_club" | "no_uniform" | "vol_incomplete" | "attention";
+
+const ROOM_NUMBERS = Array.from({ length: 20 }, (_, i) => String(i + 1));
+const THAI_PREFIXES = ["เด็กชาย", "เด็กหญิง", "นาย", "นางสาว"] as const;
+
+function swapPrefix(fullName: string, nextPrefix: string): string {
+  const trimmed = fullName.trim();
+  const stripped = trimmed.replace(/^(?:เด็กชาย|เด็กหญิง|นางสาว|ด\.ช\.|ด\.ญ\.|น\.ส\.|นาย)\s*/, "");
+  return `${nextPrefix}${stripped}`;
+}
 
 function fmtHours(minutes: number) {
   const h = Math.floor(minutes / 60);
@@ -62,8 +91,13 @@ function fmtHours(minutes: number) {
   return m > 0 ? `${h} ชม. ${m} น.` : `${h} ชม.`;
 }
 
+function formatGradeLabel(grade: string) {
+  const g = String(grade ?? "").trim();
+  return g.startsWith("ม.") ? g : `ม.${g}`;
+}
+
 function getVolTargetHours(grade: string, semester: 1 | 2 | null): number {
-  const g = Number(grade);
+  const g = Number(String(grade).replace(/\D/g, ""));
   const isLower = g >= 1 && g <= 3;
   if (isLower) {
     if (semester === 1) return 7;
@@ -71,6 +105,11 @@ function getVolTargetHours(grade: string, semester: 1 | 2 | null): number {
     return 15;
   }
   return semester === 1 || semester === 2 ? 10 : 20;
+}
+
+/** รวมชั่วโมงกิจกรรมเพื่อสังคมฯ + จิตอาสา นศท. */
+function getTotalVolMinutes(s: StudentProgress): number {
+  return (s.volunteer.approvedMinutes ?? 0) + (s.rotc?.volunteerMinutes ?? 0);
 }
 
 function verdictBadge(v: Verdict) {
@@ -99,7 +138,42 @@ export default function MyClassPage() {
   const [activeStudent, setActiveStudent] = useState<StudentProgress | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [copied, setCopied] = useState(false);
   const request = useRef(0);
+
+  // รายการคำร้องของห้องนี้ + คำขอย้ายห้องที่ส่งเข้ามาหาห้องนี้
+  const [reports, setReports] = useState<HomeroomReport[]>([]);
+  const [incomingTransfers, setIncomingTransfers] = useState<HomeroomReport[]>([]);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState("");
+
+  // ป๊อปอัป 1: แจ้งนักเรียนย้ายเข้าใหม่ (ส่งแอดมิน)
+  const [transferInOpen, setTransferInOpen] = useState(false);
+  const [inCode, setInCode] = useState("");
+  const [inName, setInName] = useState("");
+  const [inNo, setInNo] = useState("");
+  const [inGender, setInGender] = useState("");
+  const [inReason, setInReason] = useState("");
+
+  // ป๊อปอัป 2: แจ้งนักเรียนย้ายออก/ลาออก (ส่งแอดมิน)
+  const [transferOutTarget, setTransferOutTarget] = useState<StudentProgress | null>(null);
+  const [outCategory, setOutCategory] = useState("ย้ายไปโรงเรียนอื่น");
+  const [outDetail, setOutDetail] = useState("");
+
+  // ป๊อปอัป 3: ย้ายห้องเรียนภายในระดับชั้น (ครูต้นทาง -> ครูปลายทาง)
+  const [roomTransferTarget, setRoomTransferTarget] = useState<StudentProgress | null>(null);
+  const [targetRoomNo, setTargetRoomNo] = useState("");
+  const [roomTransferReason, setRoomTransferReason] = useState("ย้ายห้องเรียนภายในระดับชั้น");
+
+  // ป๊อปอัป 4: ครูห้องปลายทางกดรับนักเรียนเข้าห้อง (กรอกเลขที่ใหม่)
+  const [acceptTarget, setAcceptTarget] = useState<HomeroomReport | null>(null);
+  const [acceptNewNo, setAcceptNewNo] = useState("");
+
+  // ป๊อปอัป 5: แก้ไขเลขที่ และคำนำหน้า/ชื่อ–สกุล
+  const [editBasicTarget, setEditBasicTarget] = useState<StudentProgress | null>(null);
+  const [editNo, setEditNo] = useState("");
+  const [editName, setEditName] = useState("");
 
   const load = useCallback(async () => {
     const seq = ++request.current;
@@ -135,7 +209,7 @@ export default function MyClassPage() {
           ? old
           : next.rooms[0]
             ? `${next.rooms[0].grade}/${next.rooms[0].room}`
-            : ""
+            : "",
       );
     } catch {
       if (seq === request.current) setError("โหลดข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง");
@@ -174,10 +248,80 @@ export default function MyClassPage() {
   }, [load]);
 
   const room = result?.rooms.find((r) => `${r.grade}/${r.room}` === selected);
+
+  // โหลดรายการคำร้องของห้องที่เลือก + คำขอย้ายห้องขาเข้า
+  const loadReports = useCallback(async (targetRoom: RoomProgress | undefined) => {
+    if (!targetRoom) {
+      setReports([]);
+      setIncomingTransfers([]);
+      return;
+    }
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) return;
+
+      const qs = new URLSearchParams({
+        grade: formatGradeLabel(targetRoom.grade),
+        room: String(targetRoom.room).trim(),
+      });
+      const res = await fetch(`/api/teacher/my-classroom/reports?${qs.toString()}`, {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        setReports([]);
+        setIncomingTransfers([]);
+        return;
+      }
+      const body = await res.json().catch(() => ({}));
+      setReports(Array.isArray(body?.reports) ? (body.reports as HomeroomReport[]) : []);
+      setIncomingTransfers(
+        Array.isArray(body?.incomingTransfers)
+          ? (body.incomingTransfers as HomeroomReport[])
+          : [],
+      );
+    } catch {
+      setReports([]);
+      setIncomingTransfers([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadReports(room);
+  }, [room, loadReports]);
+
+  const pendingStatusByCode = useMemo(() => {
+    const map = new Map<string, "transfer_out" | "room_transfer">();
+    for (const r of reports) {
+      if (r.status !== "pending" || !r.student_id_card) continue;
+      if (r.report_type === "transfer_out" || r.report_type === "room_transfer") {
+        map.set(String(r.student_id_card).trim(), r.report_type);
+      }
+    }
+    return map;
+  }, [reports]);
+
   const allStudents = room?.students ?? [];
+  const nextSuggestedNo = useMemo(() => {
+    const maxNo = allStudents.reduce((m, s) => (s.no && s.no > m ? s.no : m), 0);
+    return Math.min(100, maxNo + 1);
+  }, [allStudents]);
+
   const volTargetHours = room ? getVolTargetHours(room.grade, result?.semester ?? null) : 10;
   const volTargetMinutes = volTargetHours * 60;
   const q = search.trim().toLowerCase();
+
+  const isMissingUniform = (s: StudentProgress) => Boolean(room?.withUniform && !s.uniform?.name);
+  const isAttention = (s: StudentProgress) =>
+    !s.club.name ||
+    isMissingUniform(s) ||
+    getTotalVolMinutes(s) < volTargetMinutes ||
+    s.club.evaluation === "FAIL" ||
+    s.volunteer.evaluation === "FAIL" ||
+    s.uniform?.evaluation === "FAIL";
 
   const filteredStudents = allStudents.filter((s) => {
     const matchSearch =
@@ -189,36 +333,274 @@ export default function MyClassPage() {
     if (!matchSearch) return false;
 
     if (filter === "no_club") return !s.club.name;
-    if (filter === "vol_incomplete") return s.volunteer.approvedMinutes < volTargetMinutes;
-    if (filter === "attention") {
-      return (
-        !s.club.name ||
-        s.volunteer.approvedMinutes < volTargetMinutes ||
-        s.club.evaluation === "FAIL" ||
-        s.volunteer.evaluation === "FAIL" ||
-        s.uniform?.evaluation === "FAIL"
-      );
-    }
+    if (filter === "no_uniform") return isMissingUniform(s);
+    if (filter === "vol_incomplete") return getTotalVolMinutes(s) < volTargetMinutes;
+    if (filter === "attention") return isAttention(s);
     return true;
   });
 
   // สถิติสรุปห้อง
   const clubJoinedCount = allStudents.filter((s) => Boolean(s.club.name)).length;
   const volPassHoursCount = allStudents.filter(
-    (s) => s.volunteer.approvedMinutes >= volTargetMinutes
+    (s) => getTotalVolMinutes(s) >= volTargetMinutes,
   ).length;
   const rotcCount = allStudents.filter((s) => Boolean(s.rotc)).length;
   const uniformJoinedCount = allStudents.filter((s) => Boolean(s.uniform?.name)).length;
-  const attentionCount = allStudents.filter(
-    (s) =>
-      !s.club.name ||
-      s.volunteer.approvedMinutes < volTargetMinutes ||
-      s.club.evaluation === "FAIL" ||
-      s.volunteer.evaluation === "FAIL" ||
-      s.uniform?.evaluation === "FAIL"
-  ).length;
+  const missingUniformCount = allStudents.filter((s) => isMissingUniform(s)).length;
+  const attentionCount = allStudents.filter((s) => isAttention(s)).length;
 
-  // ฟังก์ชันดาวน์โหลด Excel (CSV UTF-8 BOM เปิดภาษาไทยใน Excel ได้ทันที)
+  // คัดลอกรายชื่อเด็กตกหล่นสำหรับส่งในกลุ่มไลน์
+  const copyAttentionList = async () => {
+    if (!room || !result) return;
+    const targets = allStudents.filter((s) => isAttention(s));
+    if (targets.length === 0) return;
+
+    const lines = [
+      `📌 แจ้งติดตามกิจกรรมพัฒนาผู้เรียน ม.${room.grade}/${room.room} (ปีการศึกษา ${result.academicYear}${result.semester ? ` ภาคเรียนที่ ${result.semester}` : ""})`,
+      ...targets.map((s) => {
+        const issues: string[] = [];
+        if (!s.club.name) issues.push("ยังไม่มีชุมนุม");
+        if (isMissingUniform(s)) issues.push("ยังไม่มีสังกัดเครื่องแบบ");
+        const totalMins = getTotalVolMinutes(s);
+        if (totalMins < volTargetMinutes) {
+          issues.push(`เพื่อสังคมฯ ${fmtHours(totalMins)}/${volTargetHours} ชม.`);
+        }
+        if (s.club.evaluation === "FAIL") issues.push("ชุมนุม มผ.");
+        if (s.uniform?.evaluation === "FAIL") issues.push("เครื่องแบบ มผ.");
+        if (s.volunteer.evaluation === "FAIL") issues.push("เพื่อสังคมฯ มผ.");
+        return `เลขที่ ${s.no ?? "-"} ${s.name} — ${issues.join(", ")}`;
+      }),
+    ];
+    await navigator.clipboard.writeText(lines.join("\n"));
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
+  };
+
+  // บันทึกการแก้ไขเลขที่และคำนำหน้า/ชื่อ–สกุล
+  const handleSaveBasicEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editBasicTarget || reportBusy) return;
+    setReportBusy(true);
+    setReportError("");
+    setNotice("");
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+
+      const res = await fetch("/api/teacher/my-classroom/reports", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_student_basic",
+          student_id_card: editBasicTarget.student_card,
+          no: Number(editNo),
+          full_name: editName.trim(),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "บันทึกข้อมูลไม่สำเร็จ");
+
+      setEditBasicTarget(null);
+      setNotice(`อัปเดตเลขที่และชื่อของ ${editName.trim()} เรียบร้อยแล้ว`);
+      await load();
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : "บันทึกข้อมูลไม่สำเร็จ");
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  // ส่งคำร้องแจ้งนักเรียนย้ายเข้าใหม่ (ส่งแอดมิน)
+  const handleSubmitTransferIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!room || reportBusy) return;
+    setReportBusy(true);
+    setReportError("");
+    setNotice("");
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+
+      const res = await fetch("/api/teacher/my-classroom/reports", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          report_type: "transfer_in",
+          grade_level: formatGradeLabel(room.grade),
+          classroom: String(room.room).trim(),
+          student_id_card: inCode.trim() || null,
+          student_name: inName.trim(),
+          student_no: inNo ? Number(inNo) : null,
+          gender: inGender || null,
+          reason: inReason.trim(),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "ส่งคำร้องไม่สำเร็จ");
+
+      setTransferInOpen(false);
+      setInCode("");
+      setInName("");
+      setInNo("");
+      setInGender("");
+      setInReason("");
+      setNotice("ส่งแจ้งนักเรียนย้ายเข้าใหม่ไปยังแอดมินเรียบร้อยแล้ว");
+      await loadReports(room);
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : "ส่งคำร้องไม่สำเร็จ");
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  // ส่งคำร้องแจ้งนักเรียนย้ายออก/ลาออก (ส่งแอดมิน)
+  const handleSubmitTransferOut = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!room || !transferOutTarget || reportBusy) return;
+    setReportBusy(true);
+    setReportError("");
+    setNotice("");
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+
+      const fullReason = outDetail.trim()
+        ? `${outCategory} (${outDetail.trim()})`
+        : outCategory;
+
+      const res = await fetch("/api/teacher/my-classroom/reports", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          report_type: "transfer_out",
+          grade_level: formatGradeLabel(room.grade),
+          classroom: String(room.room).trim(),
+          student_id_card: transferOutTarget.student_card,
+          student_name: transferOutTarget.name,
+          student_no: transferOutTarget.no,
+          reason: fullReason,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "ส่งคำร้องไม่สำเร็จ");
+
+      const targetName = transferOutTarget.name;
+      setTransferOutTarget(null);
+      setOutDetail("");
+      setNotice(`ส่งแจ้งย้ายออกของ ${targetName} ไปยังแอดมินเรียบร้อยแล้ว`);
+      await loadReports(room);
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : "ส่งคำร้องไม่สำเร็จ");
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  // ครูต้นทางส่งคำขอย้ายห้องไปยังครูห้องปลายทาง
+  const handleSubmitRoomTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!room || !roomTransferTarget || reportBusy) return;
+    setReportBusy(true);
+    setReportError("");
+    setNotice("");
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+
+      const gradeLabel = formatGradeLabel(room.grade);
+      const res = await fetch("/api/teacher/my-classroom/reports", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          report_type: "room_transfer",
+          grade_level: gradeLabel,
+          classroom: String(room.room).trim(),
+          target_grade_level: gradeLabel,
+          target_classroom: targetRoomNo,
+          student_id_card: roomTransferTarget.student_card,
+          student_name: roomTransferTarget.name,
+          student_no: roomTransferTarget.no,
+          reason: roomTransferReason.trim() || "ย้ายห้องเรียนภายในระดับชั้น",
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "ส่งคำขอย้ายห้องไม่สำเร็จ");
+
+      const targetName = roomTransferTarget.name;
+      const dest = `${gradeLabel}/${targetRoomNo}`;
+      setRoomTransferTarget(null);
+      setTargetRoomNo("");
+      setNotice(`ส่งคำขอย้าย ${targetName} ไปห้อง ${dest} แล้ว (รอครูประจำชั้นห้อง ${dest} กดรับเข้าห้อง)`);
+      await loadReports(room);
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : "ส่งคำขอย้ายห้องไม่สำเร็จ");
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  // ครูปลายทางกดรับเข้าห้อง / ปฏิเสธ หรือ ครูต้นทางกดยกเลิก
+  const handleRoomTransferAction = async (
+    reportId: number,
+    action: "accept_room_transfer" | "reject_room_transfer" | "cancel_room_transfer",
+    targetNo?: number,
+  ) => {
+    if (!room || reportBusy) return;
+    setReportBusy(true);
+    setReportError("");
+    setNotice("");
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+
+      const res = await fetch("/api/teacher/my-classroom/reports", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: reportId,
+          action,
+          ...(targetNo !== undefined ? { target_no: targetNo } : {}),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "ดำเนินการไม่สำเร็จ");
+
+      setAcceptTarget(null);
+      setNotice(
+        action === "accept_room_transfer"
+          ? `รับนักเรียนเข้าห้อง ม.${room.grade}/${room.room} (เลขที่ ${targetNo}) เรียบร้อยแล้ว`
+          : action === "reject_room_transfer"
+            ? "ปฏิเสธคำขอย้ายห้องเรียบร้อยแล้ว"
+            : "ยกเลิกคำขอย้ายห้องเรียบร้อยแล้ว",
+      );
+
+      if (action === "accept_room_transfer") {
+        await load();
+      }
+      await loadReports(room);
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : "ดำเนินการไม่สำเร็จ");
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  // ฟังก์ชันดาวน์โหลด Excel
   const downloadExcel = () => {
     if (!room || !result) return;
     const headers = [
@@ -229,7 +611,7 @@ export default function MyClassPage() {
       "เวลาเรียนชุมนุม (มา/ทั้งหมด)",
       "ผลประเมินชุมนุม",
       ...(room.withUniform ? ["กิจกรรมเครื่องแบบ", "เวลาเรียนเครื่องแบบ", "ผลประเมินเครื่องแบบ"] : []),
-      `เพื่อสังคมฯ (เกณฑ์ ${volTargetHours} ชม.)`,
+      `เพื่อสังคมฯ รวม นศท. (เกณฑ์ ${volTargetHours} ชม.)`,
       "เพื่อสังคมฯ (รอตรวจ)",
       "ผลประเมินเพื่อสังคมฯ",
       "นศท.",
@@ -250,7 +632,7 @@ export default function MyClassPage() {
             s.uniform ? verdictBadge(s.uniform.evaluation).text : "-",
           ]
         : []),
-      `${fmtHours(s.volunteer.approvedMinutes)} / ${volTargetHours} ชม.`,
+      `${fmtHours(getTotalVolMinutes(s))} / ${volTargetHours} ชม.`,
       s.volunteer.pendingCount,
       verdictBadge(s.volunteer.evaluation).text,
       s.rotc ? `นศท. ปี ${s.rotc.trainingYear ?? "-"}` : "-",
@@ -268,6 +650,570 @@ export default function MyClassPage() {
     URL.revokeObjectURL(url);
   };
 
+  /* ==================== กล่องคำขอย้ายห้องขาเข้า (สำหรับครูห้องปลายทาง) ==================== */
+  const incomingTransfersBox = incomingTransfers.length > 0 && room && (
+    <section className="space-y-2.5 rounded-2xl border-2 border-blue-300 bg-blue-50/80 p-4 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-extrabold text-blue-950">
+          📥 มีนักเรียนขอย้ายเข้าห้อง ม.{room.grade}/{room.room} ({incomingTransfers.length} คน) — รอครูกดรับเข้าห้อง
+        </h2>
+      </div>
+      <div className="space-y-2">
+        {incomingTransfers.map((req) => (
+          <div
+            key={req.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-white p-3 text-xs"
+          >
+            <div className="space-y-0.5">
+              <div className="font-bold text-slate-900">
+                {req.student_name}{" "}
+                <span className="font-mono font-semibold text-slate-500">
+                  (รหัส {req.student_id_card})
+                </span>
+              </div>
+              <div className="text-slate-600">
+                ย้ายมาจากห้อง <strong>{req.grade_level}/{req.classroom}</strong> · เหตุผล: {req.reason}
+              </div>
+              <div className="text-[11px] text-slate-400">ผู้ส่งเรื่อง: {req.reported_by_email}</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={reportBusy}
+                onClick={() => {
+                  setReportError("");
+                  setAcceptTarget(req);
+                  setAcceptNewNo(String(nextSuggestedNo));
+                }}
+                style={{ backgroundColor: "#1d4ed8", color: "#ffffff" }}
+                className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-50"
+              >
+                ✓ กดรับเข้าห้อง
+              </button>
+              <button
+                type="button"
+                disabled={reportBusy}
+                onClick={() => void handleRoomTransferAction(req.id, "reject_room_transfer")}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+              >
+                ปฏิเสธ
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+
+  /* ==================== ป๊อปอัปทั้งหมด (ใช้ร่วมกันทั้ง 2 โหมด) ==================== */
+  const transferModals = (
+    <>
+      {/* ป๊อปอัป 1: แจ้งนักเรียนย้ายเข้าใหม่ */}
+      {transferInOpen && room && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !reportBusy && setTransferInOpen(false)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/55 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 text-slate-900 shadow-2xl"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-blue-950">➕ แจ้งนักเรียนย้ายเข้าใหม่ (จาก รร.อื่น)</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                ห้องเรียน ม.{room.grade}/{room.room} · แอดมินกลางจะเพิ่มข้อมูลเข้าทะเบียนให้ครับ
+              </p>
+            </div>
+            {reportError && (
+              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {reportError}
+              </p>
+            )}
+            <form onSubmit={handleSubmitTransferIn} className="space-y-3">
+              <label className="block text-xs font-semibold text-slate-700">
+                คำนำหน้าและชื่อ–นามสกุล <span className="text-rose-600">*</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  disabled={reportBusy}
+                  placeholder="เช่น เด็กชายสมชาย ใจดี"
+                  value={inName}
+                  onChange={(e) => setInName(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block text-xs font-semibold text-slate-700">
+                  รหัสนักเรียน (ถ้าทราบ)
+                  <input
+                    type="text"
+                    maxLength={12}
+                    disabled={reportBusy}
+                    placeholder="เช่น 34567"
+                    value={inCode}
+                    onChange={(e) => setInCode(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                  />
+                </label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  เลขที่ (ถ้าทราบ)
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    disabled={reportBusy}
+                    value={inNo}
+                    onChange={(e) => setInNo(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                  />
+                </label>
+              </div>
+              <label className="block text-xs font-semibold text-slate-700">
+                เพศ
+                <select
+                  disabled={reportBusy}
+                  value={inGender}
+                  onChange={(e) => setInGender(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="">-- ไม่ระบุ --</option>
+                  <option value="ชาย">ชาย</option>
+                  <option value="หญิง">หญิง</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                รายละเอียดเพิ่มเติม <span className="text-rose-600">*</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={300}
+                  disabled={reportBusy}
+                  placeholder="เช่น ย้ายมาจาก รร.xxx เริ่มเรียนวันที่ 15 พ.ย."
+                  value={inReason}
+                  onChange={(e) => setInReason(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={reportBusy}
+                  onClick={() => setTransferInOpen(false)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportBusy}
+                  style={{ backgroundColor: "#1d4ed8", color: "#ffffff" }}
+                  className="rounded-xl px-5 py-2 text-sm font-bold hover:opacity-90 disabled:opacity-50"
+                >
+                  {reportBusy ? "กำลังส่ง..." : "ส่งแจ้งแอดมิน"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ป๊อปอัป 2: แจ้งย้ายออก / พ้นสภาพ (ส่งแอดมิน) */}
+      {transferOutTarget && room && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !reportBusy && setTransferOutTarget(null)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/55 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 text-slate-900 shadow-2xl"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-rose-800">🚪 แจ้งนักเรียนย้ายออก / พ้นสภาพ</h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {transferOutTarget.name} (รหัส {transferOutTarget.student_card}) · เลขที่{" "}
+                {transferOutTarget.no ?? "-"} · ม.{room.grade}/{room.room}
+              </p>
+            </div>
+            {reportError && (
+              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {reportError}
+              </p>
+            )}
+            <form onSubmit={handleSubmitTransferOut} className="space-y-3">
+              <label className="block text-xs font-semibold text-slate-700">
+                สาเหตุ
+                <select
+                  disabled={reportBusy}
+                  value={outCategory}
+                  onChange={(e) => setOutCategory(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="ย้ายไปโรงเรียนอื่น">ย้ายไปโรงเรียนอื่น</option>
+                  <option value="ลาออก">ลาออก</option>
+                  <option value="ข้อมูลซ้ำ / รหัสชั่วคราว">ข้อมูลซ้ำ / รหัสชั่วคราว</option>
+                  <option value="อื่น ๆ">อื่น ๆ</option>
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                รายละเอียดเพิ่มเติม (ไม่บังคับ)
+                <input
+                  type="text"
+                  maxLength={200}
+                  disabled={reportBusy}
+                  placeholder="เช่น วันที่ย้ายออก หรือหมายเหตุเพิ่มเติม"
+                  value={outDetail}
+                  onChange={(e) => setOutDetail(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={reportBusy}
+                  onClick={() => setTransferOutTarget(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportBusy}
+                  style={{ backgroundColor: "#be123c", color: "#ffffff" }}
+                  className="rounded-xl px-5 py-2 text-sm font-bold hover:opacity-90 disabled:opacity-50"
+                >
+                  {reportBusy ? "กำลังส่ง..." : "ยืนยันส่งแจ้งแอดมิน"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ป๊อปอัป 3: ย้ายห้องเรียนภายในระดับชั้น (ครูต้นทางส่งให้ครูปลายทางกดรับ) */}
+      {roomTransferTarget && room && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !reportBusy && setRoomTransferTarget(null)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/55 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 text-slate-900 shadow-2xl"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-indigo-950">🔄 ย้ายห้องเรียน (ครูต้นทาง → ครูปลายทาง)</h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {roomTransferTarget.name} (รหัส {roomTransferTarget.student_card}) · จากห้อง{" "}
+                <strong>ม.{room.grade}/{room.room}</strong>
+              </p>
+            </div>
+            {reportError && (
+              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {reportError}
+              </p>
+            )}
+            <form onSubmit={handleSubmitRoomTransfer} className="space-y-3">
+              <label className="block text-xs font-semibold text-slate-700">
+                เลือกห้องปลายทาง (ระดับ {formatGradeLabel(room.grade)}) <span className="text-rose-600">*</span>
+                <select
+                  required
+                  disabled={reportBusy}
+                  value={targetRoomNo}
+                  onChange={(e) => setTargetRoomNo(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                >
+                  <option value="">-- เลือกห้องปลายทาง --</option>
+                  {ROOM_NUMBERS.filter((n) => n !== String(room.room)).map((n) => (
+                    <option key={n} value={n}>
+                      {formatGradeLabel(room.grade)}/{n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-semibold text-slate-700">
+                เหตุผลการย้ายห้อง <span className="text-rose-600">*</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={200}
+                  disabled={reportBusy}
+                  value={roomTransferReason}
+                  onChange={(e) => setRoomTransferReason(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </label>
+              <p className="rounded-xl bg-indigo-50 px-3 py-2 text-[11px] text-indigo-900">
+                เมื่อส่งคำขอแล้ว ชื่อนักเรียนจะย้ายห้องจริงทันทีเมื่อ <strong>ครูประจำชั้นห้องปลายทาง</strong> กดยืนยันรับเข้าห้อง
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={reportBusy}
+                  onClick={() => setRoomTransferTarget(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportBusy || !targetRoomNo}
+                  style={{ backgroundColor: "#4338ca", color: "#ffffff" }}
+                  className="rounded-xl px-5 py-2 text-sm font-bold hover:opacity-90 disabled:opacity-50"
+                >
+                  {reportBusy ? "กำลังส่ง..." : "ส่งคำขอย้ายห้อง"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ป๊อปอัป 4: ครูห้องปลายทางยืนยันรับเข้าห้อง */}
+      {acceptTarget && room && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !reportBusy && setAcceptTarget(null)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/55 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 text-slate-900 shadow-2xl"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-blue-950">✓ ยืนยันรับนักเรียนเข้าห้อง ม.{room.grade}/{room.room}</h2>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {acceptTarget.student_name} (รหัส {acceptTarget.student_id_card}) · ย้ายมาจาก{" "}
+                <strong>{acceptTarget.grade_level}/{acceptTarget.classroom}</strong>
+              </p>
+            </div>
+            {reportError && (
+              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {reportError}
+              </p>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleRoomTransferAction(
+                  acceptTarget.id,
+                  "accept_room_transfer",
+                  Number(acceptNewNo),
+                );
+              }}
+              className="space-y-3"
+            >
+              <label className="block text-xs font-semibold text-slate-700">
+                กำหนดเลขที่ใหม่ในห้อง ม.{room.grade}/{room.room} <span className="text-rose-600">*</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  required
+                  disabled={reportBusy}
+                  value={acceptNewNo}
+                  onChange={(e) => setAcceptNewNo(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </label>
+              <p className="rounded-xl bg-emerald-50 px-3 py-2 text-[11px] text-emerald-900">
+                ระบบจะอัปเดตห้องและเลขที่ในทะเบียนกลาง ชุมนุม และเครื่องแบบให้อัตโนมัติทันที
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={reportBusy}
+                  onClick={() => setAcceptTarget(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportBusy}
+                  style={{ backgroundColor: "#1d4ed8", color: "#ffffff" }}
+                  className="rounded-xl px-5 py-2 text-sm font-bold hover:opacity-90 disabled:opacity-50"
+                >
+                  {reportBusy ? "กำลังบันทึก..." : "ยืนยันรับเข้าห้อง"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ป๊อปอัป 5: แก้ไขเลขที่ และคำนำหน้า/ชื่อ–สกุล */}
+      {editBasicTarget && room && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !reportBusy && setEditBasicTarget(null)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/55 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 text-slate-900 shadow-2xl"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">✏️ แก้ไขเลขที่และคำนำหน้าชื่อ</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                รหัสนักเรียน <strong className="font-mono text-slate-800">{editBasicTarget.student_card}</strong> · ห้อง ม.{room.grade}/{room.room}
+              </p>
+            </div>
+            {reportError && (
+              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {reportError}
+              </p>
+            )}
+            <form onSubmit={handleSaveBasicEdit} className="space-y-3">
+              <label className="block text-xs font-semibold text-slate-700">
+                เลขที่ (1–100) <span className="text-rose-600">*</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  required
+                  disabled={reportBusy}
+                  value={editNo}
+                  onChange={(e) => setEditNo(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-slate-700">เปลี่ยนคำนำหน้าด่วน</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {THAI_PREFIXES.map((prefix) => (
+                    <button
+                      key={prefix}
+                      type="button"
+                      disabled={reportBusy}
+                      onClick={() => setEditName((old) => swapPrefix(old, prefix))}
+                      className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                    >
+                      {prefix}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <label className="block text-xs font-semibold text-slate-700">
+                คำนำหน้าและชื่อ–นามสกุล <span className="text-rose-600">*</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={160}
+                  disabled={reportBusy}
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                />
+              </label>
+
+              <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                ระบบจะอัปเดตเลขที่และชื่อในทะเบียนกลาง ชุมนุม และเครื่องแบบให้อัตโนมัติ
+              </p>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={reportBusy}
+                  onClick={() => setEditBasicTarget(null)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold"
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportBusy}
+                  style={{ backgroundColor: "#0f172a", color: "#ffffff" }}
+                  className="rounded-xl px-5 py-2 text-sm font-bold hover:opacity-90 disabled:opacity-50"
+                >
+                  {reportBusy ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  );
+
+  /* ==================== กล่องติดตามคำร้องของห้องนี้ ==================== */
+  const reportsSection = reports.length > 0 && (
+    <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <h2 className="text-sm font-bold text-slate-800">
+        📨 ประวัติการแจ้งย้ายเข้า–ออก และย้ายห้องของห้องนี้ ({reports.length})
+      </h2>
+      <div className="divide-y divide-slate-100 text-xs">
+        {reports.map((r) => (
+          <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded-full px-2 py-0.5 font-bold ${
+                    r.report_type === "transfer_in"
+                      ? "bg-blue-100 text-blue-800"
+                      : r.report_type === "room_transfer"
+                        ? "bg-indigo-100 text-indigo-800"
+                        : "bg-rose-100 text-rose-800"
+                  }`}
+                >
+                  {r.report_type === "transfer_in"
+                    ? "ย้ายเข้าใหม่"
+                    : r.report_type === "room_transfer"
+                      ? `ย้ายไปห้อง ${r.target_grade_level}/${r.target_classroom}`
+                      : "แจ้งย้ายออก"}
+                </span>
+                <strong className="text-slate-900">{r.student_name}</strong>
+                {r.student_id_card && (
+                  <span className="font-mono text-slate-500">({r.student_id_card})</span>
+                )}
+              </div>
+              <p className="text-slate-600">รายละเอียด: {r.reason}</p>
+              {r.admin_note && <p className="text-indigo-700">ผลการดำเนินการ: {r.admin_note}</p>}
+            </div>
+            <div className="flex items-center gap-2">
+              {r.report_type === "room_transfer" && r.status === "pending" && (
+                <button
+                  type="button"
+                  disabled={reportBusy}
+                  onClick={() => void handleRoomTransferAction(r.id, "cancel_room_transfer")}
+                  className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  ยกเลิกคำขอ
+                </button>
+              )}
+              <span
+                className={`rounded-full px-2.5 py-1 font-bold ${
+                  r.status === "resolved"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : r.status === "rejected"
+                      ? "bg-slate-200 text-slate-700"
+                      : "bg-amber-100 text-amber-900"
+                }`}
+              >
+                {r.status === "resolved"
+                  ? "✓ ดำเนินการแล้ว"
+                  : r.status === "rejected"
+                    ? "ยกเลิก/ไม่อนุมัติ"
+                    : r.report_type === "room_transfer"
+                      ? "⏳ รอครูปลายทางรับเข้า"
+                      : "⏳ รอแอดมินตรวจสอบ"}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+
   /* ==================== โหมดแอปฯ มือถือ (/ckw-activity) ==================== */
   if (isAppMode) {
     return (
@@ -281,7 +1227,6 @@ export default function MyClassPage() {
           gap: "10px",
         }}
       >
-        {/* หัวการ์ด + ปุ่มรีเฟรช */}
         <div
           style={{
             display: "flex",
@@ -338,6 +1283,25 @@ export default function MyClassPage() {
           </button>
         </div>
 
+        {notice && (
+          <div
+            role="status"
+            style={{
+              background: "#ecfdf5",
+              borderRadius: "14px",
+              border: "1px solid #a7f3d0",
+              padding: "10px 12px",
+              fontSize: "12px",
+              fontWeight: 700,
+              color: "#065f46",
+            }}
+          >
+            ✓ {notice}
+          </div>
+        )}
+
+        {incomingTransfersBox}
+
         {loading ? (
           <div
             role="status"
@@ -385,7 +1349,6 @@ export default function MyClassPage() {
           result &&
           room && (
             <>
-              {/* ตัวเลือกห้อง + ค้นหา */}
               <div
                 style={{
                   background: "#ffffff",
@@ -426,6 +1389,46 @@ export default function MyClassPage() {
                     );
                   })}
                 </select>
+
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReportError("");
+                      setTransferInOpen(true);
+                    }}
+                    style={{
+                      flex: 1,
+                      borderRadius: "10px",
+                      border: "none",
+                      background: "#1d4ed8",
+                      color: "#ffffff",
+                      padding: "8px 10px",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    + แจ้งย้ายเข้าใหม่
+                  </button>
+                  <button
+                    type="button"
+                    disabled={attentionCount === 0}
+                    onClick={() => void copyAttentionList()}
+                    style={{
+                      flex: 1,
+                      borderRadius: "10px",
+                      border: "none",
+                      background: "#047857",
+                      color: "#ffffff",
+                      padding: "8px 10px",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      opacity: attentionCount === 0 ? 0.45 : 1,
+                    }}
+                  >
+                    {copied ? "✓ คัดลอกแล้ว" : `📋 คัดลอกตกหล่น (${attentionCount})`}
+                  </button>
+                </div>
 
                 <div style={{ position: "relative" }}>
                   <input
@@ -469,7 +1472,7 @@ export default function MyClassPage() {
                 </div>
               </div>
 
-              {/* การ์ดสรุป 4 ช่อง */}
+              {/* การ์ดสรุป 4 ช่อง (มือถือ) */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
                 <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
                   <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>👥 มีชุมนุมแล้ว</div>
@@ -508,13 +1511,16 @@ export default function MyClassPage() {
                 </div>
               </div>
 
-              {/* ปุ่มกรองด่วน */}
+              {/* แถบปุ่มกรองด่วน (มือถือ) */}
               <div style={{ display: "flex", gap: "6px", overflowX: "auto", paddingBottom: "2px" }}>
                 {(
                   [
                     { key: "all", label: `ทั้งหมด (${allStudents.length})` },
                     { key: "attention", label: `ต้องติดตาม (${attentionCount})` },
                     { key: "no_club", label: `ไม่มีชุมนุม (${allStudents.length - clubJoinedCount})` },
+                    ...(room.withUniform
+                      ? [{ key: "no_uniform" as FilterKey, label: `ไม่มีเครื่องแบบ (${missingUniformCount})` }]
+                      : []),
                     {
                       key: "vol_incomplete",
                       label: `เพื่อสังคมฯ ไม่ครบ (${allStudents.length - volPassHoursCount})`,
@@ -544,7 +1550,7 @@ export default function MyClassPage() {
                 })}
               </div>
 
-              {/* ตารางภาพรวมแบบคอลัมน์ (เลื่อนซ้าย-ขวาได้) */}
+              {/* ตารางภาพรวม (มือถือ) */}
               <section
                 style={{
                   background: "#ffffff",
@@ -600,7 +1606,9 @@ export default function MyClassPage() {
                         const clubV = verdictBadge(s.club.evaluation);
                         const volV = verdictBadge(s.volunteer.evaluation);
                         const uniV = s.uniform ? verdictBadge(s.uniform.evaluation) : null;
-                        const volPass = s.volunteer.approvedMinutes >= volTargetMinutes;
+                        const totalVolMins = getTotalVolMinutes(s);
+                        const volPass = totalVolMins >= volTargetMinutes;
+                        const pendingType = pendingStatusByCode.get(s.student_card);
                         return (
                           <tr
                             key={s.student_card}
@@ -616,7 +1624,19 @@ export default function MyClassPage() {
                             </td>
                             <td style={{ padding: "8px 8px" }}>
                               <div style={{ fontWeight: 700, color: "#0f172a" }}>{s.name}</div>
-                              <div style={{ fontSize: "10px", color: "#64748b" }}>{s.student_card}</div>
+                              <div style={{ fontSize: "10px", color: "#64748b" }}>
+                                {s.student_card}
+                                {pendingType === "room_transfer" && (
+                                  <span style={{ marginLeft: "6px", color: "#4338ca", fontWeight: 700 }}>
+                                    (รอย้ายห้อง)
+                                  </span>
+                                )}
+                                {pendingType === "transfer_out" && (
+                                  <span style={{ marginLeft: "6px", color: "#b45309", fontWeight: 700 }}>
+                                    (รอแอดมินปิดชื่อ)
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td style={{ padding: "8px 8px" }}>
                               <div style={{ fontWeight: 600, color: s.club.name ? "#0f172a" : "#dc2626" }}>
@@ -631,7 +1651,9 @@ export default function MyClassPage() {
                             </td>
                             {room.withUniform && (
                               <td style={{ padding: "8px 8px" }}>
-                                <div style={{ fontWeight: 600 }}>{s.uniform?.name ?? "—"}</div>
+                                <div style={{ fontWeight: 600, color: s.uniform?.name ? "#0f172a" : "#b45309" }}>
+                                  {s.uniform?.name ?? "ไม่มีสังกัด"}
+                                </div>
                                 {s.uniform?.name && uniV && (
                                   <div style={{ fontSize: "11px", color: "#64748b" }}>
                                     มา {s.uniform.attendance?.present ?? 0}/{s.uniform.attendance?.total ?? 0}{" "}
@@ -642,7 +1664,7 @@ export default function MyClassPage() {
                             )}
                             <td style={{ padding: "8px 8px" }}>
                               <div style={{ fontWeight: 700, color: volPass ? "#15803d" : "#b45309" }}>
-                                {fmtHours(s.volunteer.approvedMinutes)} / {volTargetHours} ชม.
+                                {fmtHours(totalVolMins)} / {volTargetHours} ชม.
                               </div>
                               <div style={{ fontSize: "11px", color: "#64748b" }}>
                                 {s.volunteer.pendingCount > 0 ? `รอตรวจ ${s.volunteer.pendingCount} · ` : ""}
@@ -679,11 +1701,13 @@ export default function MyClassPage() {
                   </table>
                 </div>
               </section>
+
+              {reportsSection}
             </>
           )
         )}
 
-        {/* Modal รายละเอียดรายบุคคล */}
+        {/* Modal รายละเอียดรายบุคคลบนมือถือ (ครบ 4 ด้าน + ปุ่มจัดการ) */}
         {activeStudent && (
           <div
             role="dialog"
@@ -733,6 +1757,7 @@ export default function MyClassPage() {
                   ✕
                 </button>
               </div>
+
               <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
                 <div style={{ fontSize: "12px", fontWeight: 800, color: "#881337" }}>1. ชุมนุม</div>
                 <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>
@@ -747,10 +1772,11 @@ export default function MyClassPage() {
                   ผลประเมิน: <strong>{verdictBadge(activeStudent.club.evaluation).text}</strong>
                 </div>
               </div>
+
               {activeStudent.uniform && (
                 <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
                   <div style={{ fontSize: "12px", fontWeight: 800, color: "#1d4ed8" }}>2. เครื่องแบบ (ม.ต้น)</div>
-                  <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>{activeStudent.uniform.name ?? "—"}</div>
+                  <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>{activeStudent.uniform.name ?? "ไม่มีสังกัด"}</div>
                   {activeStudent.uniform.attendance && (
                     <div style={{ fontSize: "12px", color: "#475569" }}>
                       มา {activeStudent.uniform.attendance.present} · ขาด {activeStudent.uniform.attendance.absent} · ลา {activeStudent.uniform.attendance.leave} · ป่วย {activeStudent.uniform.attendance.sick}
@@ -761,17 +1787,20 @@ export default function MyClassPage() {
                   </div>
                 </div>
               )}
+
               <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
                 <div style={{ fontSize: "12px", fontWeight: 800, color: "#15803d" }}>
                   3. เพื่อสังคมและสาธารณประโยชน์ (เกณฑ์ {volTargetHours} ชม.)
                 </div>
                 <div style={{ fontSize: "13px", fontWeight: 700, marginTop: "2px" }}>
-                  สะสม {fmtHours(activeStudent.volunteer.approvedMinutes)} / {volTargetHours} ชม. (อนุมัติ {activeStudent.volunteer.approvedCount} · รอตรวจ {activeStudent.volunteer.pendingCount})
+                  รวม {fmtHours(getTotalVolMinutes(activeStudent))} / {volTargetHours} ชม. (เพื่อสังคมฯ {fmtHours(activeStudent.volunteer.approvedMinutes)}
+                  {activeStudent.rotc?.volunteerMinutes ? ` + นศท. ${fmtHours(activeStudent.rotc.volunteerMinutes)}` : ""})
                 </div>
                 <div style={{ fontSize: "12px" }}>
                   ผลประเมิน: <strong>{verdictBadge(activeStudent.volunteer.evaluation).text}</strong>
                 </div>
               </div>
+
               <div style={{ borderRadius: "12px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
                 <div style={{ fontSize: "12px", fontWeight: 800, color: "#1e40af" }}>4. นศท.</div>
                 {activeStudent.rotc ? (
@@ -787,14 +1816,97 @@ export default function MyClassPage() {
                   <div style={{ fontSize: "12px", color: "#64748b" }}>ไม่ได้ลงทะเบียน นศท.</div>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = activeStudent;
+                  setActiveStudent(null);
+                  setReportError("");
+                  setEditNo(target.no != null ? String(target.no) : "");
+                  setEditName(target.name);
+                  setEditBasicTarget(target);
+                }}
+                style={{
+                  width: "100%",
+                  borderRadius: "12px",
+                  border: "1px solid #cbd5e1",
+                  background: "#f8fafc",
+                  color: "#0f172a",
+                  padding: "10px",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                }}
+              >
+                ✏️ แก้ไขเลขที่ / คำนำหน้าชื่อ
+              </button>
+
+              {pendingStatusByCode.has(activeStudent.student_card) ? (
+                <div style={{ textAlign: "center", fontSize: "12px", fontWeight: 700, color: "#92400e", background: "#fef3c7", borderRadius: "10px", padding: "8px" }}>
+                  {pendingStatusByCode.get(activeStudent.student_card) === "room_transfer"
+                    ? "⏳ ส่งคำขอย้ายห้องแล้ว (รอครูปลายทางรับเข้า)"
+                    : "⏳ ส่งแจ้งย้ายออกแล้ว (รอแอดมินตรวจสอบ)"}
+                </div>
+              ) : (
+                <div style={{ display: "flex", gap: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = activeStudent;
+                      setActiveStudent(null);
+                      setReportError("");
+                      setTargetRoomNo("");
+                      setRoomTransferReason("ย้ายห้องเรียนภายในระดับชั้น");
+                      setRoomTransferTarget(target);
+                    }}
+                    style={{
+                      flex: 1,
+                      borderRadius: "12px",
+                      border: "1px solid #c7d2fe",
+                      background: "#eef2ff",
+                      color: "#3730a3",
+                      padding: "10px",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    🔄 ย้ายห้องเรียน
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = activeStudent;
+                      setActiveStudent(null);
+                      setReportError("");
+                      setOutCategory("ย้ายไปโรงเรียนอื่น");
+                      setOutDetail("");
+                      setTransferOutTarget(target);
+                    }}
+                    style={{
+                      flex: 1,
+                      borderRadius: "12px",
+                      border: "1px solid #fecdd3",
+                      background: "#fff1f2",
+                      color: "#be123c",
+                      padding: "10px",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    🚪 แจ้งย้ายออก
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
+
+        {transferModals}
       </main>
     );
   }
 
-  /* ==================== โหมดเดสก์ท็อป (ตารางครบ 4 ด้าน + ปุ่มดาวน์โหลด Excel) ==================== */
+  /* ==================== โหมดเดสก์ท็อป ==================== */
   return (
     <main className="mx-auto max-w-7xl space-y-4 p-4 text-slate-900 md:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white p-4 shadow-sm">
@@ -812,13 +1924,34 @@ export default function MyClassPage() {
             </span>
           )}
           {room && (
-            <button
-              type="button"
-              onClick={downloadExcel}
-              className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-emerald-800"
-            >
-              📥 ดาวน์โหลด Excel
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setReportError("");
+                  setTransferInOpen(true);
+                }}
+                style={{ backgroundColor: "#1d4ed8", color: "#ffffff" }}
+                className="rounded-xl px-3.5 py-2 text-sm font-bold shadow-sm hover:opacity-90"
+              >
+                + แจ้งนักเรียนย้ายเข้าใหม่
+              </button>
+              <button
+                type="button"
+                disabled={attentionCount === 0}
+                onClick={() => void copyAttentionList()}
+                className="rounded-xl border border-emerald-700 bg-emerald-50 px-3.5 py-2 text-sm font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-40"
+              >
+                {copied ? "✓ คัดลอกแล้ว" : `📋 คัดลอกรายชื่อตกหล่น (${attentionCount})`}
+              </button>
+              <button
+                type="button"
+                onClick={downloadExcel}
+                className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-emerald-800"
+              >
+                📥 ดาวน์โหลด Excel
+              </button>
+            </>
           )}
           <button
             onClick={() => void load()}
@@ -829,6 +1962,12 @@ export default function MyClassPage() {
           </button>
         </div>
       </header>
+
+      {notice && (
+        <div role="status" className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
+          ✓ {notice}
+        </div>
+      )}
 
       {loading ? (
         <div className="rounded-2xl border bg-white p-6 text-center text-sm" role="status">
@@ -857,6 +1996,7 @@ export default function MyClassPage() {
                     onClick={() => {
                       setSelected(key);
                       setSearch("");
+                      setFilter("all");
                     }}
                     aria-pressed={selected === key}
                     className={`rounded-2xl border p-4 text-left shadow-sm ${
@@ -871,113 +2011,284 @@ export default function MyClassPage() {
             </div>
 
             {room && (
-              <section className="overflow-hidden rounded-2xl border bg-white shadow-sm">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
-                  <h2 className="font-bold">
-                    ม.{room.grade}/{room.room} · {filteredStudents.length}/{room.students.length} คน · เกณฑ์เพื่อสังคมฯ {volTargetHours} ชม.
-                  </h2>
-                  <input
-                    aria-label="ค้นหานักเรียน"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="ค้นหารหัส ชื่อ หรือชุมนุม…"
-                    className="w-full rounded-xl border px-3 py-2 text-sm sm:w-72"
-                  />
+              <>
+                {incomingTransfersBox}
+
+                {/* การ์ดสรุป 4 ช่อง */}
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <button
+                    type="button"
+                    onClick={() => setFilter(filter === "no_club" ? "all" : "no_club")}
+                    className={`rounded-2xl border bg-white p-4 text-left shadow-sm transition ${
+                      filter === "no_club" ? "border-red-600 ring-1 ring-red-600" : "border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold text-slate-500">👥 มีชุมนุมแล้ว</span>
+                    <strong className="mt-1 block text-2xl font-bold text-rose-900">
+                      {clubJoinedCount}/{allStudents.length}
+                    </strong>
+                    <span className="text-[11px] text-rose-700">
+                      ยังไม่มีชุมนุม {allStudents.length - clubJoinedCount} คน
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFilter(filter === "vol_incomplete" ? "all" : "vol_incomplete")}
+                    className={`rounded-2xl border bg-white p-4 text-left shadow-sm transition ${
+                      filter === "vol_incomplete" ? "border-red-600 ring-1 ring-red-600" : "border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold text-slate-500">
+                      🌱 เพื่อสังคมฯ ครบเกณฑ์ ({volTargetHours} ชม.)
+                    </span>
+                    <strong className="mt-1 block text-2xl font-bold text-emerald-700">
+                      {volPassHoursCount}/{allStudents.length}
+                    </strong>
+                    <span className="text-[11px] text-amber-700">
+                      ยังไม่ครบ {allStudents.length - volPassHoursCount} คน
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      room.withUniform && setFilter(filter === "no_uniform" ? "all" : "no_uniform")
+                    }
+                    className={`rounded-2xl border bg-white p-4 text-left shadow-sm transition ${
+                      filter === "no_uniform" ? "border-red-600 ring-1 ring-red-600" : "border-slate-200 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold text-slate-500">
+                      {room.withUniform ? "🎓 กิจกรรมเครื่องแบบ (ม.ต้น)" : "🎖️ สมัคร นศท."}
+                    </span>
+                    <strong className="mt-1 block text-2xl font-bold text-blue-700">
+                      {room.withUniform ? `${uniformJoinedCount}/${allStudents.length}` : `${rotcCount} คน`}
+                    </strong>
+                    <span className="text-[11px] text-slate-500">
+                      {room.withUniform ? `ยังไม่มีสังกัด ${missingUniformCount} คน` : "นับรวมชั่วโมงจิตอาสาอัตโนมัติ"}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setFilter(filter === "attention" ? "all" : "attention")}
+                    className={`rounded-2xl border p-4 text-left shadow-sm transition ${
+                      filter === "attention"
+                        ? "border-red-600 bg-amber-50 ring-1 ring-red-600"
+                        : attentionCount > 0
+                          ? "border-amber-200 bg-amber-50/70 hover:bg-amber-50"
+                          : "border-emerald-200 bg-emerald-50/60"
+                    }`}
+                  >
+                    <span className="block text-xs font-semibold text-slate-600">⚠️ นักเรียนต้องติดตาม</span>
+                    <strong className={`mt-1 block text-2xl font-bold ${attentionCount > 0 ? "text-amber-700" : "text-emerald-700"}`}>
+                      {attentionCount} คน
+                    </strong>
+                    <span className="text-[11px] text-slate-500">กดเพื่อกรองเฉพาะเด็กตกหล่น</span>
+                  </button>
                 </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-100 text-slate-700">
-                      <tr>
-                        <th className="px-3 py-3 text-center">เลขที่</th>
-                        <th className="px-3 py-3">ชื่อ–สกุล</th>
-                        <th className="px-3 py-3">ชุมนุม</th>
-                        {room.withUniform && <th className="px-3 py-3">เครื่องแบบ (ม.ต้น)</th>}
-                        <th className="px-3 py-3">เพื่อสังคมฯ ({volTargetHours} ชม.)</th>
-                        <th className="px-3 py-3">นศท.</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredStudents.map((s) => {
-                        const clubV = verdictBadge(s.club.evaluation);
-                        const volV = verdictBadge(s.volunteer.evaluation);
-                        const uniV = s.uniform ? verdictBadge(s.uniform.evaluation) : null;
-                        const volPass = s.volunteer.approvedMinutes >= volTargetMinutes;
-                        return (
-                          <tr key={s.student_card} className="border-t hover:bg-slate-50">
-                            <td className="px-3 py-3 text-center font-bold">{s.no ?? "—"}</td>
-                            <td className="px-3 py-3">
-                              <div className="font-semibold">{s.name}</div>
-                              <div className="text-xs text-slate-500">{s.student_card}</div>
-                            </td>
-                            <td className="px-3 py-3">
-                              <div className={s.club.name ? "font-medium" : "font-semibold text-red-600"}>
-                                {s.club.name ?? "ยังไม่เลือกชุมนุม"}
-                              </div>
-                              {s.club.name && (
-                                <div className="text-xs text-slate-500">
-                                  มา {s.club.attendance?.present ?? 0}/{s.club.attendance?.total ?? 0} ·{" "}
-                                  <span style={{ color: clubV.color, fontWeight: 700 }}>{clubV.text}</span>
-                                </div>
-                              )}
-                            </td>
-                            {room.withUniform && (
+
+                {/* ตารางรายชื่อนักเรียน */}
+                <section className="overflow-hidden rounded-2xl border bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4">
+                    <div className="space-y-2">
+                      <h2 className="font-bold">
+                        ม.{room.grade}/{room.room} · {filteredStudents.length}/{room.students.length} คน · เกณฑ์เพื่อสังคมฯ {volTargetHours} ชม.
+                      </h2>
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { key: "all", label: `ทั้งหมด (${allStudents.length})` },
+                            { key: "attention", label: `ต้องติดตาม (${attentionCount})` },
+                            { key: "no_club", label: `ไม่มีชุมนุม (${allStudents.length - clubJoinedCount})` },
+                            ...(room.withUniform
+                              ? [{ key: "no_uniform" as FilterKey, label: `ไม่มีเครื่องแบบ (${missingUniformCount})` }]
+                              : []),
+                            {
+                              key: "vol_incomplete",
+                              label: `เพื่อสังคมฯ ไม่ครบ (${allStudents.length - volPassHoursCount})`,
+                            },
+                          ] as { key: FilterKey; label: string }[]
+                        ).map((f) => (
+                          <button
+                            key={f.key}
+                            type="button"
+                            onClick={() => setFilter(f.key)}
+                            className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                              filter === f.key
+                                ? "bg-red-800 text-white"
+                                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <input
+                      aria-label="ค้นหานักเรียน"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="ค้นหารหัส ชื่อ หรือชุมนุม…"
+                      className="w-full rounded-xl border px-3 py-2 text-sm sm:w-72"
+                    />
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="bg-slate-100 text-slate-700">
+                        <tr>
+                          <th className="px-3 py-3 text-center">เลขที่</th>
+                          <th className="px-3 py-3">ชื่อ–สกุล</th>
+                          <th className="px-3 py-3">ชุมนุม</th>
+                          {room.withUniform && <th className="px-3 py-3">เครื่องแบบ (ม.ต้น)</th>}
+                          <th className="px-3 py-3">เพื่อสังคมฯ ({volTargetHours} ชม.)</th>
+                          <th className="px-3 py-3">นศท.</th>
+                          <th className="px-3 py-3 text-right">จัดการ</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredStudents.map((s) => {
+                          const clubV = verdictBadge(s.club.evaluation);
+                          const volV = verdictBadge(s.volunteer.evaluation);
+                          const uniV = s.uniform ? verdictBadge(s.uniform.evaluation) : null;
+                          const totalVolMins = getTotalVolMinutes(s);
+                          const volPass = totalVolMins >= volTargetMinutes;
+                          const pendingType = pendingStatusByCode.get(s.student_card);
+                          return (
+                            <tr key={s.student_card} className="border-t hover:bg-slate-50">
+                              <td className="px-3 py-3 text-center font-bold">{s.no ?? "—"}</td>
                               <td className="px-3 py-3">
-                                <div className="font-medium">{s.uniform?.name ?? "—"}</div>
-                                {s.uniform?.name && uniV && (
+                                <div className="font-semibold">{s.name}</div>
+                                <div className="text-xs text-slate-500">{s.student_card}</div>
+                              </td>
+                              <td className="px-3 py-3">
+                                <div className={s.club.name ? "font-medium" : "font-semibold text-red-600"}>
+                                  {s.club.name ?? "ยังไม่เลือกชุมนุม"}
+                                </div>
+                                {s.club.name && (
                                   <div className="text-xs text-slate-500">
-                                    มา {s.uniform.attendance?.present ?? 0}/{s.uniform.attendance?.total ?? 0} ·{" "}
-                                    <span style={{ color: uniV.color, fontWeight: 700 }}>{uniV.text}</span>
+                                    มา {s.club.attendance?.present ?? 0}/{s.club.attendance?.total ?? 0} ·{" "}
+                                    <span style={{ color: clubV.color, fontWeight: 700 }}>{clubV.text}</span>
                                   </div>
                                 )}
                               </td>
-                            )}
-                            <td className="px-3 py-3">
-                              <div
-                                className={
-                                  volPass
-                                    ? "font-semibold text-emerald-700"
-                                    : "font-semibold text-amber-700"
-                                }
-                              >
-                                {fmtHours(s.volunteer.approvedMinutes)} / {volTargetHours} ชม.
-                              </div>
-                              <div className="text-xs text-slate-500">
-                                {s.volunteer.pendingCount > 0 ? `รอตรวจ ${s.volunteer.pendingCount} · ` : ""}
-                                <span style={{ color: volV.color, fontWeight: 700 }}>{volV.text}</span>
-                              </div>
-                            </td>
-                            <td className="px-3 py-3">
-                              {s.rotc ? (
-                                <>
-                                  <div className="font-semibold text-blue-800">
-                                    นศท. ปี {s.rotc.trainingYear ?? "—"}
+                              {room.withUniform && (
+                                <td className="px-3 py-3">
+                                  <div className={s.uniform?.name ? "font-medium" : "font-semibold text-amber-700"}>
+                                    {s.uniform?.name ?? "ไม่มีสังกัด"}
                                   </div>
-                                  <div className="text-xs text-slate-500">
-                                    มา {s.rotc.present}/{s.rotc.totalSessions}
-                                  </div>
-                                </>
-                              ) : (
-                                <span className="text-slate-400">—</span>
+                                  {s.uniform?.name && uniV && (
+                                    <div className="text-xs text-slate-500">
+                                      มา {s.uniform.attendance?.present ?? 0}/{s.uniform.attendance?.total ?? 0} ·{" "}
+                                      <span style={{ color: uniV.color, fontWeight: 700 }}>{uniV.text}</span>
+                                    </div>
+                                  )}
+                                </td>
                               )}
+                              <td className="px-3 py-3">
+                                <div
+                                  className={
+                                    volPass
+                                      ? "font-semibold text-emerald-700"
+                                      : "font-semibold text-amber-700"
+                                  }
+                                >
+                                  {fmtHours(totalVolMins)} / {volTargetHours} ชม.
+                                </div>
+                                <div className="text-xs text-slate-500">
+                                  {s.rotc?.volunteerMinutes ? "(รวม นศท.) · " : ""}
+                                  {s.volunteer.pendingCount > 0 ? `รอตรวจ ${s.volunteer.pendingCount} · ` : ""}
+                                  <span style={{ color: volV.color, fontWeight: 700 }}>{volV.text}</span>
+                                </div>
+                              </td>
+                              <td className="px-3 py-3">
+                                {s.rotc ? (
+                                  <>
+                                    <div className="font-semibold text-blue-800">
+                                      นศท. ปี {s.rotc.trainingYear ?? "—"}
+                                    </div>
+                                    <div className="text-xs text-slate-500">
+                                      มา {s.rotc.present}/{s.rotc.totalSessions}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </td>
+                              <td className="whitespace-nowrap px-3 py-3 text-right space-x-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReportError("");
+                                    setEditNo(s.no != null ? String(s.no) : "");
+                                    setEditName(s.name);
+                                    setEditBasicTarget(s);
+                                  }}
+                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                >
+                                  ✏️ แก้เลขที่/ชื่อ
+                                </button>
+                                {pendingType === "room_transfer" ? (
+                                  <span className="inline-block rounded-lg bg-indigo-100 px-2.5 py-1 text-xs font-bold text-indigo-800">
+                                    รอครูปลายทางรับเข้า
+                                  </span>
+                                ) : pendingType === "transfer_out" ? (
+                                  <span className="inline-block rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900">
+                                    รอแอดมินปิดชื่อ
+                                  </span>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReportError("");
+                                        setTargetRoomNo("");
+                                        setRoomTransferReason("ย้ายห้องเรียนภายในระดับชั้น");
+                                        setRoomTransferTarget(s);
+                                      }}
+                                      className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                                    >
+                                      ย้ายห้อง
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setReportError("");
+                                        setOutCategory("ย้ายไปโรงเรียนอื่น");
+                                        setOutDetail("");
+                                        setTransferOutTarget(s);
+                                      }}
+                                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                    >
+                                      แจ้งย้ายออก
+                                    </button>
+                                  </>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {filteredStudents.length === 0 && (
+                          <tr>
+                            <td colSpan={room.withUniform ? 7 : 6} className="p-6 text-center text-slate-500">
+                              ไม่พบรายชื่อนักเรียน
                             </td>
                           </tr>
-                        );
-                      })}
-                      {filteredStudents.length === 0 && (
-                        <tr>
-                          <td colSpan={room.withUniform ? 6 : 5} className="p-6 text-center text-slate-500">
-                            ไม่พบรายชื่อนักเรียน
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                {reportsSection}
+              </>
             )}
           </>
         )
       )}
+
+      {transferModals}
     </main>
   );
 }
