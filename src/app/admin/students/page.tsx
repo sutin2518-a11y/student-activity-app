@@ -2,7 +2,7 @@
 "use client";
 
 import { saConfirm } from "@/lib/sa-dialog";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import ClubChoicePicker from "@/components/sa/ClubChoicePicker";
 import {
@@ -25,6 +25,9 @@ import StudentEditActivityPanel, {
   type PendingUniformChange,
 } from "./StudentEditActivityPanel";
 import NewStudentUniformPicker from "./NewStudentUniformPicker";
+import StudentTransferReportsTab, {
+  type TransferReport,
+} from "./StudentTransferReportsTab";
 
 type FormData = {
   student_id_card: string;
@@ -150,7 +153,15 @@ async function apiRequest<T>(
   return result as T;
 }
 
-function StudentMasterTab() {
+function StudentMasterTab({
+  prefillReport,
+  onClearPrefill,
+  onReportResolved,
+}: {
+  prefillReport?: TransferReport | null;
+  onClearPrefill?: () => void;
+  onReportResolved?: () => void;
+}) {
   const [registry, setRegistry] = useState<Student[] | null>(null);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -178,6 +189,33 @@ function StudentMasterTab() {
   const [clubError, setClubError] = useState("");
   const [pendingUniform, setPendingUniform] = useState<PendingUniformChange | null>(null);
   const [newUniform, setNewUniform] = useState<UniformUnit | null>(null);
+  const [activeReportId, setActiveReportId] = useState<number | null>(null);
+
+  // ดึงข้อมูลจากคำร้องแจ้งย้ายเข้าใหม่มาเปิดฟอร์มเพิ่มนักเรียนอัตโนมัติ
+  useEffect(() => {
+    if (!prefillReport) return;
+    setEditing(null);
+    setClub(null);
+    setRemoveClub(false);
+    setClubItems(null);
+    setClubError("");
+    setPendingUniform(null);
+    setNewUniform(null);
+    setActiveReportId(prefillReport.id);
+    setForm({
+      student_id_card: prefillReport.student_id_card || "",
+      full_name: prefillReport.student_name || "",
+      grade_level: prefillReport.grade_level || "",
+      classroom: prefillReport.classroom || "",
+      no: prefillReport.student_no != null ? String(prefillReport.student_no) : "",
+      gender: prefillReport.gender || "",
+    });
+    setError("");
+    setMessage(
+      `ดึงข้อมูลจากคำร้องแจ้งย้ายเข้าของ ${prefillReport.student_name} แล้ว (กรุณาตรวจสอบรหัสนักเรียนและเลขที่ก่อนบันทึก)`,
+    );
+    onClearPrefill?.();
+  }, [prefillReport, onClearPrefill]);
 
   async function loadClubs() {
     setClubBusy(true);
@@ -466,6 +504,12 @@ function StudentMasterTab() {
     setForm((old) => (old ? { ...old, [key]: value } : old));
   };
 
+  const closeModal = () => {
+    if (saving) return;
+    setForm(null);
+    setActiveReportId(null);
+  };
+
   const openNew = () => {
     setEditing(null);
     setClub(null);
@@ -474,6 +518,7 @@ function StudentMasterTab() {
     setClubError("");
     setPendingUniform(null);
     setNewUniform(null);
+    setActiveReportId(null);
     setForm({ ...emptyForm });
     setError("");
     setMessage("");
@@ -485,6 +530,7 @@ function StudentMasterTab() {
     setRemoveClub(false);
     setPendingUniform(null);
     setNewUniform(null);
+    setActiveReportId(null);
     setForm({
       student_id_card: student.student_id_card,
       full_name: student.full_name || "",
@@ -615,10 +661,38 @@ function StudentMasterTab() {
           }
         }
 
+        // ปิดคำร้องแจ้งย้ายเข้าให้อัตโนมัติ หากเปิดฟอร์มมาจากแท็บแจ้งย้ายเข้า–ออก
+        let resolvedFromReport = false;
+        if (activeReportId) {
+          const { data: sess } = await supabase.auth.getSession();
+          const token = sess.session?.access_token;
+          if (token) {
+            const rRes = await fetch("/api/admin/students/reports", {
+              method: "PATCH",
+              cache: "no-store",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                id: activeReportId,
+                action: "resolve",
+                admin_note: `เพิ่มนักเรียนรหัส ${student.student_id_card} เข้าทะเบียนกลางเรียบร้อยแล้ว`,
+              }),
+            }).catch(() => null);
+            if (rRes?.ok) {
+              resolvedFromReport = true;
+              onReportResolved?.();
+            }
+          }
+        }
+
         notice(
-          club || newUniform
-            ? "เพิ่มนักเรียนพร้อมกิจกรรมเรียบร้อยแล้ว"
-            : "เพิ่มนักเรียนรายบุคคลเรียบร้อยแล้ว",
+          resolvedFromReport
+            ? "เพิ่มนักเรียนและปิดคำร้องแจ้งย้ายเข้าเรียบร้อยแล้ว"
+            : club || newUniform
+              ? "เพิ่มนักเรียนพร้อมกิจกรรมเรียบร้อยแล้ว"
+              : "เพิ่มนักเรียนรายบุคคลเรียบร้อยแล้ว",
         );
       }
       setForm(null);
@@ -627,6 +701,7 @@ function StudentMasterTab() {
       setRemoveClub(false);
       setPendingUniform(null);
       setNewUniform(null);
+      setActiveReportId(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "บันทึกข้อมูลไม่สำเร็จ");
     } finally {
@@ -1120,9 +1195,7 @@ function StudentMasterTab() {
       {form && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3"
-          onClick={() => {
-            if (!saving) setForm(null);
-          }}
+          onClick={closeModal}
         >
           <div
             role="dialog"
@@ -1136,12 +1209,17 @@ function StudentMasterTab() {
                 <h2 className="text-xl font-bold">
                   {editing ? "แก้ไขข้อมูลนักเรียน" : "เพิ่มนักเรียนรายบุคคล"}
                 </h2>
+                {activeReportId && !editing && (
+                  <p className="mt-1 text-xs font-semibold text-blue-700">
+                    📩 ดึงข้อมูลจากคำร้องแจ้งย้ายเข้า #{activeReportId} (จะปิดคำร้องให้อัตโนมัติเมื่อบันทึก)
+                  </p>
+                )}
               </div>
               <button
                 type="button"
                 aria-label="ปิดหน้าต่าง"
                 disabled={saving}
-                onClick={() => setForm(null)}
+                onClick={closeModal}
                 className="rounded-lg px-3 py-1 text-xl text-slate-500 hover:bg-slate-100"
               >
                 ×
@@ -1263,7 +1341,7 @@ function StudentMasterTab() {
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => setForm(null)}
+                  onClick={closeModal}
                   className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold"
                 >
                   ยกเลิก
@@ -1285,18 +1363,56 @@ function StudentMasterTab() {
 }
 
 export default function StudentManagementPage() {
-  const [tab, setTab] = useState<"master" | "accounts">("master");
+  const [tab, setTab] = useState<"master" | "accounts" | "reports">("master");
+  const [pendingReports, setPendingReports] = useState(0);
+  const [prefillReport, setPrefillReport] = useState<TransferReport | null>(null);
 
   useEffect(() => {
     const p = new URLSearchParams(window.location.search);
-    if (p.get("tab") === "accounts") setTab("accounts");
+    const t = p.get("tab");
+    if (t === "accounts" || t === "reports") setTab(t);
   }, []);
 
-  const switchTab = (next: "master" | "accounts") => {
+  // โหลดจำนวนคำร้องรอตรวจเพื่อแสดงป้ายแจ้งเตือนบนแท็บ
+  useEffect(() => {
+    let alive = true;
+    const loadPendingBadge = async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) return;
+      const res = await fetch("/api/admin/students/reports?status=pending", {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      }).catch(() => null);
+      if (alive && res?.ok) {
+        const body = await res.json().catch(() => ({}));
+        setPendingReports(Number(body?.counts?.pending ?? 0));
+      }
+    };
+    void loadPendingBadge();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const switchTab = (next: "master" | "accounts" | "reports") => {
     setTab(next);
-    const url = next === "accounts" ? "/admin/students?tab=accounts" : "/admin/students";
+    const url = next === "master" ? "/admin/students" : `/admin/students?tab=${next}`;
     window.history.replaceState(null, "", url);
   };
+
+  const handlePrefillNewStudent = (report: TransferReport) => {
+    setPrefillReport(report);
+    switchTab("master");
+  };
+
+  const handleClearPrefill = useCallback(() => {
+    setPrefillReport(null);
+  }, []);
+
+  const handleReportResolved = useCallback(() => {
+    setPendingReports((n) => Math.max(0, n - 1));
+  }, []);
 
   return (
     <div className="w-full space-y-4">
@@ -1323,9 +1439,38 @@ export default function StudentManagementPage() {
         >
           🔐 บัญชีนักเรียน (Google)
         </button>
+        <button
+          type="button"
+          onClick={() => switchTab("reports")}
+          className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-all ${
+            tab === "reports"
+              ? "bg-slate-900 text-white shadow-sm"
+              : "text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <span>📩 แจ้งย้ายเข้า–ออก</span>
+          {pendingReports > 0 && (
+            <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white">
+              {pendingReports}
+            </span>
+          )}
+        </button>
       </div>
 
-      {tab === "master" ? <StudentMasterTab /> : <StudentAccountsTab />}
+      {tab === "master" ? (
+        <StudentMasterTab
+          prefillReport={prefillReport}
+          onClearPrefill={handleClearPrefill}
+          onReportResolved={handleReportResolved}
+        />
+      ) : tab === "accounts" ? (
+        <StudentAccountsTab />
+      ) : (
+        <StudentTransferReportsTab
+          onPrefillNewStudent={handlePrefillNewStudent}
+          onPendingCountChange={setPendingReports}
+        />
+      )}
     </div>
   );
 }
