@@ -1,0 +1,718 @@
+// src/app/teacher/directory/page.tsx
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { supabase } from "@/lib/supabase";
+
+type ClassroomStudent = {
+  id: string;
+  student_id_card: string;
+  no: number | null;
+  full_name: string;
+};
+
+type ClassroomItem = {
+  key: string;
+  grade: string;
+  room: string;
+  label: string;
+  advisors: string[];
+  total: number;
+  male: number;
+  female: number;
+  students: ClassroomStudent[];
+};
+
+type UniformTeacherItem = {
+  key: string;
+  teacherName: string;
+  department: string;
+  activityName: string;
+  grade: string;
+  gradeLabel: string;
+};
+
+type ClubStudent = {
+  id: string;
+  student_id_card: string;
+  full_name: string;
+  gradeRoom: string;
+  no: number | null;
+};
+
+type ClubItem = {
+  clubName: string;
+  advisors: string[];
+  studentCount: number;
+  students: ClubStudent[];
+};
+
+type DirectoryData = {
+  year: string;
+  defaultYear: string;
+  classrooms: ClassroomItem[];
+  uniformTeachers: UniformTeacherItem[];
+  clubs: ClubItem[];
+};
+
+type TabKey = "classrooms" | "uniform" | "clubs";
+
+const UNIFORM_ACTIVITIES = ["ลูกเสือ", "เนตรนารี", "ยุวกาชาด", "ผู้บำเพ็ญประโยชน์"];
+
+export default function TeacherDirectoryPage() {
+  const [tab, setTab] = useState<TabKey>("classrooms");
+  const [year, setYear] = useState("");
+  const [data, setData] = useState<DirectoryData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadTick, setReloadTick] = useState(0);
+
+  // แท็บ 1: ห้องเรียนและครูที่ปรึกษา
+  const [roomGrade, setRoomGrade] = useState("ALL");
+  const [roomSearch, setRoomSearch] = useState("");
+  const [selectedRoomKey, setSelectedRoomKey] = useState<string | null>(null);
+  const [roomStudentSearch, setRoomStudentSearch] = useState("");
+
+  // แท็บ 2: ครูกิจกรรมเครื่องแบบ
+  const [uniformActivity, setUniformActivity] = useState("ALL");
+  const [uniformGrade, setUniformGrade] = useState("ALL");
+  const [uniformSearch, setUniformSearch] = useState("");
+
+  // แท็บ 3: ครูและกิจกรรมชุมนุม
+  const [clubSearch, setClubSearch] = useState("");
+  const [selectedClubName, setSelectedClubName] = useState<string | null>(null);
+  const [clubStudentSearch, setClubStudentSearch] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      setLoading(true);
+      setError("");
+      try {
+        const { data: sess } = await supabase.auth.getSession();
+        const token = sess.session?.access_token;
+        if (!token) throw new Error("กรุณาเข้าสู่ระบบด้วยบัญชี Google โรงเรียน");
+
+        const qs = year ? `?year=${encodeURIComponent(year)}` : "";
+        const res = await fetch(`/api/teacher/directory${qs}`, {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body?.error || `โหลดข้อมูลไม่สำเร็จ (${res.status})`);
+
+        if (alive) {
+          const parsed = body as DirectoryData;
+          setData(parsed);
+          if (!year && parsed.year) setYear(parsed.year);
+        }
+      } catch (e) {
+        if (alive) {
+          setError(e instanceof Error ? e.message : "ไม่สามารถโหลดข้อมูลได้");
+          setData(null);
+        }
+      } finally {
+        if (alive) setLoading(false);
+      }
+    };
+    void load();
+    return () => {
+      alive = false;
+    };
+  }, [year, reloadTick]);
+
+  const yearOptions = useMemo(() => {
+    const base = Number(data?.defaultYear || year || 2569);
+    const list = [base - 1, base, base + 1].map(String);
+    if (year && !list.includes(year)) list.push(year);
+    return [...new Set(list)].sort();
+  }, [data?.defaultYear, year]);
+
+  // --- แท็บ 1: กรองห้องเรียน ---
+  const filteredClassrooms = useMemo(() => {
+    const kw = roomSearch.trim().toLowerCase();
+    return (data?.classrooms ?? []).filter((rm) => {
+      if (roomGrade !== "ALL" && rm.grade !== roomGrade) return false;
+      if (kw) {
+        const hay = `${rm.label} ${rm.advisors.join(" ")}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+  }, [data, roomGrade, roomSearch]);
+
+  const selectedRoom = useMemo(
+    () => data?.classrooms.find((r) => r.key === selectedRoomKey) ?? null,
+    [data, selectedRoomKey],
+  );
+
+  const visibleRoomStudents = useMemo(() => {
+    if (!selectedRoom) return [];
+    const kw = roomStudentSearch.trim().toLowerCase();
+    if (!kw) return selectedRoom.students;
+    return selectedRoom.students.filter((s) =>
+      `${s.no ?? ""} ${s.student_id_card} ${s.full_name}`.toLowerCase().includes(kw),
+    );
+  }, [selectedRoom, roomStudentSearch]);
+
+  // --- แท็บ 2: กรองครูกิจกรรมเครื่องแบบ ---
+  const filteredUniformTeachers = useMemo(() => {
+    const kw = uniformSearch.trim().toLowerCase();
+    return (data?.uniformTeachers ?? []).filter((t) => {
+      if (uniformActivity !== "ALL" && t.activityName !== uniformActivity) return false;
+      if (uniformGrade !== "ALL" && t.grade !== uniformGrade) return false;
+      if (kw) {
+        const hay = `${t.teacherName} ${t.department} ${t.activityName} ${t.gradeLabel}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+  }, [data, uniformActivity, uniformGrade, uniformSearch]);
+
+  // --- แท็บ 3: กรองชุมนุม ---
+  const filteredClubs = useMemo(() => {
+    const kw = clubSearch.trim().toLowerCase();
+    return (data?.clubs ?? []).filter((c) => {
+      if (!kw) return true;
+      return `${c.clubName} ${c.advisors.join(" ")}`.toLowerCase().includes(kw);
+    });
+  }, [data, clubSearch]);
+
+  const selectedClub = useMemo(
+    () => data?.clubs.find((c) => c.clubName === selectedClubName) ?? null,
+    [data, selectedClubName],
+  );
+
+  const visibleClubStudents = useMemo(() => {
+    if (!selectedClub) return [];
+    const kw = clubStudentSearch.trim().toLowerCase();
+    if (!kw) return selectedClub.students;
+    return selectedClub.students.filter((s) =>
+      `${s.student_id_card} ${s.full_name} ${s.gradeRoom}`.toLowerCase().includes(kw),
+    );
+  }, [selectedClub, clubStudentSearch]);
+
+  const switchTab = (next: TabKey) => {
+    setTab(next);
+    setSelectedRoomKey(null);
+    setSelectedClubName(null);
+  };
+
+  return (
+    <main className="mx-auto max-w-6xl space-y-4 p-4 text-slate-900 md:p-6">
+      {/* ส่วนหัว */}
+      <header className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5 print:hidden">
+        <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
+          <div>
+            <Link href="/" className="text-xs font-semibold text-slate-500 hover:underline">
+              ← หน้าหลักระบบกิจกรรม
+            </Link>
+            <h1 className="mt-1 text-xl font-bold text-slate-900">
+              📘 ทำเนียบห้องเรียนและครูผู้รับผิดชอบกิจกรรม
+            </h1>
+            <p className="mt-0.5 text-xs text-slate-500">
+              ข้อมูลเบื้องต้นสำหรับครูและบุคลากร · ปีการศึกษา {data?.year || year || "—"}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="เลือกปีการศึกษา"
+              value={year || data?.year || ""}
+              onChange={(e) => {
+                setYear(e.target.value);
+                setSelectedRoomKey(null);
+                setSelectedClubName(null);
+              }}
+              className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800"
+            >
+              {yearOptions.map((y) => (
+                <option key={y} value={y}>
+                  ปีการศึกษา {y}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => setReloadTick((n) => n + 1)}
+              className="h-10 rounded-xl border border-slate-300 px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              🔄 รีเฟรช
+            </button>
+          </div>
+        </div>
+
+        {/* แท็บ 3 หมวด */}
+        <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            onClick={() => switchTab("classrooms")}
+            className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+              tab === "classrooms"
+                ? "bg-slate-900 text-white shadow-sm"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            🏫 ห้องเรียนและครูที่ปรึกษา ({data?.classrooms.length ?? 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => switchTab("uniform")}
+            className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+              tab === "uniform"
+                ? "bg-purple-800 text-white shadow-sm"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            ⚜️ ครูกิจกรรมเครื่องแบบ ({data?.uniformTeachers.length ?? 0})
+          </button>
+          <button
+            type="button"
+            onClick={() => switchTab("clubs")}
+            className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+              tab === "clubs"
+                ? "bg-indigo-800 text-white shadow-sm"
+                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+            }`}
+          >
+            🧩 ครูและกิจกรรมชุมนุม ({data?.clubs.length ?? 0})
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          กำลังโหลดข้อมูลทำเนียบ...
+        </div>
+      ) : !data ? null : tab === "classrooms" ? (
+        /* ==================== แท็บ 1: ห้องเรียนและครูที่ปรึกษา ==================== */
+        selectedRoom ? (
+          <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5 print:border-0 print:p-0 print:shadow-none">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedRoomKey(null);
+                    setRoomStudentSearch("");
+                  }}
+                  className="mb-1 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 print:hidden"
+                >
+                  ← กลับหน้ารวมห้องเรียน
+                </button>
+                <h2 className="text-lg font-extrabold text-slate-900">
+                  รายชื่อนักเรียนห้อง {selectedRoom.label} · ปีการศึกษา {data.year}
+                </h2>
+                <p className="text-sm text-slate-700">
+                  ครูที่ปรึกษาประจำชั้น:{" "}
+                  <strong>
+                    {selectedRoom.advisors.length ? selectedRoom.advisors.join(", ") : "—"}
+                  </strong>
+                </p>
+                <p className="text-xs text-slate-500">
+                  ทั้งหมด {selectedRoom.total} คน (ชาย {selectedRoom.male} · หญิง {selectedRoom.female})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 print:hidden"
+              >
+                🖨️ พิมพ์รายชื่อ
+              </button>
+            </div>
+
+            <input
+              type="text"
+              value={roomStudentSearch}
+              onChange={(e) => setRoomStudentSearch(e.target.value)}
+              placeholder="ค้นหาเลขที่, รหัส หรือชื่อ–สกุล..."
+              className="h-10 w-full max-w-sm rounded-xl border border-slate-300 px-3.5 text-sm print:hidden"
+            />
+
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-100 text-xs font-bold text-slate-700">
+                  <tr>
+                    <th className="w-16 px-3 py-3 text-center">เลขที่</th>
+                    <th className="w-32 px-3 py-3">รหัสนักเรียน</th>
+                    <th className="px-3 py-3">ชื่อ–สกุล</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {visibleRoomStudents.map((s) => (
+                    <tr key={s.id} className="hover:bg-slate-50">
+                      <td className="px-3 py-2.5 text-center font-bold text-slate-700">
+                        {s.no ?? "—"}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-xs font-semibold text-slate-700">
+                        {s.student_id_card}
+                      </td>
+                      <td className="px-3 py-2.5 font-medium text-slate-900">{s.full_name}</td>
+                    </tr>
+                  ))}
+                  {visibleRoomStudents.length === 0 && (
+                    <tr>
+                      <td colSpan={3} className="p-6 text-center text-slate-500">
+                        ไม่พบรายชื่อนักเรียน
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        ) : (
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <div className="flex flex-wrap gap-1.5">
+                {(["ALL", "1", "2", "3", "4", "5", "6"] as const).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setRoomGrade(g)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      roomGrade === g
+                        ? "bg-slate-900 text-white"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {g === "ALL" ? "ทุกระดับชั้น" : `ม.${g}`}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                value={roomSearch}
+                onChange={(e) => setRoomSearch(e.target.value)}
+                placeholder="ค้นหาเลขห้อง หรือชื่อครูที่ปรึกษา..."
+                className="h-10 w-full max-w-xs rounded-xl border border-slate-300 px-3.5 text-sm"
+              />
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] text-left text-sm">
+                  <thead className="bg-slate-100 text-xs font-bold text-slate-700">
+                    <tr>
+                      <th className="w-24 px-4 py-3">ห้องเรียน</th>
+                      <th className="px-4 py-3">ครูที่ปรึกษาประจำชั้น</th>
+                      <th className="w-36 px-4 py-3 text-center">นักเรียน (ช/ญ)</th>
+                      <th className="w-32 px-4 py-3 text-right">รายชื่อ</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredClassrooms.map((rm) => (
+                      <tr key={rm.key} className="hover:bg-slate-50">
+                        <td className="px-4 py-3 font-extrabold text-slate-900">{rm.label}</td>
+                        <td className="px-4 py-3 text-slate-700">
+                          {rm.advisors.length ? (
+                            rm.advisors.join(", ")
+                          ) : (
+                            <span className="text-xs text-slate-400">ยังไม่ระบุ</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-center">
+                          <span className="font-bold text-slate-900">{rm.total}</span>
+                          <span className="ml-1.5 text-xs text-slate-500">
+                            (ช {rm.male} / ญ {rm.female})
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedRoomKey(rm.key);
+                              setRoomStudentSearch("");
+                            }}
+                            className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                          >
+                            ดูรายชื่อ →
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredClassrooms.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="p-8 text-center text-slate-500">
+                          ไม่พบห้องเรียนตามเงื่อนไขที่เลือก
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        )
+      ) : tab === "uniform" ? (
+        /* ==================== แท็บ 2: ครูกิจกรรมเครื่องแบบ ==================== */
+        <section className="space-y-3">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {["ALL", ...UNIFORM_ACTIVITIES].map((act) => (
+                  <button
+                    key={act}
+                    type="button"
+                    onClick={() => setUniformActivity(act)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      uniformActivity === act
+                        ? "bg-purple-800 text-white"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {act === "ALL" ? "ทุกกิจกรรม" : act}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {(["ALL", "1", "2", "3"] as const).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setUniformGrade(g)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                      uniformGrade === g
+                        ? "bg-slate-900 text-white"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {g === "ALL" ? "ทุกชั้น (ม.1–ม.3)" : `ม.${g}`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <input
+                type="text"
+                value={uniformSearch}
+                onChange={(e) => setUniformSearch(e.target.value)}
+                placeholder="ค้นหาชื่อครูผู้สอน หรือกลุ่มสาระ..."
+                className="h-10 w-full max-w-sm rounded-xl border border-slate-300 px-3.5 text-sm"
+              />
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-500">
+                  แสดง {filteredUniformTeachers.length} รายการ
+                </span>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                >
+                  🖨️ พิมพ์รายชื่อครู
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm print:border-0 print:shadow-none">
+            <div className="hidden border-b p-3 print:block">
+              <h2 className="text-base font-bold">
+                รายชื่อครูกิจกรรมเครื่องแบบ ปีการศึกษา {data.year}
+                {uniformActivity !== "ALL" ? ` · ${uniformActivity}` : ""}
+                {uniformGrade !== "ALL" ? ` · ม.${uniformGrade}` : ""}
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead className="bg-slate-100 text-xs font-bold text-slate-700">
+                  <tr>
+                    <th className="w-16 px-4 py-3 text-center">ลำดับ</th>
+                    <th className="px-4 py-3">ชื่อ–สกุลครู</th>
+                    <th className="w-44 px-4 py-3">กิจกรรมที่สอน</th>
+                    <th className="w-28 px-4 py-3 text-center">ระดับชั้น</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredUniformTeachers.map((t, idx) => (
+                    <tr key={`${t.key}-${idx}`} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 text-center text-slate-500">{idx + 1}</td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900">{t.teacherName}</div>
+                        {t.department && (
+                          <div className="text-xs text-slate-500">{t.department}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="inline-block rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-bold text-purple-900">
+                          {t.activityName}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-center font-bold text-slate-800">
+                        {t.gradeLabel}
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredUniformTeachers.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="p-8 text-center text-slate-500">
+                        ไม่พบรายชื่อครูกิจกรรมเครื่องแบบตามเงื่อนไขที่เลือก
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      ) : selectedClub ? (
+        /* ==================== แท็บ 3 (หน้ารายละเอียด): นักเรียนในชุมนุม ==================== */
+        <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5 print:border-0 print:p-0 print:shadow-none">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedClubName(null);
+                  setClubStudentSearch("");
+                }}
+                className="mb-1 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 print:hidden"
+              >
+                ← กลับหน้ารวมชุมนุม
+              </button>
+              <h2 className="text-lg font-extrabold text-slate-900">
+                ชุมนุม {selectedClub.clubName} · ปีการศึกษา {data.year}
+              </h2>
+              <p className="text-sm text-slate-700">
+                ครูที่ปรึกษาชุมนุม:{" "}
+                <strong>
+                  {selectedClub.advisors.length ? selectedClub.advisors.join(", ") : "—"}
+                </strong>
+              </p>
+              <p className="text-xs text-slate-500">
+                สมาชิกทั้งหมด {selectedClub.studentCount} คน
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 print:hidden"
+            >
+              🖨️ พิมพ์รายชื่อ
+            </button>
+          </div>
+
+          <input
+            type="text"
+            value={clubStudentSearch}
+            onChange={(e) => setClubStudentSearch(e.target.value)}
+            placeholder="ค้นหารหัส, ชื่อ–สกุล หรือชั้น/ห้อง..."
+            className="h-10 w-full max-w-sm rounded-xl border border-slate-300 px-3.5 text-sm print:hidden"
+          />
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-100 text-xs font-bold text-slate-700">
+                <tr>
+                  <th className="w-16 px-3 py-3 text-center">ลำดับ</th>
+                  <th className="w-32 px-3 py-3">รหัสนักเรียน</th>
+                  <th className="px-3 py-3">ชื่อ–สกุล</th>
+                  <th className="w-28 px-3 py-3 text-center">ชั้น/ห้อง</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {visibleClubStudents.map((s, idx) => (
+                  <tr key={s.id} className="hover:bg-slate-50">
+                    <td className="px-3 py-2.5 text-center text-slate-500">{idx + 1}</td>
+                    <td className="px-3 py-2.5 font-mono text-xs font-semibold text-slate-700">
+                      {s.student_id_card}
+                    </td>
+                    <td className="px-3 py-2.5 font-medium text-slate-900">{s.full_name}</td>
+                    <td className="px-3 py-2.5 text-center text-slate-700">{s.gradeRoom}</td>
+                  </tr>
+                ))}
+                {visibleClubStudents.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="p-6 text-center text-slate-500">
+                      ไม่พบรายชื่อนักเรียน
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : (
+        /* ==================== แท็บ 3 (หน้ารวม): ครูและกิจกรรมชุมนุม ==================== */
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <input
+              type="text"
+              value={clubSearch}
+              onChange={(e) => setClubSearch(e.target.value)}
+              placeholder="ค้นหาชื่อชุมนุม หรือชื่อครูที่ปรึกษา..."
+              className="h-10 w-full max-w-sm rounded-xl border border-slate-300 px-3.5 text-sm"
+            />
+            <span className="text-xs font-semibold text-slate-500">
+              ทั้งหมด {filteredClubs.length} ชุมนุม
+            </span>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] text-left text-sm">
+                <thead className="bg-slate-100 text-xs font-bold text-slate-700">
+                  <tr>
+                    <th className="w-16 px-4 py-3 text-center">ลำดับ</th>
+                    <th className="px-4 py-3">ชื่อชุมนุม</th>
+                    <th className="px-4 py-3">ครูที่ปรึกษาชุมนุม</th>
+                    <th className="w-28 px-4 py-3 text-center">จำนวนนักเรียน</th>
+                    <th className="w-32 px-4 py-3 text-right">รายชื่อ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredClubs.map((c, idx) => (
+                    <tr key={c.clubName} className="hover:bg-slate-50">
+                      <td className="px-4 py-3 text-center text-slate-500">{idx + 1}</td>
+                      <td className="px-4 py-3 font-bold text-slate-900">{c.clubName}</td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {c.advisors.length ? (
+                          c.advisors.join(", ")
+                        ) : (
+                          <span className="text-xs text-slate-400">ยังไม่ระบุ</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-center font-bold text-indigo-800">
+                        {c.studentCount} คน
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedClubName(c.clubName);
+                            setClubStudentSearch("");
+                          }}
+                          className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                        >
+                          ดูรายชื่อ →
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredClubs.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-slate-500">
+                        ไม่พบชุมนุมตามคำค้นหา
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      )}
+    </main>
+  );
+}
