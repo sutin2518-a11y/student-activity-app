@@ -134,7 +134,6 @@ async function verifyAdvisorRoom(
   const targetG = normGrade(grade);
   const targetR = normRoom(room);
 
-  // 1) เช็กตรงจากแถว teachers ที่ผูกกับอีเมลนี้ก่อน
   if (
     teacherRow &&
     normGrade(teacherRow.grade_level) === targetG &&
@@ -373,7 +372,119 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const action = clean(body?.action);
 
-  // 1) แก้ไขเฉพาะเลขที่ (no) และคำนำหน้า/ชื่อ–สกุล (full_name) ของนักเรียนในห้องที่ครูดูแล
+  // 1) จัดเรียงเลขที่ใหม่ทั้งห้อง (1 -> N)
+  if (action === "reorder_room_numbers") {
+    const grade = formatGrade(body?.grade_level);
+    const room = normRoom(body?.classroom);
+    const rawItems = Array.isArray(body?.items) ? body.items : [];
+
+    if (!grade || !room) {
+      return reply({ error: "กรุณาระบุระดับชั้นและห้องเรียน" }, 400);
+    }
+    if (rawItems.length === 0 || rawItems.length > 100) {
+      return reply({ error: "จำนวนนักเรียนที่ต้องการจัดเรียงไม่ถูกต้อง (1–100 คน)" }, 400);
+    }
+
+    const parsed: { student_id_card: string; no: number }[] = [];
+    const seenCodes = new Set<string>();
+    const seenNos = new Set<number>();
+
+    for (const item of rawItems) {
+      const code = clean((item as { student_id_card?: unknown })?.student_id_card);
+      const no = Number((item as { no?: unknown })?.no);
+      if (!/^\d{4,12}$/.test(code) || !Number.isInteger(no) || no < 1 || no > 100) {
+        return reply({ error: "ข้อมูลรหัสนักเรียนหรือเลขที่ไม่ถูกต้อง" }, 400);
+      }
+      if (seenCodes.has(code) || seenNos.has(no)) {
+        return reply({ error: "พบเลขที่หรือรหัสนักเรียนซ้ำในรายการจัดเรียง" }, 400);
+      }
+      seenCodes.add(code);
+      seenNos.add(no);
+      parsed.push({ student_id_card: code, no });
+    }
+
+    const { data: settings } = await auth.admin
+      .from("system_settings")
+      .select("academic_year")
+      .limit(1)
+      .maybeSingle();
+    const academicYear = clean(settings?.academic_year) || "2569";
+
+    const allowed = await verifyAdvisorRoom(
+      auth.admin,
+      academicYear,
+      auth.candidateNames,
+      auth.isAdmin,
+      auth.teacherRow,
+      grade,
+      room,
+    );
+    if (!allowed) {
+      return reply({ error: "คุณสามารถเรียงเลขที่ได้เฉพาะห้องที่ตนเองประจำชั้นเท่านั้น" }, 403);
+    }
+
+    const targetG = normGrade(grade);
+    const { data: dbStudents, error: fetchErr } = await auth.admin
+      .from("student_database")
+      .select("id, student_id_card, grade_level, classroom, no, is_active")
+      .in("student_id_card", [...seenCodes]);
+
+    if (fetchErr) {
+      return reply({ error: `ตรวจสอบรายชื่อนักเรียนไม่สำเร็จ: ${fetchErr.message}` }, 500);
+    }
+
+    const byCode = new Map(
+      (dbStudents ?? []).map((s) => [clean(s.student_id_card), s]),
+    );
+
+    const changes: { id: number; code: string; no: number }[] = [];
+    for (const item of parsed) {
+      const st = byCode.get(item.student_id_card);
+      if (
+        !st ||
+        !st.is_active ||
+        normGrade(st.grade_level) !== targetG ||
+        normRoom(st.classroom) !== room
+      ) {
+        return reply(
+          { error: `รหัสนักเรียน ${item.student_id_card} ไม่ได้อยู่ในห้อง ${grade}/${room}` },
+          403,
+        );
+      }
+      if (Number(st.no) !== item.no) {
+        changes.push({ id: Number(st.id), code: item.student_id_card, no: item.no });
+      }
+    }
+
+    if (changes.length > 0) {
+      const chunkSize = 15;
+      for (let i = 0; i < changes.length; i += chunkSize) {
+        const chunk = changes.slice(i, i + chunkSize);
+        const results = await Promise.all(
+          chunk.map(async (c) => {
+            const [u1, u2] = await Promise.all([
+              auth.admin.from("student_database").update({ no: c.no }).eq("id", c.id),
+              auth.admin
+                .from("club_activities")
+                .update({ no: String(c.no) })
+                .eq("academic_year", academicYear)
+                .eq("student_id", c.code),
+            ]);
+            return u1.error || u2.error || null;
+          }),
+        );
+        const firstErr = results.find(Boolean);
+        if (firstErr) {
+          return reply({ error: `บันทึกเลขที่ใหม่ไม่สำเร็จ: ${firstErr.message}` }, 500);
+        }
+      }
+      invalidateRosters();
+    }
+
+    return reply({ ok: true, updatedCount: changes.length });
+  }
+
+  // 2) แก้ไขเฉพาะเลขที่ (no) และคำนำหน้า/ชื่อ–สกุล (full_name) ของนักเรียนรายคน
   if (action === "update_student_basic") {
     const studentCode = clean(body?.student_id_card);
     const nextNo = Number(body?.no);
@@ -451,7 +562,7 @@ export async function PATCH(req: NextRequest) {
     return reply({ ok: true, no: nextNo, full_name: nextFullName });
   }
 
-  // 2) จัดการคำขอย้ายห้องเรียน (รับเข้า / ปฏิเสธ / ยกเลิก)
+  // 3) จัดการคำขอย้ายห้องเรียน (รับเข้า / ปฏิเสธ / ยกเลิก)
   const reportId = Number(body?.id);
   const note = clean(body?.note).slice(0, 300);
 

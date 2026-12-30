@@ -73,6 +73,12 @@ type HomeroomReport = {
   created_at: string;
 };
 
+type ReorderItem = {
+  student_card: string;
+  name: string;
+  oldNo: number | null;
+};
+
 type FilterKey = "all" | "no_club" | "no_uniform" | "vol_incomplete" | "attention";
 
 const ROOM_NUMBERS = Array.from({ length: 20 }, (_, i) => String(i + 1));
@@ -174,6 +180,10 @@ export default function MyClassPage() {
   const [editBasicTarget, setEditBasicTarget] = useState<StudentProgress | null>(null);
   const [editNo, setEditNo] = useState("");
   const [editName, setEditName] = useState("");
+
+  // ป๊อปอัป 6: เรียงเลขที่ใหม่อัตโนมัติทั้งห้อง (1 -> N)
+  const [reorderOpen, setReorderOpen] = useState(false);
+  const [reorderList, setReorderList] = useState<ReorderItem[]>([]);
 
   const load = useCallback(async () => {
     const seq = ++request.current;
@@ -349,6 +359,86 @@ export default function MyClassPage() {
   const missingUniformCount = allStudents.filter((s) => isMissingUniform(s)).length;
   const attentionCount = allStudents.filter((s) => isAttention(s)).length;
 
+  // เปิดหน้าต่างเรียงเลขที่ใหม่ทั้งห้อง (เรียงตามเลขที่ปัจจุบัน -> รหัสนักเรียน)
+  const openReorderModal = () => {
+    if (!room || allStudents.length === 0) return;
+    setReportError("");
+    const sorted = [...allStudents]
+      .sort((a, b) => {
+        const na = a.no ?? 999;
+        const nb = b.no ?? 999;
+        if (na !== nb) return na - nb;
+        return String(a.student_card).localeCompare(String(b.student_card), "en", { numeric: true });
+      })
+      .map((s) => ({
+        student_card: s.student_card,
+        name: s.name,
+        oldNo: s.no,
+      }));
+    setReorderList(sorted);
+    setReorderOpen(true);
+  };
+
+  const moveReorderItem = (idx: number, dir: -1 | 1) => {
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= reorderList.length) return;
+    setReorderList((prev) => {
+      const copy = [...prev];
+      const [picked] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, picked);
+      return copy;
+    });
+  };
+
+  const reorderChangedCount = useMemo(
+    () => reorderList.filter((item, idx) => item.oldNo !== idx + 1).length,
+    [reorderList],
+  );
+
+  // บันทึกการเรียงเลขที่ใหม่ทั้งห้อง
+  const handleConfirmReorder = async () => {
+    if (!room || reorderList.length === 0 || reportBusy) return;
+    setReportBusy(true);
+    setReportError("");
+    setNotice("");
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const token = session?.access_token;
+      if (!token) throw new Error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่");
+
+      const res = await fetch("/api/teacher/my-classroom/reports", {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reorder_room_numbers",
+          grade_level: formatGradeLabel(room.grade),
+          classroom: String(room.room).trim(),
+          items: reorderList.map((item, idx) => ({
+            student_id_card: item.student_card,
+            no: idx + 1,
+          })),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "จัดเรียงเลขที่ใหม่ไม่สำเร็จ");
+
+      const updatedCount = Number(body?.updatedCount ?? 0);
+      setReorderOpen(false);
+      setNotice(
+        updatedCount > 0
+          ? `จัดเรียงเลขที่ใหม่ห้อง ม.${room.grade}/${room.room} เรียบร้อยแล้ว (อัปเดต ${updatedCount} คน)`
+          : `เลขที่ห้อง ม.${room.grade}/${room.room} เรียงต่อเนื่อง 1–${reorderList.length} อยู่แล้ว`,
+      );
+      await load();
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : "จัดเรียงเลขที่ใหม่ไม่สำเร็จ");
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
   // คัดลอกรายชื่อเด็กตกหล่นสำหรับส่งในกลุ่มไลน์
   const copyAttentionList = async () => {
     if (!room || !result) return;
@@ -376,7 +466,7 @@ export default function MyClassPage() {
     setTimeout(() => setCopied(false), 2500);
   };
 
-  // บันทึกการแก้ไขเลขที่และคำนำหน้า/ชื่อ–สกุล
+  // บันทึกการแก้ไขเลขที่และคำนำหน้า/ชื่อ–สกุลรายคน
   const handleSaveBasicEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editBasicTarget || reportBusy) return;
@@ -1142,6 +1232,157 @@ export default function MyClassPage() {
           </div>
         </div>
       )}
+
+      {/* ป๊อปอัป 6: เรียงเลขที่ใหม่อัตโนมัติทั้งห้อง (1 -> N) */}
+      {reorderOpen && room && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !reportBusy && setReorderOpen(false)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/55 p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[88vh] w-full max-w-lg flex-col space-y-3 rounded-2xl bg-white p-5 text-slate-900 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  🔢 เรียงเลขที่ใหม่ทั้งห้อง ม.{room.grade}/{room.room}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  รันเลขที่ต่อเนื่อง 1–{reorderList.length} อัตโนมัติ · กด ▲/▼ ปรับสลับตำแหน่งได้ก่อนกดบันทึก
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={reportBusy}
+                onClick={() => setReorderOpen(false)}
+                className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-200"
+              >
+                ✕
+              </button>
+            </div>
+
+            {reportError && (
+              <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800">
+                {reportError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs">
+              <span className="font-semibold text-slate-700">
+                เปลี่ยนแปลงเลขที่{" "}
+                <strong className={reorderChangedCount > 0 ? "text-indigo-700" : "text-emerald-700"}>
+                  {reorderChangedCount}
+                </strong>{" "}
+                คน (จาก {reorderList.length} คน)
+              </span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={reportBusy}
+                  onClick={() =>
+                    setReorderList((prev) =>
+                      [...prev].sort((a, b) =>
+                        String(a.student_card).localeCompare(String(b.student_card), "en", {
+                          numeric: true,
+                        }),
+                      ),
+                    )
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  เรียงตามรหัส นร.
+                </button>
+                <button
+                  type="button"
+                  disabled={reportBusy}
+                  onClick={openReorderModal}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  คืนค่าตามเลขที่เดิม
+                </button>
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-100 text-slate-700">
+                  <tr>
+                    <th className="w-16 px-2.5 py-2 text-center">เดิม</th>
+                    <th className="w-16 px-2.5 py-2 text-center">ใหม่</th>
+                    <th className="px-2.5 py-2">ชื่อ–สกุล</th>
+                    <th className="w-20 px-2.5 py-2 text-right">เลื่อน</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {reorderList.map((item, idx) => {
+                    const newNo = idx + 1;
+                    const changed = item.oldNo !== newNo;
+                    return (
+                      <tr key={item.student_card} className={changed ? "bg-indigo-50/60" : ""}>
+                        <td className="px-2.5 py-2 text-center font-mono text-slate-500">
+                          {item.oldNo ?? "—"}
+                        </td>
+                        <td className="px-2.5 py-2 text-center font-mono font-extrabold text-indigo-800">
+                          {newNo}
+                        </td>
+                        <td className="px-2.5 py-2">
+                          <div className="font-semibold text-slate-900">{item.name}</div>
+                          <div className="text-[10px] text-slate-500">{item.student_card}</div>
+                        </td>
+                        <td className="whitespace-nowrap px-2.5 py-2 text-right space-x-1">
+                          <button
+                            type="button"
+                            disabled={reportBusy || idx === 0}
+                            onClick={() => moveReorderItem(idx, -1)}
+                            aria-label="เลื่อนขึ้น"
+                            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-30"
+                          >
+                            ▲
+                          </button>
+                          <button
+                            type="button"
+                            disabled={reportBusy || idx === reorderList.length - 1}
+                            onClick={() => moveReorderItem(idx, 1)}
+                            aria-label="เลื่อนลง"
+                            className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-30"
+                          >
+                            ▼
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={reportBusy}
+                onClick={() => setReorderOpen(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                disabled={reportBusy || reorderList.length === 0}
+                onClick={() => void handleConfirmReorder()}
+                style={{ backgroundColor: "#0f172a", color: "#ffffff" }}
+                className="rounded-xl px-5 py-2 text-sm font-bold hover:opacity-90 disabled:opacity-50"
+              >
+                {reportBusy
+                  ? "กำลังบันทึกเลขที่ใหม่..."
+                  : `ยืนยันบันทึกเลขที่ใหม่ (${reorderChangedCount} คน)`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 
@@ -1390,7 +1631,7 @@ export default function MyClassPage() {
                   })}
                 </select>
 
-                <div style={{ display: "flex", gap: "8px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
                   <button
                     type="button"
                     onClick={() => {
@@ -1398,7 +1639,6 @@ export default function MyClassPage() {
                       setTransferInOpen(true);
                     }}
                     style={{
-                      flex: 1,
                       borderRadius: "10px",
                       border: "none",
                       background: "#1d4ed8",
@@ -1412,23 +1652,41 @@ export default function MyClassPage() {
                   </button>
                   <button
                     type="button"
-                    disabled={attentionCount === 0}
-                    onClick={() => void copyAttentionList()}
+                    disabled={allStudents.length === 0}
+                    onClick={openReorderModal}
                     style={{
-                      flex: 1,
                       borderRadius: "10px",
-                      border: "none",
-                      background: "#047857",
-                      color: "#ffffff",
+                      border: "1px solid #cbd5e1",
+                      background: "#f8fafc",
+                      color: "#0f172a",
                       padding: "8px 10px",
                       fontSize: "12px",
                       fontWeight: 700,
-                      opacity: attentionCount === 0 ? 0.45 : 1,
+                      opacity: allStudents.length === 0 ? 0.45 : 1,
                     }}
                   >
-                    {copied ? "✓ คัดลอกแล้ว" : `📋 คัดลอกตกหล่น (${attentionCount})`}
+                    🔢 เรียงเลขที่ใหม่
                   </button>
                 </div>
+
+                <button
+                  type="button"
+                  disabled={attentionCount === 0}
+                  onClick={() => void copyAttentionList()}
+                  style={{
+                    width: "100%",
+                    borderRadius: "10px",
+                    border: "none",
+                    background: "#047857",
+                    color: "#ffffff",
+                    padding: "8px 10px",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    opacity: attentionCount === 0 ? 0.45 : 1,
+                  }}
+                >
+                  {copied ? "✓ คัดลอกแล้ว" : `📋 คัดลอกรายชื่อตกหล่น (${attentionCount} คน)`}
+                </button>
 
                 <div style={{ position: "relative" }}>
                   <input
@@ -1707,7 +1965,7 @@ export default function MyClassPage() {
           )
         )}
 
-        {/* Modal รายละเอียดรายบุคคลบนมือถือ (ครบ 4 ด้าน + ปุ่มจัดการ) */}
+        {/* Modal รายละเอียดรายบุคคลบนมือถือ */}
         {activeStudent && (
           <div
             role="dialog"
@@ -1935,6 +2193,14 @@ export default function MyClassPage() {
                 className="rounded-xl px-3.5 py-2 text-sm font-bold shadow-sm hover:opacity-90"
               >
                 + แจ้งนักเรียนย้ายเข้าใหม่
+              </button>
+              <button
+                type="button"
+                disabled={allStudents.length === 0}
+                onClick={openReorderModal}
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-bold text-slate-800 shadow-sm hover:bg-slate-50 disabled:opacity-40"
+              >
+                🔢 เรียงเลขที่ใหม่
               </button>
               <button
                 type="button"
