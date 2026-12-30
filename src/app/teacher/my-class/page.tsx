@@ -137,6 +137,7 @@ export default function MyClassPage() {
   const pathname = usePathname();
   const isAppMode = pathname?.startsWith("/ckw-activity") ?? false;
 
+  const [appMenuOpen, setAppMenuOpen] = useState(false);
   const [result, setResult] = useState<ProgressResult | null>(null);
   const [selected, setSelected] = useState("");
   const [search, setSearch] = useState("");
@@ -1468,61 +1469,332 @@ export default function MyClassPage() {
           gap: "10px",
         }}
       >
+        {/* แถบหัวกะทัดรัด + ปุ่มรีเฟรช + ปุ่มแฮมเบอร์เกอร์ ☰ */}
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
             background: "#ffffff",
             borderRadius: "16px",
             border: "1px solid #f1f5f9",
-            padding: "12px 14px",
+            padding: "10px 12px",
             boxShadow: "0 2px 8px rgba(15,23,42,0.05)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
           }}
         >
-          <div style={{ minWidth: 0 }}>
-            <h1 style={{ margin: 0, fontSize: "16px", fontWeight: 800, color: "#881337" }}>
-              ห้องเรียนของฉัน
-            </h1>
-            {result && (
-              <span
-                style={{
-                  display: "inline-block",
-                  marginTop: "4px",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  color: "#9f1239",
-                  background: "#fff1f2",
-                  border: "1px solid #fecdd3",
-                  borderRadius: "9999px",
-                  padding: "2px 8px",
-                }}
-              >
-                ปีการศึกษา {result.academicYear}
-                {result.semester ? ` · ภาคเรียนที่ ${result.semester}` : ""}
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => void load()}
-            disabled={loading}
+          <div
             style={{
-              flexShrink: 0,
-              borderRadius: "12px",
-              border: "1px solid #fecdd3",
-              background: "#fff1f2",
-              color: "#881337",
-              padding: "8px 12px",
-              fontSize: "13px",
-              fontWeight: 700,
-              opacity: loading ? 0.5 : 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
             }}
           >
-            ↻ รีเฟรช
-          </button>
+            <div style={{ minWidth: 0 }}>
+              <h1 style={{ margin: 0, fontSize: "15px", fontWeight: 800, color: "#881337" }}>
+                ห้องเรียนของฉัน{room ? ` · ม.${room.grade}/${room.room}` : ""}
+              </h1>
+              {result && (
+                <span
+                  style={{
+                    display: "inline-block",
+                    marginTop: "3px",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    color: "#9f1239",
+                    background: "#fff1f2",
+                    border: "1px solid #fecdd3",
+                    borderRadius: "9999px",
+                    padding: "1px 8px",
+                  }}
+                >
+                  ปีการศึกษา {result.academicYear}
+                  {result.semester ? ` · ภาคเรียนที่ ${result.semester}` : ""}
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 }}>
+              <button
+                type="button"
+                aria-label="รีเฟรชข้อมูล"
+                onClick={() => void load()}
+                disabled={loading}
+                style={{
+                  height: "36px",
+                  padding: "0 10px",
+                  borderRadius: "10px",
+                  border: "1px solid #fecdd3",
+                  background: "#fff1f2",
+                  color: "#881337",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  opacity: loading ? 0.5 : 1,
+                }}
+              >
+                ↻
+              </button>
+              <button
+                type="button"
+                aria-label="เปิดเมนูห้องเรียนและสถิติ"
+                aria-expanded={appMenuOpen}
+                onClick={() => setAppMenuOpen((v) => !v)}
+                style={{
+                  position: "relative",
+                  width: "38px",
+                  height: "36px",
+                  borderRadius: "10px",
+                  border: appMenuOpen ? "1px solid #be123c" : "1px solid #cbd5e1",
+                  background: appMenuOpen ? "#fff1f2" : "#f8fafc",
+                  color: appMenuOpen ? "#881337" : "#334155",
+                  fontSize: "17px",
+                  fontWeight: 800,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                {appMenuOpen ? "✕" : "☰"}
+                {!appMenuOpen && (attentionCount > 0 || Boolean(search)) && (
+                  <span
+                    style={{
+                      position: "absolute",
+                      top: "4px",
+                      right: "4px",
+                      width: "7px",
+                      height: "7px",
+                      borderRadius: "9999px",
+                      background: "#e11d48",
+                    }}
+                  />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* เมนูแฮมเบอร์เกอร์ (ซ่อนตัวเลือกห้อง ปุ่มจัดการ ช่องค้นหา และการ์ดสรุป 4 ช่อง) */}
+          {appMenuOpen && result && room && (
+            <div
+              style={{
+                borderTop: "1px solid #f1f5f9",
+                paddingTop: "10px",
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+              }}
+            >
+              {/* ตัวเลือกเปลี่ยนห้อง */}
+              <select
+                aria-label="เลือกห้องเรียน"
+                value={selected}
+                onChange={(e) => {
+                  setSelected(e.target.value);
+                  setSearch("");
+                  setFilter("all");
+                }}
+                style={{
+                  width: "100%",
+                  height: "40px",
+                  borderRadius: "12px",
+                  border: "1.5px solid #fda4af",
+                  background: "#fff1f2",
+                  color: "#881337",
+                  padding: "0 12px",
+                  fontSize: "14px",
+                  fontWeight: 800,
+                }}
+              >
+                {result.rooms.map((r) => {
+                  const key = `${r.grade}/${r.room}`;
+                  return (
+                    <option key={key} value={key}>
+                      ม.{key} ({r.students.length} คน)
+                    </option>
+                  );
+                })}
+              </select>
+
+              {/* ปุ่มแจ้งย้ายเข้าใหม่ + เรียงเลขที่ใหม่ */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppMenuOpen(false);
+                    setReportError("");
+                    setTransferInOpen(true);
+                  }}
+                  style={{
+                    borderRadius: "10px",
+                    border: "none",
+                    background: "#1d4ed8",
+                    color: "#ffffff",
+                    padding: "8px 10px",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                  }}
+                >
+                  + แจ้งย้ายเข้าใหม่
+                </button>
+                <button
+                  type="button"
+                  disabled={allStudents.length === 0}
+                  onClick={() => {
+                    setAppMenuOpen(false);
+                    openReorderModal();
+                  }}
+                  style={{
+                    borderRadius: "10px",
+                    border: "1px solid #cbd5e1",
+                    background: "#f8fafc",
+                    color: "#0f172a",
+                    padding: "8px 10px",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    opacity: allStudents.length === 0 ? 0.45 : 1,
+                  }}
+                >
+                  🔢 เรียงเลขที่ใหม่
+                </button>
+              </div>
+
+              {/* ปุ่มคัดลอกรายชื่อตกหล่น */}
+              <button
+                type="button"
+                disabled={attentionCount === 0}
+                onClick={() => void copyAttentionList()}
+                style={{
+                  width: "100%",
+                  borderRadius: "10px",
+                  border: "none",
+                  background: "#047857",
+                  color: "#ffffff",
+                  padding: "8px 10px",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  opacity: attentionCount === 0 ? 0.45 : 1,
+                }}
+              >
+                {copied ? "✓ คัดลอกแล้ว" : `📋 คัดลอกรายชื่อตกหล่น (${attentionCount} คน)`}
+              </button>
+
+              {/* ช่องค้นหานักเรียน */}
+              <div style={{ position: "relative" }}>
+                <input
+                  aria-label="ค้นหานักเรียน"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="ค้นหาเลขที่ รหัส ชื่อ หรือชื่อชุมนุม…"
+                  style={{
+                    width: "100%",
+                    height: "38px",
+                    borderRadius: "12px",
+                    border: "1px solid #cbd5e1",
+                    background: "#f8fafc",
+                    padding: search ? "0 34px 0 12px" : "0 12px",
+                    fontSize: "13px",
+                    boxSizing: "border-box",
+                  }}
+                />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={() => setSearch("")}
+                    style={{
+                      position: "absolute",
+                      right: "8px",
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      width: "22px",
+                      height: "22px",
+                      borderRadius: "9999px",
+                      border: "none",
+                      background: "#e2e8f0",
+                      color: "#475569",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+
+              {/* การ์ดสรุป 4 ช่อง */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
+                <div style={{ background: "#f8fafc", borderRadius: "12px", border: "1px solid #e2e8f0", padding: "8px 10px" }}>
+                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>👥 มีชุมนุมแล้ว</div>
+                  <div style={{ fontSize: "16px", fontWeight: 800, color: "#881337" }}>
+                    {clubJoinedCount}/{allStudents.length}
+                  </div>
+                </div>
+                <div style={{ background: "#f8fafc", borderRadius: "12px", border: "1px solid #e2e8f0", padding: "8px 10px" }}>
+                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>
+                    🌱 ครบเกณฑ์ ({volTargetHours} ชม.)
+                  </div>
+                  <div style={{ fontSize: "16px", fontWeight: 800, color: "#15803d" }}>
+                    {volPassHoursCount}/{allStudents.length}
+                  </div>
+                </div>
+                <div style={{ background: "#f8fafc", borderRadius: "12px", border: "1px solid #e2e8f0", padding: "8px 10px" }}>
+                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>
+                    {room.withUniform ? "🎓 เครื่องแบบ (ม.ต้น)" : "🎖️ สมัคร นศท."}
+                  </div>
+                  <div style={{ fontSize: "16px", fontWeight: 800, color: "#1d4ed8" }}>
+                    {room.withUniform ? `${uniformJoinedCount}/${allStudents.length}` : rotcCount}
+                  </div>
+                </div>
+                <div
+                  style={{
+                    background: attentionCount > 0 ? "#fffbeb" : "#f0fdf4",
+                    borderRadius: "12px",
+                    border: `1px solid ${attentionCount > 0 ? "#fde68a" : "#bbf7d0"}`,
+                    padding: "8px 10px",
+                  }}
+                >
+                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>⚠️ ต้องติดตาม</div>
+                  <div style={{ fontSize: "16px", fontWeight: 800, color: attentionCount > 0 ? "#b45309" : "#15803d" }}>
+                    {attentionCount} คน
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
+
+        {/* ป้ายแจ้งเตือนเมื่อมีคำค้นหาค้างอยู่ตอนปิดเมนู ☰ */}
+        {!appMenuOpen && search && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              background: "#eff6ff",
+              border: "1px solid #bfdbfe",
+              borderRadius: "12px",
+              padding: "6px 10px",
+              fontSize: "12px",
+              color: "#1e40af",
+            }}
+          >
+            <span>กำลังค้นหา: <strong>&ldquo;{search}&rdquo;</strong></span>
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              style={{
+                border: "none",
+                background: "#dbeafe",
+                color: "#1e40af",
+                borderRadius: "8px",
+                padding: "3px 8px",
+                fontSize: "11px",
+                fontWeight: 700,
+              }}
+            >
+              ล้างคำค้นหา ✕
+            </button>
+          </div>
+        )}
 
         {notice && (
           <div
@@ -1590,185 +1862,6 @@ export default function MyClassPage() {
           result &&
           room && (
             <>
-              <div
-                style={{
-                  background: "#ffffff",
-                  borderRadius: "16px",
-                  border: "1px solid #e2e8f0",
-                  padding: "12px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "8px",
-                }}
-              >
-                <select
-                  aria-label="เลือกห้องเรียน"
-                  value={selected}
-                  onChange={(e) => {
-                    setSelected(e.target.value);
-                    setSearch("");
-                    setFilter("all");
-                  }}
-                  style={{
-                    width: "100%",
-                    height: "40px",
-                    borderRadius: "12px",
-                    border: "1.5px solid #fda4af",
-                    background: "#fff1f2",
-                    color: "#881337",
-                    padding: "0 12px",
-                    fontSize: "14px",
-                    fontWeight: 800,
-                  }}
-                >
-                  {result.rooms.map((r) => {
-                    const key = `${r.grade}/${r.room}`;
-                    return (
-                      <option key={key} value={key}>
-                        ม.{key} ({r.students.length} คน)
-                      </option>
-                    );
-                  })}
-                </select>
-
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReportError("");
-                      setTransferInOpen(true);
-                    }}
-                    style={{
-                      borderRadius: "10px",
-                      border: "none",
-                      background: "#1d4ed8",
-                      color: "#ffffff",
-                      padding: "8px 10px",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                    }}
-                  >
-                    + แจ้งย้ายเข้าใหม่
-                  </button>
-                  <button
-                    type="button"
-                    disabled={allStudents.length === 0}
-                    onClick={openReorderModal}
-                    style={{
-                      borderRadius: "10px",
-                      border: "1px solid #cbd5e1",
-                      background: "#f8fafc",
-                      color: "#0f172a",
-                      padding: "8px 10px",
-                      fontSize: "12px",
-                      fontWeight: 700,
-                      opacity: allStudents.length === 0 ? 0.45 : 1,
-                    }}
-                  >
-                    🔢 เรียงเลขที่ใหม่
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={attentionCount === 0}
-                  onClick={() => void copyAttentionList()}
-                  style={{
-                    width: "100%",
-                    borderRadius: "10px",
-                    border: "none",
-                    background: "#047857",
-                    color: "#ffffff",
-                    padding: "8px 10px",
-                    fontSize: "12px",
-                    fontWeight: 700,
-                    opacity: attentionCount === 0 ? 0.45 : 1,
-                  }}
-                >
-                  {copied ? "✓ คัดลอกแล้ว" : `📋 คัดลอกรายชื่อตกหล่น (${attentionCount} คน)`}
-                </button>
-
-                <div style={{ position: "relative" }}>
-                  <input
-                    aria-label="ค้นหานักเรียน"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="ค้นหาเลขที่ รหัส ชื่อ หรือชื่อชุมนุม…"
-                    style={{
-                      width: "100%",
-                      height: "38px",
-                      borderRadius: "12px",
-                      border: "1px solid #cbd5e1",
-                      background: "#f8fafc",
-                      padding: search ? "0 34px 0 12px" : "0 12px",
-                      fontSize: "13px",
-                      boxSizing: "border-box",
-                    }}
-                  />
-                  {search && (
-                    <button
-                      type="button"
-                      onClick={() => setSearch("")}
-                      style={{
-                        position: "absolute",
-                        right: "8px",
-                        top: "50%",
-                        transform: "translateY(-50%)",
-                        width: "22px",
-                        height: "22px",
-                        borderRadius: "9999px",
-                        border: "none",
-                        background: "#e2e8f0",
-                        color: "#475569",
-                        fontSize: "11px",
-                        fontWeight: 700,
-                      }}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* การ์ดสรุป 4 ช่อง (มือถือ) */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
-                <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
-                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>👥 มีชุมนุมแล้ว</div>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#881337" }}>
-                    {clubJoinedCount}/{allStudents.length}
-                  </div>
-                </div>
-                <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
-                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>
-                    🌱 ครบเกณฑ์ ({volTargetHours} ชม.)
-                  </div>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#15803d" }}>
-                    {volPassHoursCount}/{allStudents.length}
-                  </div>
-                </div>
-                <div style={{ background: "#ffffff", borderRadius: "14px", border: "1px solid #e2e8f0", padding: "10px 12px" }}>
-                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>
-                    {room.withUniform ? "🎓 เครื่องแบบ (ม.ต้น)" : "🎖️ สมัคร นศท."}
-                  </div>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: "#1d4ed8" }}>
-                    {room.withUniform ? `${uniformJoinedCount}/${allStudents.length}` : rotcCount}
-                  </div>
-                </div>
-                <div
-                  style={{
-                    background: attentionCount > 0 ? "#fffbeb" : "#f0fdf4",
-                    borderRadius: "14px",
-                    border: `1px solid ${attentionCount > 0 ? "#fde68a" : "#bbf7d0"}`,
-                    padding: "10px 12px",
-                  }}
-                >
-                  <div style={{ fontSize: "11px", color: "#64748b", fontWeight: 600 }}>⚠️ ต้องติดตาม</div>
-                  <div style={{ fontSize: "18px", fontWeight: 800, color: attentionCount > 0 ? "#b45309" : "#15803d" }}>
-                    {attentionCount} คน
-                  </div>
-                </div>
-              </div>
-
               {/* แถบปุ่มกรองด่วน (มือถือ) */}
               <div style={{ display: "flex", gap: "6px", overflowX: "auto", paddingBottom: "2px" }}>
                 {(
