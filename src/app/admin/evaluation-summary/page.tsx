@@ -102,6 +102,7 @@ export default function EvaluationSummaryPage() {
   const [data, setData] = useState<ApiResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [autoFailIfShort, setAutoFailIfShort] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
@@ -301,6 +302,76 @@ export default function EvaluationSummaryPage() {
     }
   };
 
+  const runAutoEvaluateByHours = async (targets: EvalActivityRow[], label: string) => {
+    if (category !== "social" || saving) return;
+    const valid = targets.filter((a) => a.pendingCount > 0 && a.saveTarget !== null);
+    if (!valid.length) return;
+
+    const totalPending = valid.reduce((s, a) => s + a.pendingCount, 0);
+    const shortRule = autoFailIfShort
+      ? '• ชั่วโมงไม่ครบเกณฑ์ → บันทึก "ไม่ผ่าน (มผ)" ทันที'
+      : '• ชั่วโมงไม่ครบเกณฑ์ → เว้นไว้เป็น "ยังไม่ประเมิน" เพื่อติดตามต่อ';
+
+    const ok = await saConfirm(
+      `ยืนยันประเมินอัตโนมัติตามชั่วโมงรวม "${label}" ใช่หรือไม่?\n\n` +
+        `• จำนวนห้องเรียน: ${valid.length} ห้อง (${totalPending.toLocaleString("th-TH")} คนที่รอประเมิน)\n` +
+        `• นับรวมเวลาเพื่อสังคมฯ + จิตอาสา นศท. ตามเกณฑ์ (ม.ต้น 7/8 ชม. · ม.ปลาย 10 ชม.)\n` +
+        `• ชั่วโมงครบเกณฑ์ → บันทึก "ผ่าน (ผ)" อัตโนมัติ\n` +
+        `${shortRule}\n` +
+        `• ผลประเมินเดิม (ผ/มผ) ที่ครูบันทึกไว้แล้วจะไม่ถูกเขียนทับ`,
+    );
+    if (!ok) return;
+
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const { data: sess } = await supabase.auth.getSession();
+      const token = sess.session?.access_token;
+      if (!token) throw new Error("กรุณาเข้าสู่ระบบใหม่");
+
+      const res = await fetch("/api/admin/evaluation-summary", {
+        method: "POST",
+        cache: "no-store",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          category: "social",
+          year: year || data?.year,
+          semester,
+          defaultResult: "AUTO_BY_HOURS",
+          autoFailIfShort,
+          items: valid.map((a) => ({
+            saveTarget: a.saveTarget,
+            studentCodes: a.students
+              .filter((s) => s.status === "PENDING" && s.student_id_card && s.student_id_card !== "-")
+              .map((s) => s.student_id_card),
+          })),
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || "ประเมินอัตโนมัติตามชั่วโมงรวมไม่สำเร็จ");
+
+      const passed = Number(body.autoPassedCount ?? 0);
+      const failed = Number(body.autoFailedCount ?? 0);
+      const skipped = Number(body.autoSkippedShortCount ?? 0);
+
+      setNotice(
+        `ประเมินอัตโนมัติตามชั่วโมงรวมเสร็จสิ้น (${body.savedActivities ?? 0} ห้อง): ` +
+          `ผ่าน ${passed.toLocaleString("th-TH")} คน` +
+          (failed > 0 ? ` · ไม่ผ่าน ${failed.toLocaleString("th-TH")} คน` : "") +
+          (skipped > 0 ? ` · เว้นรอติดตาม ${skipped.toLocaleString("th-TH")} คน` : ""),
+      );
+      setReloadTick((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ประเมินอัตโนมัติตามชั่วโมงรวมไม่สำเร็จ");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const exportSummaryExcel = async () => {
     if (exporting || !filteredActivities.length) return;
     setExporting(true);
@@ -452,6 +523,43 @@ export default function EvaluationSummaryPage() {
             </button>
           )}
         </div>
+
+        {/* แถบประเมินอัตโนมัติตามชั่วโมงรวม (แสดงเฉพาะหมวดกิจกรรมเพื่อสังคมฯ) */}
+        {category === "social" && !selectedActivity && pendingActivities.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={saving || loading}
+                onClick={() =>
+                  void runAutoEvaluateByHours(
+                    pendingActivities,
+                    `ทุกห้องที่ยังไม่ประเมินในหมวด${meta.label}`,
+                  )
+                }
+                className="whitespace-nowrap rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700 disabled:opacity-50"
+              >
+                {saving
+                  ? "กำลังประเมินตามชั่วโมงรวม..."
+                  : `⚡ ประเมินอัตโนมัติตามชั่วโมงรวม (รวม นศท.) (${pendingStudentTotal.toLocaleString("th-TH")} คน)`}
+              </button>
+
+              <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-amber-950">
+                <input
+                  type="checkbox"
+                  disabled={saving}
+                  checked={autoFailIfShort}
+                  onChange={(e) => setAutoFailIfShort(e.target.checked)}
+                  className="h-4 w-4 rounded border-amber-400 text-amber-600"
+                />
+                <span>ให้ มผ. ทันทีหากชั่วโมงไม่ครบ (ถ้าไม่ติ๊กจะเว้นไว้รอติดตาม)</span>
+              </label>
+            </div>
+            <span className="text-[11px] font-medium text-amber-900">
+              เกณฑ์ผ่าน: ม.ต้น เทอม 1 = 7 ชม. / เทอม 2 = 8 ชม. · ม.ปลาย เทอมละ 10 ชม.
+            </span>
+          </div>
+        )}
       </section>
 
       {error && (
@@ -499,6 +607,20 @@ export default function EvaluationSummaryPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 print:hidden">
+              {category === "social" &&
+                selectedActivity.pendingCount > 0 &&
+                selectedActivity.saveTarget && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() =>
+                      void runAutoEvaluateByHours([selectedActivity], selectedActivity.activityName)
+                    }
+                    className="whitespace-nowrap rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    ⚡ ประเมินตามชั่วโมงรวม ({selectedActivity.pendingCount} คน)
+                  </button>
+                )}
               {selectedActivity.pendingCount > 0 && selectedActivity.saveTarget && (
                 <button
                   type="button"
@@ -564,7 +686,7 @@ export default function EvaluationSummaryPage() {
                   <th className="w-32 p-3.5">เลขประจำตัว</th>
                   <th className="p-3.5">ชื่อ–สกุล</th>
                   <th className="w-28 p-3.5 text-center">ชั้น/ห้อง</th>
-                  {category === "social" && <th className="w-32 p-3.5 text-right">ชั่วโมงสะสม</th>}
+                  {category === "social" && <th className="w-40 p-3.5 text-right">ชั่วโมงสะสม</th>}
                   <th className="w-36 p-3.5 text-center">ผลการประเมิน</th>
                 </tr>
               </thead>

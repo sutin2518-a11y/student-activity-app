@@ -1,6 +1,15 @@
 // src/app/api/admin/risk-monitor/route.ts
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient } from "@supabase/supabase-js";
+import {
+  cleanText as clean,
+  normalizeGradeNum as normGrade,
+  isJuniorHighGrade,
+  isPlaceholderClubName,
+  fetchRotcProgressMap,
+  computeSocialProgress,
+  type Semester,
+} from "@/lib/social-hours-helper";
 
 const reply = (body: unknown, status = 200) =>
   NextResponse.json(body, {
@@ -21,24 +30,8 @@ class Denied extends Error {
   }
 }
 
-const clean = (v: unknown) => String(v ?? "").trim();
-
-function normGrade(v: unknown): string {
-  return clean(v).replace(/\D/g, "");
-}
-
 function normRoom(v: unknown): string {
   return clean(v).replace(/^ห้อง\s*/i, "");
-}
-
-// ตรวจสอบว่าชื่อชุมนุมเป็นค่าว่างหรือข้อความที่หมายถึง "ไม่มีชุมนุม" หรือไม่
-function isPlaceholderClubName(name: string): boolean {
-  const n = name.trim().toLowerCase();
-  if (!n) return true;
-  if (n === "-" || n === "—" || n === "–" || n === "null" || n === "none") {
-    return true;
-  }
-  return /^(?:ยัง)?ไม่มี(?:ชุมนุม)?$|^ไม่ระบุ$|^รอจัดชุมนุม$/.test(n);
 }
 
 type EvalRow = {
@@ -134,48 +127,13 @@ function isFailStatus(v: string | null | undefined): boolean {
   return v === "FAIL" || v === "มผ" || v === "NOT_PASS";
 }
 
-// ดึงนาทีจิตอาสา นศท. ของภาคเรียนที่เลือกจากผลลัพธ์ RPC sa_rotc_term_progress
-function extractRotcVolunteerMinutes(
-  row: Record<string, unknown> | undefined,
-  semester: 1 | 2,
-): number {
-  if (!row) return 0;
-  const val = Number(semester === 1 ? row.term1_minutes : row.term2_minutes);
-  return Number.isFinite(val) && val > 0 ? val : 0;
-}
-
-async function fetchRotcProgressMap(
-  client: SupabaseClient,
-  year: string,
-  codes: string[],
-): Promise<Map<string, Record<string, unknown>>> {
-  const map = new Map<string, Record<string, unknown>>();
-  if (codes.length === 0) return map;
-
-  const chunkSize = 200;
-  for (let i = 0; i < codes.length; i += chunkSize) {
-    const chunk = codes.slice(i, i + chunkSize);
-    const res = await client.rpc("sa_rotc_term_progress", {
-      p_year: year,
-      p_codes: chunk,
-    });
-    if (res.error || !Array.isArray(res.data)) continue;
-    for (const item of res.data as Record<string, unknown>[]) {
-      const code = clean(item.student_code);
-      if (code) map.set(code, item);
-    }
-  }
-  return map;
-}
-
 export async function GET(req: NextRequest) {
   try {
     const { client, defaultYear } = await requireAdminContext(req);
     const sp = req.nextUrl.searchParams;
     const year = clean(sp.get("year")) || defaultYear;
-    const semester: 1 | 2 = sp.get("semester") === "2" ? 2 : 1;
+    const semester: Semester = sp.get("semester") === "2" ? 2 : 1;
 
-    // ดึงข้อมูลทั้งหมดแบบเรียงลำดับคงที่ (.order)
     const [
       students,
       clubs,
@@ -280,7 +238,6 @@ export async function GET(req: NextRequest) {
         .eq("semester", semester),
     ]);
 
-    // 1. สร้าง Map ของผู้มีชุมนุม (ตัดแถวที่ชื่อเป็น "ไม่มีชุมนุม" / ค่าว่างออก)
     const clubMap = new Map<string, string>();
     for (const c of clubs) {
       const sid = clean(c.student_id);
@@ -297,14 +254,12 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 2. สร้าง Set ของผู้มีกิจกรรมเครื่องแบบ (สะสม ม.1–ม.3)
     const uniformSet = new Set<string>();
     for (const u of uniforms) {
       const sid = clean(u.student_id_card);
       if (sid) uniformSet.add(sid);
     }
 
-    // 3. รวมเวลากิจกรรมเพื่อสังคมและสาธารณประโยชน์รายภาค (นาที)
     const socialMinutesMap = new Map<string, number>();
     for (const rec of socialRecords) {
       if (rec.participated === false) continue;
@@ -316,7 +271,6 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // 4. ดึงความก้าวหน้าและเวลาจิตอาสา นศท.
     const rotcCodeSet = new Set<string>(
       rotcStudents.map((r) => clean(r.student_code)).filter(Boolean),
     );
@@ -324,55 +278,36 @@ export async function GET(req: NextRequest) {
       ...rotcCodeSet,
     ]);
 
-    // 5. ผลการประเมินรายภาค
     const clubEvalMap = buildEvalMap(clubEvalRes.data as EvalRow[] | null);
     const uniformEvalMap = buildEvalMap(uniformEvalRes.data as EvalRow[] | null);
     const volEvalMap = buildEvalMap(volEvalRes.data as EvalRow[] | null);
 
-    // 6. ประมวลผลนักเรียนทุกคนตามเกณฑ์รายภาคเรียน
     const items = students.map((s) => {
       const code = clean(s.student_id_card);
       const idStr = clean(s.id);
       const gradeNum = normGrade(s.grade_level);
       const classroom = normRoom(s.classroom);
-      const isJuniorHigh =
-        gradeNum === "1" || gradeNum === "2" || gradeNum === "3";
+      const isJuniorHigh = isJuniorHighGrade(gradeNum);
 
       const clubName = clubMap.get(code) ?? clubMap.get(idStr) ?? null;
       const hasClub = Boolean(clubName);
       const hasUniform =
         !isJuniorHigh || uniformSet.has(code) || uniformSet.has(idStr);
 
-      // เกณฑ์กิจกรรมเพื่อสังคมฯ รายภาคเรียน:
-      // ม.ต้น เทอม 1 = 7 ชม. (420 นาที), เทอม 2 = 8 ชม. (480 นาที)
-      // ม.ปลาย เทอมละ 10 ชม. (600 นาที)
-      const targetSocialMinutes = isJuniorHigh
-        ? semester === 1
-          ? 7 * 60
-          : 8 * 60
-        : 10 * 60;
-
-      const socialMinutes = socialMinutesMap.get(code) ?? 0;
-      const isRotc = rotcCodeSet.has(code);
-      const rotcProg = isRotc ? rotcProgressMap.get(code) : undefined;
-      const rotcVolunteerMinutes = isRotc
-        ? extractRotcVolunteerMinutes(rotcProg, semester)
-        : 0;
-      const rotcTermPassed = isRotc
-        ? Boolean(semester === 1 ? rotcProg?.term1_passed : rotcProg?.term2_passed)
-        : null;
-
-      // นับรวมจิตอาสา นศท. เข้าเป็นเวลากิจกรรมเพื่อสังคมและสาธารณประโยชน์
-      const totalSocialMinutes = socialMinutes + rotcVolunteerMinutes;
-      const missingSocialMinutes = Math.max(
-        0,
-        targetSocialMinutes - totalSocialMinutes,
-      );
-
       const clubEval = clubEvalMap.get(code) ?? clubEvalMap.get(idStr) ?? null;
       const uniformEval =
         uniformEvalMap.get(code) ?? uniformEvalMap.get(idStr) ?? null;
       const volEval = volEvalMap.get(code) ?? volEvalMap.get(idStr) ?? null;
+
+      const isRotc = rotcCodeSet.has(code);
+      const social = computeSocialProgress({
+        isJuniorHigh,
+        semester,
+        socialMinutes: socialMinutesMap.get(code) ?? 0,
+        isRotc,
+        rotcProgressRow: isRotc ? rotcProgressMap.get(code) : undefined,
+        volEval,
+      });
 
       const riskReasons: string[] = [];
       let highRisk = false;
@@ -397,12 +332,12 @@ export async function GET(req: NextRequest) {
         riskReasons.push("ประเมินเพื่อสังคมฯ มผ.");
         highRisk = true;
       }
-      if (missingSocialMinutes > 0 && volEval !== "PASS") {
-        const missingHrs = +(missingSocialMinutes / 60).toFixed(1);
+      if (!social.passedOverall) {
+        const missingHrs = +(social.missingSocialMinutes / 60).toFixed(1);
         riskReasons.push(`เพื่อสังคมฯ ขาด ${missingHrs} ชม.`);
-        if (totalSocialMinutes === 0) highRisk = true;
+        if (social.totalSocialMinutes === 0) highRisk = true;
       }
-      if (isRotc && rotcTermPassed === false) {
+      if (isRotc && social.rotcTermPassed === false) {
         riskReasons.push("นศท. ยังไม่ผ่านเกณฑ์เทอมนี้");
       }
 
@@ -421,12 +356,12 @@ export async function GET(req: NextRequest) {
         clubName,
         hasUniform,
         isRotc,
-        rotcTermPassed,
-        socialMinutes,
-        rotcVolunteerMinutes,
-        totalSocialMinutes,
-        targetSocialMinutes,
-        missingSocialMinutes,
+        rotcTermPassed: social.rotcTermPassed,
+        socialMinutes: social.socialMinutes,
+        rotcVolunteerMinutes: social.rotcVolunteerMinutes,
+        totalSocialMinutes: social.totalSocialMinutes,
+        targetSocialMinutes: social.targetSocialMinutes,
+        missingSocialMinutes: social.missingSocialMinutes,
         riskReasons,
         riskLevel,
       };

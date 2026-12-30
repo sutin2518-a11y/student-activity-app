@@ -1,6 +1,15 @@
 // src/app/api/admin/evaluation-summary/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  cleanText as clean,
+  normalizeGradeNum as normGrade,
+  isJuniorHighGrade,
+  isPlaceholderClubName,
+  fetchRotcProgressMap,
+  computeSocialProgress,
+  type Semester,
+} from "@/lib/social-hours-helper";
 
 const reply = (body: unknown, status = 200) =>
   NextResponse.json(body, {
@@ -23,18 +32,9 @@ class Denied extends Error {
 
 type Category = "club" | "uniform" | "social";
 type EvalStatus = "PASS" | "FAIL" | "PENDING";
+type BatchResultMode = "PASS" | "FAIL" | "AUTO_BY_HOURS";
 
-const clean = (v: unknown) => String(v ?? "").trim();
-const normGrade = (v: unknown) => clean(v).replace(/\D/g, "");
 const normRoom = (v: unknown) => clean(v).replace(/^ห้อง\s*/i, "");
-
-function isPlaceholderClubName(name: string): boolean {
-  const n = name.trim().toLowerCase();
-  if (!n || n === "-" || n === "—" || n === "–" || n === "null" || n === "none") {
-    return true;
-  }
-  return /^(?:ยัง)?ไม่มี(?:ชุมนุม)?$|^ไม่ระบุ$|^รอจัดชุมนุม$/.test(n);
-}
 
 function normalizeEvalResult(v: unknown): EvalStatus {
   const s = clean(v).toUpperCase();
@@ -109,31 +109,71 @@ async function fetchAllRows<T>(
   return all;
 }
 
-async function fetchRotcMinutesMap(
+/** ดึงข้อมูลเวลาเพื่อสังคมฯ + นศท. เฉพาะกลุ่มรหัสนักเรียน (แบ่ง chunk กันเกินเพดาน) */
+async function fetchSocialAndRotcDataForCodes(
   client: SupabaseClient,
   year: string,
-  semester: 1 | 2,
+  semester: Semester,
   codes: string[],
-): Promise<Map<string, number>> {
-  const map = new Map<string, number>();
-  if (!codes.length) return map;
+) {
+  const uniqueCodes = [...new Set(codes.map(clean).filter(Boolean))];
+  const socialMinutesMap = new Map<string, number>();
+  const rotcCodeSet = new Set<string>();
+
+  if (uniqueCodes.length === 0) {
+    return {
+      socialMinutesMap,
+      rotcCodeSet,
+      rotcProgressMap: new Map<string, Record<string, unknown>>(),
+    };
+  }
+
   const chunkSize = 200;
-  for (let i = 0; i < codes.length; i += chunkSize) {
-    const chunk = codes.slice(i, i + chunkSize);
-    const res = await client.rpc("sa_rotc_term_progress", {
-      p_year: year,
-      p_codes: chunk,
-    });
-    if (res.error || !Array.isArray(res.data)) continue;
-    for (const item of res.data as Record<string, unknown>[]) {
-      const code = clean(item.student_code);
-      const mins = Number(semester === 1 ? item.term1_minutes : item.term2_minutes);
+  for (let i = 0; i < uniqueCodes.length; i += chunkSize) {
+    const chunk = uniqueCodes.slice(i, i + chunkSize);
+
+    const [socialRows, rotcRes] = await Promise.all([
+      fetchAllRows<{
+        id: string | number;
+        student_card: string | null;
+        participated: boolean | null;
+        approved_minutes: number | null;
+        minutes_total: number | null;
+      }>((from, to) =>
+        client
+          .from("sa43_social_records")
+          .select("id,student_card,participated,approved_minutes,minutes_total")
+          .eq("academic_year", year)
+          .eq("semester", semester)
+          .eq("status", "APPROVED")
+          .in("student_card", chunk)
+          .order("id", { ascending: true })
+          .range(from, to),
+      ),
+      client
+        .from("sa_rotc_students")
+        .select("student_code")
+        .eq("academic_year", year)
+        .in("student_code", chunk),
+    ]);
+
+    for (const rec of socialRows) {
+      if (rec.participated === false) continue;
+      const code = clean(rec.student_card);
+      const mins = Number(rec.approved_minutes ?? rec.minutes_total ?? 0);
       if (code && Number.isFinite(mins) && mins > 0) {
-        map.set(code, mins);
+        socialMinutesMap.set(code, (socialMinutesMap.get(code) ?? 0) + mins);
       }
     }
+
+    for (const r of (rotcRes.data ?? []) as { student_code?: string | null }[]) {
+      const code = clean(r.student_code);
+      if (code) rotcCodeSet.add(code);
+    }
   }
-  return map;
+
+  const rotcProgressMap = await fetchRotcProgressMap(client, year, [...rotcCodeSet]);
+  return { socialMinutesMap, rotcCodeSet, rotcProgressMap };
 }
 
 export type EvalStudentDetail = {
@@ -190,7 +230,7 @@ export async function GET(req: NextRequest) {
     }
 
     const year = clean(sp.get("year")) || defaultYear;
-    const semester: 1 | 2 = sp.get("semester") === "2" ? 2 : 1;
+    const semester: Semester = sp.get("semester") === "2" ? 2 : 1;
 
     const students = await fetchAllRows<{
       id: string | number;
@@ -380,7 +420,7 @@ export async function GET(req: NextRequest) {
         if (!st) continue;
 
         const gradeNum = normGrade(st.grade_level);
-        if (!["1", "2", "3"].includes(gradeNum)) continue;
+        if (!isJuniorHighGrade(gradeNum)) continue;
 
         const actName =
           clean(u.activity_type ?? u.activity_name ?? u.activity ?? u.uniform_type ?? u.type) ||
@@ -470,23 +510,20 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const minutesByCode = new Map<string, number>();
+      const socialMinutesMap = new Map<string, number>();
       for (const rec of socialRecords) {
         if (rec.participated === false) continue;
         const code = clean(rec.student_card);
         const mins = Number(rec.approved_minutes ?? rec.minutes_total ?? 0);
         if (code && Number.isFinite(mins) && mins > 0) {
-          minutesByCode.set(code, (minutesByCode.get(code) ?? 0) + mins);
+          socialMinutesMap.set(code, (socialMinutesMap.get(code) ?? 0) + mins);
         }
       }
 
-      const rotcCodes = [
-        ...new Set(rotcStudents.map((r) => clean(r.student_code)).filter(Boolean)),
-      ];
-      const rotcMins = await fetchRotcMinutesMap(client, year, semester, rotcCodes);
-      for (const [code, mins] of rotcMins.entries()) {
-        minutesByCode.set(code, (minutesByCode.get(code) ?? 0) + mins);
-      }
+      const rotcCodeSet = new Set<string>(
+        rotcStudents.map((r) => clean(r.student_code)).filter(Boolean),
+      );
+      const rotcProgressMap = await fetchRotcProgressMap(client, year, [...rotcCodeSet]);
 
       for (const st of students) {
         const g = normGrade(st.grade_level);
@@ -508,9 +545,21 @@ export async function GET(req: NextRequest) {
         }
 
         const code = clean(st.student_id_card);
-        const mins = minutesByCode.get(code) ?? 0;
-        const targetHrs = ["1", "2", "3"].includes(g) ? (semester === 1 ? 7 : 8) : 10;
-        const extraNote = `${+(mins / 60).toFixed(1)} / ${targetHrs} ชม.`;
+        const isRotc = rotcCodeSet.has(code);
+        const social = computeSocialProgress({
+          isJuniorHigh: isJuniorHighGrade(g),
+          semester,
+          socialMinutes: socialMinutesMap.get(code) ?? 0,
+          isRotc,
+          rotcProgressRow: isRotc ? rotcProgressMap.get(code) : undefined,
+        });
+
+        const totalHrs = +(social.totalSocialMinutes / 60).toFixed(1);
+        const targetHrs = social.targetSocialMinutes / 60;
+        const extraNote =
+          social.rotcVolunteerMinutes > 0
+            ? `${totalHrs} / ${targetHrs} ชม. (รวม นศท.)`
+            : `${totalHrs} / ${targetHrs} ชม.`;
 
         const stKey = code || clean(st.id);
         bucket.students.set(stKey, { student: st, extraNote });
@@ -630,7 +679,9 @@ export async function POST(req: NextRequest) {
       category?: Category;
       year?: string;
       semester?: 1 | 2;
-      defaultResult?: "PASS" | "FAIL";
+      defaultResult?: BatchResultMode;
+      /** ใช้คู่กับ defaultResult: "AUTO_BY_HOURS" — true = ให้ FAIL ทันทีเมื่อชั่วโมงไม่ครบ, false = เว้นไว้เป็น PENDING */
+      autoFailIfShort?: boolean;
       items?: {
         saveTarget: EvalActivityRow["saveTarget"];
         studentCodes: string[];
@@ -643,11 +694,30 @@ export async function POST(req: NextRequest) {
 
     const category = body.category as Category;
     const year = clean(body.year) || defaultYear;
-    const semester: 1 | 2 = Number(body.semester) === 2 ? 2 : 1;
-    const defaultResult: "PASS" | "FAIL" = body.defaultResult === "FAIL" ? "FAIL" : "PASS";
+    const semester: Semester = Number(body.semester) === 2 ? 2 : 1;
+    const rawMode = clean(body.defaultResult).toUpperCase();
+    const resultMode: BatchResultMode =
+      rawMode === "AUTO_BY_HOURS"
+        ? "AUTO_BY_HOURS"
+        : rawMode === "FAIL"
+          ? "FAIL"
+          : "PASS";
+    const autoFailIfShort = body.autoFailIfShort === true;
+
+    if (resultMode === "AUTO_BY_HOURS" && category !== "social") {
+      throw new Denied("โหมดประเมินตามชั่วโมงรวมใช้ได้เฉพาะหมวดกิจกรรมเพื่อสังคมฯ เท่านั้น", 400);
+    }
+
     const items = Array.isArray(body.items) ? body.items : [];
     if (items.length === 0) {
       throw new Denied("ไม่มีรายการที่ต้องประเมินแทน", 400);
+    }
+
+    // โหลดข้อมูลชั่วโมงรวม (เพื่อสังคมฯ + จิตอาสา นศท.) ล่วงหน้าครั้งเดียวเมื่อใช้โหมด AUTO_BY_HOURS
+    let autoHoursData: Awaited<ReturnType<typeof fetchSocialAndRotcDataForCodes>> | null = null;
+    if (category === "social" && resultMode === "AUTO_BY_HOURS") {
+      const allCodes = items.flatMap((it) => it.studentCodes ?? []);
+      autoHoursData = await fetchSocialAndRotcDataForCodes(client, year, semester, allCodes);
     }
 
     const nowIso = new Date().toISOString();
@@ -656,6 +726,9 @@ export async function POST(req: NextRequest) {
     let savedActivities = 0;
     let savedStudents = 0;
     let skippedActivities = 0;
+    let autoPassedCount = 0;
+    let autoFailedCount = 0;
+    let autoSkippedShortCount = 0;
 
     for (const item of items) {
       const target = item.saveTarget;
@@ -681,7 +754,7 @@ export async function POST(req: NextRequest) {
         let added = 0;
         for (const code of codes) {
           if (normalizeEvalResult(merged[code]) === "PENDING") {
-            merged[code] = defaultResult;
+            merged[code] = resultMode;
             added += 1;
           }
         }
@@ -721,7 +794,7 @@ export async function POST(req: NextRequest) {
         let added = 0;
         for (const code of codes) {
           if (normalizeEvalResult(merged[code]) === "PENDING") {
-            merged[code] = defaultResult;
+            merged[code] = resultMode;
             added += 1;
           }
         }
@@ -758,13 +831,40 @@ export async function POST(req: NextRequest) {
         const merged: Record<string, string> = {
           ...((existing?.results as Record<string, string> | null) ?? {}),
         };
+        const isJuniorHigh = isJuniorHighGrade(target.grade);
         let added = 0;
+
         for (const code of codes) {
-          if (normalizeEvalResult(merged[code]) === "PENDING") {
-            merged[code] = defaultResult;
+          if (normalizeEvalResult(merged[code]) !== "PENDING") continue;
+
+          if (resultMode === "AUTO_BY_HOURS" && autoHoursData) {
+            const isRotc = autoHoursData.rotcCodeSet.has(code);
+            const social = computeSocialProgress({
+              isJuniorHigh,
+              semester,
+              socialMinutes: autoHoursData.socialMinutesMap.get(code) ?? 0,
+              isRotc,
+              rotcProgressRow: isRotc ? autoHoursData.rotcProgressMap.get(code) : undefined,
+            });
+
+            if (social.passedByHours) {
+              merged[code] = "PASS";
+              added += 1;
+              autoPassedCount += 1;
+            } else if (autoFailIfShort) {
+              merged[code] = "FAIL";
+              added += 1;
+              autoFailedCount += 1;
+            } else {
+              // เว้นไว้เป็น PENDING เพื่อให้ครูหรือแอดมินติดตามต่อ
+              autoSkippedShortCount += 1;
+            }
+          } else {
+            merged[code] = resultMode;
             added += 1;
           }
         }
+
         if (added === 0) continue;
 
         const { error: upErr } = await client.from("sa49_volunteer_evaluations").upsert(
@@ -790,9 +890,13 @@ export async function POST(req: NextRequest) {
 
     return reply({
       ok: true,
+      mode: resultMode,
       savedActivities,
       savedStudents,
       skippedActivities,
+      ...(resultMode === "AUTO_BY_HOURS"
+        ? { autoPassedCount, autoFailedCount, autoSkippedShortCount }
+        : {}),
     });
   } catch (e) {
     if (e instanceof Denied) return reply({ error: e.message }, e.status);
