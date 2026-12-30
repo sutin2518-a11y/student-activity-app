@@ -1,3 +1,4 @@
+// src/components/sa/TeacherQualificationsClient.tsx
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,8 +9,11 @@ import TeacherCombobox, { type MasterTeacherChoice } from "@/app/admin/uniform/T
 import TeacherQualificationsDashboard from "@/components/sa/TeacherQualificationsDashboard";
 import QualificationMultiPicker from "@/components/sa/QualificationMultiPicker";
 import {
-  getQualificationOptions,
-} from "@/lib/sa-teacher-qualification-options";
+  FloatingInput,
+  FloatingSelect,
+  FloatingTextarea,
+} from "@/components/ui/FloatingField";
+import { getQualificationOptions } from "@/lib/sa-teacher-qualification-options";
 import {
   makeQualificationBatch,
   qualificationOptionStorageName,
@@ -29,8 +33,6 @@ import {
 type Mode = "admin" | "teacher";
 type AdminPanel = "overview" | "roster" | "manage";
 
-const field =
-  "w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-red-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-100 disabled:opacity-60";
 const button =
   "inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 disabled:opacity-50";
 const primary =
@@ -374,9 +376,15 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
 
   async function save() {
     if (
-      !selectedTeacherId || busy || initializing || loadingRows || rowsError ||
+      !selectedTeacherId ||
+      busy ||
+      initializing ||
+      loadingRows ||
+      rowsError ||
       (adminPage && !isAdmin)
-    ) return;
+    ) {
+      return;
+    }
 
     type Payload = ReturnType<typeof checkedQualificationPayload>;
     let payloads: Payload[] = [];
@@ -392,7 +400,11 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
         payloads = [payload];
       } else {
         const batch = makeQualificationBatch({
-          draft, selectedCodes, otherQualification, specialCourses, existingRows: rows,
+          draft,
+          selectedCodes,
+          otherQualification,
+          specialCourses,
+          existingRows: rows,
         });
         if (batch.noQualificationSelected) {
           await Swal.fire({
@@ -421,8 +433,11 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
       }
     } catch (e) {
       await Swal.fire({
-        icon: "warning", title: "ข้อมูลไม่ครบถ้วน", text: message(e),
-        confirmButtonText: "ตกลง", confirmButtonColor: "#991b1b",
+        icon: "warning",
+        title: "ข้อมูลไม่ครบถ้วน",
+        text: message(e),
+        confirmButtonText: "ตกลง",
+        confirmButtonColor: "#991b1b",
       });
       return;
     }
@@ -432,9 +447,12 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
       title: editingId ? "ยืนยันแก้ไขข้อมูลวุฒิ" : "ยืนยันบันทึกวุฒิครู",
       text: editingId
         ? `${teacherName || `รหัส ${selectedTeacherId}`} · ${payloads[0].qualification_name}`
-        : `${teacherName || `รหัส ${selectedTeacherId}`} · เพิ่ม ${payloads.length} รายการ${skippedDuplicateCount ? ` (ข้ามซ้ำ ${skippedDuplicateCount})` : ""}`,
+        : `${teacherName || `รหัส ${selectedTeacherId}`} · เพิ่ม ${payloads.length} รายการ${
+            skippedDuplicateCount ? ` (ข้ามซ้ำ ${skippedDuplicateCount})` : ""
+          }`,
       showCancelButton: true,
-      confirmButtonText: "ยืนยันบันทึก", cancelButtonText: "ยกเลิก",
+      confirmButtonText: "ยืนยันบันทึก",
+      cancelButtonText: "ยกเลิก",
       confirmButtonColor: "#991b1b",
     });
     if (!confirmed.isConfirmed) return;
@@ -471,14 +489,23 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
       await reloadRows(selectedTeacherId);
       if (adminPage) await reloadOverview(true);
       await Swal.fire({
-        icon: "success", title: "บันทึกข้อมูลวุฒิสำเร็จ",
-        text: editingId ? "อัปเดตข้อมูลวุฒิเรียบร้อย" : `เพิ่ม ${payloads.length} รายการ${skippedDuplicateCount ? ` · ข้ามรายการซ้ำ ${skippedDuplicateCount}` : ""}`,
-        confirmButtonText: "ตกลง", confirmButtonColor: "#991b1b",
+        icon: "success",
+        title: "บันทึกข้อมูลวุฒิสำเร็จ",
+        text: editingId
+          ? "อัปเดตข้อมูลวุฒิเรียบร้อย"
+          : `เพิ่ม ${payloads.length} รายการ${
+              skippedDuplicateCount ? ` · ข้ามรายการซ้ำ ${skippedDuplicateCount}` : ""
+            }`,
+        confirmButtonText: "ตกลง",
+        confirmButtonColor: "#991b1b",
       });
     } catch (e) {
       await Swal.fire({
-        icon: "error", title: "บันทึกไม่สำเร็จ", text: message(e),
-        confirmButtonText: "ตกลง", confirmButtonColor: "#991b1b",
+        icon: "error",
+        title: "บันทึกไม่สำเร็จ",
+        text: message(e),
+        confirmButtonText: "ตกลง",
+        confirmButtonColor: "#991b1b",
       });
     } finally {
       setBusy(false);
@@ -779,12 +806,22 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
               <div className="mt-4 space-y-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="relative min-w-[220px] flex-1">
-                    <input
-                      className={field}
-                      placeholder="ค้นหาชื่อวุฒิ ระดับ หน่วยงาน หรือเลขที่ใบรับรอง..."
+                    <FloatingInput
+                      label="ค้นหาชื่อวุฒิ ระดับ หน่วยงาน หรือเลขที่ใบรับรอง"
                       value={filterText}
                       onChange={(e) => setFilterText(e.target.value)}
+                      className={filterText ? "pr-9" : ""}
                     />
+                    {filterText && (
+                      <button
+                        type="button"
+                        aria-label="ล้างคำค้นหา"
+                        onClick={() => setFilterText("")}
+                        className="absolute right-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-600"
+                      >
+                        ✕
+                      </button>
+                    )}
                   </div>
                   {hasRowFilter && (
                     <button
@@ -875,7 +912,7 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
                         key={row.id}
                         className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs transition hover:border-red-200 hover:bg-red-50/10 sm:p-5"
                       >
-                        <div className="flex flex-wrap items-start justify-between gap-4">
+                        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start sm:gap-4">
                           <div className="min-w-0 flex-1 space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
                               <span
@@ -938,7 +975,7 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
                             )}
                           </div>
 
-                          <div className="flex shrink-0 gap-2">
+                          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
                             <button
                               type="button"
                               className={button}
@@ -967,7 +1004,7 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
         </>
       )}
 
-      {/* Modal Form */}
+      {/* Modal Form (มาตรฐานป้ายลอย FloatingField) */}
       {formOpen && !!selectedTeacherId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 backdrop-blur-xs sm:p-5">
           <section
@@ -976,7 +1013,7 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
             aria-label={editingId ? "แก้ไขวุฒิครู" : "เพิ่มวุฒิครู"}
             className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl ring-1 ring-slate-200"
           >
-            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-4 sm:px-6">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
                   {editingId ? "แก้ไขข้อมูลวุฒิครู" : "เพิ่มข้อมูลวุฒิครูใหม่"}
@@ -996,75 +1033,86 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
               </button>
             </div>
 
-            <div className="space-y-4 overflow-y-auto px-6 py-5">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block text-xs font-semibold text-slate-700">
-                  ประเภทกิจกรรม <span className="text-red-600">*</span>
-                  <select
-                    className={`${field} mt-1.5`}
-                    value={draft.activity_type}
-                    disabled={busy}
-                    onChange={(e) => {
-                      const nextActivity = e.target.value;
-                      change("activity_type", nextActivity);
-                      setSelectedCodes([]);
-                      setOtherQualification("");
-                      setSpecialCourses([]);
-                      if (editingId) {
-                        // Never carry qualifications across activity categories silently.
-                        setDraft((old) => ({ ...old, activity_type: nextActivity, qualification_name: "", qualification_level: "" }));
-                      }
-                    }}
-                  >
-                    <option value="">เลือกประเภทกิจกรรม</option>
-                    {UNIFORM_QUALIFICATION_ACTIVITIES.map((activity) => (
-                      <option key={activity}>{activity}</option>
-                    ))}
-                  </select>
-                </label>
+            <div className="space-y-4 overflow-y-auto px-5 py-5 sm:px-6">
+              <div className="grid gap-4 pt-1 sm:grid-cols-2">
+                <FloatingSelect
+                  label="ประเภทกิจกรรม"
+                  required
+                  value={draft.activity_type}
+                  disabled={busy}
+                  onChange={(e) => {
+                    const nextActivity = e.target.value;
+                    change("activity_type", nextActivity);
+                    setSelectedCodes([]);
+                    setOtherQualification("");
+                    setSpecialCourses([]);
+                    if (editingId) {
+                      // Never carry qualifications across activity categories silently.
+                      setDraft((old) => ({
+                        ...old,
+                        activity_type: nextActivity,
+                        qualification_name: "",
+                        qualification_level: "",
+                      }));
+                    }
+                  }}
+                >
+                  <option value=""></option>
+                  {UNIFORM_QUALIFICATION_ACTIVITIES.map((activity) => (
+                    <option key={activity} value={activity}>
+                      {activity}
+                    </option>
+                  ))}
+                </FloatingSelect>
 
                 {editingId ? (
                   <>
-                    <label className="block text-xs font-semibold text-slate-700">
-                      ระดับ / ชั้นวุฒิ (แก้ไขรายการเดิม)
-                      <select
-                        className={`${field} mt-1.5`}
-                        disabled={busy || !draft.activity_type}
-                        value={
-                          getQualificationOptions(draft.activity_type).find(
-                            (o) => o.kind !== "none" && o.kind !== "other" &&
-                              (normalizeQualificationCode(o.code) === normalizeQualificationCode(draft.qualification_level || "") ||
-                               normalizeQualificationCode(qualificationOptionStorageName(o)) === normalizeQualificationCode(draft.qualification_name))
-                          )?.code || "CUSTOM"
+                    <FloatingSelect
+                      label="ระดับ / ชั้นวุฒิ (แก้ไขรายการเดิม)"
+                      disabled={busy || !draft.activity_type}
+                      value={
+                        getQualificationOptions(draft.activity_type).find(
+                          (o) =>
+                            o.kind !== "none" &&
+                            o.kind !== "other" &&
+                            (normalizeQualificationCode(o.code) ===
+                              normalizeQualificationCode(draft.qualification_level || "") ||
+                              normalizeQualificationCode(qualificationOptionStorageName(o)) ===
+                                normalizeQualificationCode(draft.qualification_name))
+                        )?.code || "CUSTOM"
+                      }
+                      onChange={(e) => {
+                        const choice = getQualificationOptions(draft.activity_type).find(
+                          (option) => option.code === e.target.value
+                        );
+                        if (choice && choice.kind !== "none" && choice.kind !== "other") {
+                          setDraft((old) => ({
+                            ...old,
+                            qualification_name: qualificationOptionStorageName(choice),
+                            qualification_level: choice.code,
+                          }));
                         }
-                        onChange={(e) => {
-                          const choice = getQualificationOptions(draft.activity_type)
-                            .find((option) => option.code === e.target.value);
-                          if (choice && choice.kind !== "none" && choice.kind !== "other") {
-                            setDraft((old) => ({
-                              ...old,
-                              qualification_name: qualificationOptionStorageName(choice),
-                              qualification_level: choice.code,
-                            }));
-                          }
-                        }}
-                      >
-                        <option value="CUSTOM">ข้อมูลเดิม / วุฒิอื่น (ระบุชื่อเอง)</option>
-                        {getQualificationOptions(draft.activity_type)
-                          .filter((o) => o.kind !== "none" && o.kind !== "other")
-                          .map((o) => <option key={o.code} value={o.code}>{o.label}</option>)}
-                      </select>
-                    </label>
-                    <label className="block text-xs font-semibold text-slate-700 sm:col-span-2">
-                      ชื่อวุฒิ <span className="text-red-600">*</span>
-                      <input
-                        className={`${field} mt-1.5`}
-                        required maxLength={300} disabled={busy}
-                        placeholder="ระบุชื่อวุฒิตามเอกสารรับรอง"
-                        value={draft.qualification_name}
-                        onChange={(e) => change("qualification_name", e.target.value)}
-                      />
-                    </label>
+                      }}
+                    >
+                      <option value="CUSTOM">ข้อมูลเดิม / วุฒิอื่น (ระบุชื่อเอง)</option>
+                      {getQualificationOptions(draft.activity_type)
+                        .filter((o) => o.kind !== "none" && o.kind !== "other")
+                        .map((o) => (
+                          <option key={o.code} value={o.code}>
+                            {o.label}
+                          </option>
+                        ))}
+                    </FloatingSelect>
+
+                    <FloatingInput
+                      label="ชื่อวุฒิ (ตามเอกสารรับรอง)"
+                      required
+                      maxLength={300}
+                      disabled={busy}
+                      value={draft.qualification_name}
+                      onChange={(e) => change("qualification_name", e.target.value)}
+                      containerClassName="sm:col-span-2"
+                    />
                   </>
                 ) : (
                   <div className="sm:col-span-2">
@@ -1081,53 +1129,40 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
                   </div>
                 )}
 
-                <label className="block text-xs font-semibold text-slate-700">
-                  วันที่ได้รับวุฒิ
-                  <input
-                    className={`${field} mt-1.5`}
-                    type="date"
-                    disabled={busy}
-                    value={draft.issued_on}
-                    onChange={(e) => change("issued_on", e.target.value)}
-                  />
-                </label>
+                <FloatingInput
+                  label="วันที่ได้รับวุฒิ"
+                  type="date"
+                  disabled={busy}
+                  value={draft.issued_on}
+                  onChange={(e) => change("issued_on", e.target.value)}
+                />
 
-                <label className="block text-xs font-semibold text-slate-700">
-                  เลขที่วุฒิ / ใบรับรอง
-                  <input
-                    className={`${field} mt-1.5`}
-                    maxLength={100}
-                    disabled={busy}
-                    placeholder="ระบุเลขที่เอกสาร (ถ้ามี)"
-                    value={draft.certificate_no}
-                    onChange={(e) => change("certificate_no", e.target.value)}
-                  />
-                </label>
+                <FloatingInput
+                  label="เลขที่วุฒิ / ใบรับรอง (ถ้ามี)"
+                  maxLength={100}
+                  disabled={busy}
+                  value={draft.certificate_no}
+                  onChange={(e) => change("certificate_no", e.target.value)}
+                />
 
-                <label className="block text-xs font-semibold text-slate-700 sm:col-span-2">
-                  หน่วยงานที่ออกวุฒิ
-                  <input
-                    className={`${field} mt-1.5`}
-                    maxLength={250}
-                    disabled={busy}
-                    placeholder="ระบุชื่อหน่วยงานตามเอกสาร"
-                    value={draft.issued_by}
-                    onChange={(e) => change("issued_by", e.target.value)}
-                  />
-                </label>
+                <FloatingInput
+                  label="หน่วยงานที่ออกวุฒิ (ตามเอกสาร)"
+                  maxLength={250}
+                  disabled={busy}
+                  value={draft.issued_by}
+                  onChange={(e) => change("issued_by", e.target.value)}
+                  containerClassName="sm:col-span-2"
+                />
 
-                <label className="block text-xs font-semibold text-slate-700 sm:col-span-2">
-                  หมายเหตุ
-                  <textarea
-                    rows={3}
-                    className={`${field} mt-1.5`}
-                    maxLength={2000}
-                    disabled={busy}
-                    placeholder="รายละเอียดเพิ่มเติม (ถ้ามี)"
-                    value={draft.notes}
-                    onChange={(e) => change("notes", e.target.value)}
-                  />
-                </label>
+                <FloatingTextarea
+                  label="หมายเหตุ / รายละเอียดเพิ่มเติม (ถ้ามี)"
+                  rows={3}
+                  maxLength={2000}
+                  disabled={busy}
+                  value={draft.notes}
+                  onChange={(e) => change("notes", e.target.value)}
+                  containerClassName="sm:col-span-2"
+                />
               </div>
 
               <p className="rounded-xl bg-red-50/70 px-3.5 py-2.5 text-xs text-red-900/80">
@@ -1135,7 +1170,7 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
               </p>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+            <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-4 sm:px-6">
               <button
                 type="button"
                 className={button}
@@ -1147,9 +1182,13 @@ export default function TeacherQualificationsClient({ mode }: { mode: Mode }) {
               <button
                 type="button"
                 className={primary}
-                disabled={busy || !draft.activity_type || (editingId
-                  ? draft.qualification_name.trim().length < 2
-                  : (selectedCodes.length === 0 && specialCourses.length === 0))}
+                disabled={
+                  busy ||
+                  !draft.activity_type ||
+                  (editingId
+                    ? draft.qualification_name.trim().length < 2
+                    : selectedCodes.length === 0 && specialCourses.length === 0)
+                }
                 onClick={() => void save()}
               >
                 {busy ? "กำลังบันทึก..." : "บันทึกข้อมูลวุฒิ"}

@@ -6,6 +6,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Swal from "sweetalert2";
 import { supabase } from "@/lib/supabase";
+import {
+  FloatingInput,
+  FloatingSelect,
+  FloatingTextarea,
+} from "@/components/ui/FloatingField";
 
 const VALID_STATUSES = new Set(["มา", "ลา", "ป่วย", "ขาด"]);
 const EMPTY_LEVEL = "__EMPTY__";
@@ -812,8 +817,9 @@ export default function TeacherUniformPage() {
   ).length;
   const absentCount = displayedStudents.filter((s) => attendanceStatus[s.id] === "ขาด").length;
   const waitingCount = displayedStudents.filter((s) => !VALID_STATUSES.has(attendanceStatus[s.id])).length;
+  const reasonTrimLen = manageReason.trim().length;
 
-  /* ==================== กล่องจัดการทะเบียน (ใช้ได้ทั้ง Inline บนเว็บ และ Modal บนแอปฯ) ==================== */
+  /* ==================== กล่องจัดการทะเบียน (มาตรฐานป้ายลอย FloatingField · ใช้ทั้ง Inline บนเว็บ และ Modal บนแอปฯ) ==================== */
   const rosterManagerBody = (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -869,8 +875,8 @@ export default function TeacherUniformPage() {
         </div>
       )}
 
-      <div className="grid gap-3 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-2">
-        <div className="text-xs font-bold sm:col-span-2">
+      <div className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2">
+        <div className="text-xs font-extrabold text-slate-900 sm:col-span-2">
           {manageAction === "create"
             ? "เพิ่มรายการใหม่"
             : manageAction === "update"
@@ -878,71 +884,69 @@ export default function TeacherUniformPage() {
             : "ลบรายการที่ไม่มีประวัติเช็กชื่อ"}
         </div>
 
-        <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
-          รหัสนักเรียน
-          <input
-            inputMode="numeric"
-            value={manageCode}
-            disabled={manageAction !== "create" || manageBusy}
-            onChange={(e) => setManageCode(e.target.value)}
-            className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 disabled:bg-slate-100 sm:max-w-xs"
-            placeholder="เช่น 32556"
-            maxLength={13}
-          />
-        </label>
+        <FloatingInput
+          label="รหัสนักเรียน (เช่น 32556)"
+          required
+          inputMode="numeric"
+          maxLength={13}
+          value={manageCode}
+          disabled={manageAction !== "create" || manageBusy}
+          onChange={(e) => setManageCode(e.target.value)}
+          containerClassName="sm:col-span-2 sm:max-w-xs"
+        />
 
         {manageAction !== "delete" && (
-          <div className="space-y-1.5 sm:col-span-2">
-            <span className="block text-xs font-bold text-slate-700">
+          <div className="space-y-2 sm:col-span-2">
+            <span className="block text-[11px] font-bold text-slate-500">
               สังกัด ({levelLabels.l1} / {levelLabels.l2}
               {hasManageL3 ? ` / ${levelLabels.l3}` : ""})
             </span>
-            <div className={`grid grid-cols-1 gap-2 ${hasManageL3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-              <select
-                aria-label={`เลือก${levelLabels.l1}ที่จะบันทึก`}
+            <div className={`grid grid-cols-1 gap-3 ${hasManageL3 ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+              <FloatingSelect
+                label={levelLabels.l1}
+                required
                 value={manageL1}
                 disabled={manageBusy}
                 onChange={(e) => handleManageL1Change(e.currentTarget.value)}
-                className="min-h-10 w-full touch-manipulation rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 disabled:opacity-50"
               >
-                <option value="">— เลือก{levelLabels.l1} —</option>
+                <option value=""></option>
                 {manageL1Options.map((opt) => (
                   <option key={opt} value={opt}>
                     {formatLevelOption(opt)}
                   </option>
                 ))}
-              </select>
+              </FloatingSelect>
 
-              <select
-                aria-label={`เลือก${levelLabels.l2}ที่จะบันทึก`}
+              <FloatingSelect
+                label={levelLabels.l2}
+                required
                 value={manageL2}
                 disabled={manageBusy || !manageL1}
                 onChange={(e) => handleManageL2Change(e.currentTarget.value)}
-                className="min-h-10 w-full touch-manipulation rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 disabled:bg-slate-100 disabled:opacity-60"
               >
-                <option value="">— เลือก{levelLabels.l2} —</option>
+                <option value=""></option>
                 {manageL2Options.map((opt) => (
                   <option key={opt} value={opt}>
                     {formatLevelOption(opt)}
                   </option>
                 ))}
-              </select>
+              </FloatingSelect>
 
               {hasManageL3 && (
-                <select
-                  aria-label={`เลือก${levelLabels.l3}ที่จะบันทึก`}
+                <FloatingSelect
+                  label={levelLabels.l3}
+                  required
                   value={manageL3}
                   disabled={manageBusy || !manageL2}
                   onChange={(e) => setManageL3(e.currentTarget.value)}
-                  className="min-h-10 w-full touch-manipulation rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 disabled:bg-slate-100 disabled:opacity-60"
                 >
-                  <option value="">— เลือก{levelLabels.l3} —</option>
+                  <option value=""></option>
                   {manageL3Options.map((opt) => (
                     <option key={opt} value={opt}>
                       {formatLevelOption(opt)}
                     </option>
                   ))}
-                </select>
+                </FloatingSelect>
               )}
             </div>
             {selectedManageUnit && (
@@ -960,17 +964,21 @@ export default function TeacherUniformPage() {
           </div>
         )}
 
-        <label className="block text-xs font-bold text-slate-700 sm:col-span-2">
-          เหตุผลการแก้ไข (อย่างน้อย 10 ตัวอักษร)
-          <textarea
-            value={manageReason}
-            maxLength={300}
-            rows={2}
-            onChange={(e) => setManageReason(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm text-slate-900"
-            placeholder="ระบุเหตุผล เช่น ย้ายหมู่/ย้ายกอง"
-          />
-        </label>
+        <FloatingTextarea
+          label="เหตุผลการแก้ไข (อย่างน้อย 10 ตัวอักษร · เช่น ย้ายหมู่/ย้ายกอง)"
+          required
+          value={manageReason}
+          maxLength={300}
+          rows={2}
+          disabled={manageBusy}
+          onChange={(e) => setManageReason(e.target.value)}
+          helperText={
+            reasonTrimLen > 0 && reasonTrimLen < 10
+              ? `กรุณาระบุเพิ่มอีก ${10 - reasonTrimLen} ตัวอักษร`
+              : undefined
+          }
+          containerClassName="sm:col-span-2"
+        />
 
         <button
           type="button"
@@ -980,12 +988,12 @@ export default function TeacherUniformPage() {
             saving ||
             loading ||
             dirty ||
-            manageReason.trim().length < 10 ||
+            reasonTrimLen < 10 ||
             !manageCode ||
             (manageAction !== "create" && !manageRow) ||
             (manageAction !== "delete" && !selectedManageUnit)
           }
-          className="min-h-11 rounded-lg bg-red-800 px-4 py-2 text-sm font-bold text-white disabled:bg-slate-300 disabled:text-slate-600 sm:col-span-2"
+          className="min-h-11 rounded-xl bg-red-800 px-4 py-2 text-sm font-bold text-white shadow-sm disabled:bg-slate-300 disabled:text-slate-600 sm:col-span-2"
         >
           {manageBusy ? "กำลังบันทึก..." : "ยืนยันแก้ไขทะเบียน"}
         </button>

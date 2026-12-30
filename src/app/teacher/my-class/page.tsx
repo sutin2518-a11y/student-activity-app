@@ -5,6 +5,7 @@ import { useEffect, useState, useRef, useCallback, useMemo } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { FloatingInput, FloatingSelect } from "@/components/ui/FloatingField";
 
 type Verdict = "PASS" | "FAIL" | "NOT_EVALUATED";
 
@@ -796,7 +797,7 @@ export default function MyClassPage() {
     </section>
   );
 
-  /* ==================== ป๊อปอัปทั้งหมด (ใช้ร่วมกันทั้ง 2 โหมด) ==================== */
+  /* ==================== ป๊อปอัปทั้งหมด (ใช้ร่วมกันทั้ง 2 โหมด · มาตรฐานป้ายลอย FloatingField) ==================== */
   const transferModals = (
     <>
       {/* ป๊อปอัป 1: แจ้งนักเรียนย้ายเข้าใหม่ */}
@@ -822,73 +823,52 @@ export default function MyClassPage() {
                 {reportError}
               </p>
             )}
-            <form onSubmit={handleSubmitTransferIn} className="space-y-3">
-              <label className="block text-xs font-semibold text-slate-700">
-                คำนำหน้าและชื่อ–นามสกุล <span className="text-rose-600">*</span>
-                <input
-                  type="text"
-                  required
-                  maxLength={160}
-                  disabled={reportBusy}
-                  placeholder="เช่น เด็กชายสมชาย ใจดี"
-                  value={inName}
-                  onChange={(e) => setInName(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
-                />
-              </label>
+            <form onSubmit={handleSubmitTransferIn} className="space-y-4 pt-1">
+              <FloatingInput
+                label="คำนำหน้าและชื่อ–นามสกุล (เช่น เด็กชายสมชาย ใจดี)"
+                required
+                maxLength={160}
+                disabled={reportBusy}
+                value={inName}
+                onChange={(e) => setInName(e.target.value)}
+              />
               <div className="grid grid-cols-2 gap-3">
-                <label className="block text-xs font-semibold text-slate-700">
-                  รหัสนักเรียน (ถ้าทราบ)
-                  <input
-                    type="text"
-                    maxLength={12}
-                    disabled={reportBusy}
-                    placeholder="เช่น 34567"
-                    value={inCode}
-                    onChange={(e) => setInCode(e.target.value)}
-                    className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
-                  />
-                </label>
-                <label className="block text-xs font-semibold text-slate-700">
-                  เลขที่ (ถ้าทราบ)
-                  <input
-                    type="number"
-                    min={1}
-                    max={100}
-                    disabled={reportBusy}
-                    value={inNo}
-                    onChange={(e) => setInNo(e.target.value)}
-                    className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
-                  />
-                </label>
-              </div>
-              <label className="block text-xs font-semibold text-slate-700">
-                เพศ
-                <select
+                <FloatingInput
+                  label="รหัสนักเรียน (ถ้าทราบ)"
+                  maxLength={12}
                   disabled={reportBusy}
-                  value={inGender}
-                  onChange={(e) => setInGender(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
-                >
-                  <option value="">-- ไม่ระบุ --</option>
-                  <option value="ชาย">ชาย</option>
-                  <option value="หญิง">หญิง</option>
-                </select>
-              </label>
-              <label className="block text-xs font-semibold text-slate-700">
-                รายละเอียดเพิ่มเติม <span className="text-rose-600">*</span>
-                <input
-                  type="text"
-                  required
-                  maxLength={300}
-                  disabled={reportBusy}
-                  placeholder="เช่น ย้ายมาจาก รร.xxx เริ่มเรียนวันที่ 15 พ.ย."
-                  value={inReason}
-                  onChange={(e) => setInReason(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
+                  value={inCode}
+                  onChange={(e) => setInCode(e.target.value)}
                 />
-              </label>
-              <div className="flex justify-end gap-2 pt-2">
+                <FloatingInput
+                  label="เลขที่ (ถ้าทราบ)"
+                  type="number"
+                  min={1}
+                  max={100}
+                  disabled={reportBusy}
+                  value={inNo}
+                  onChange={(e) => setInNo(e.target.value)}
+                />
+              </div>
+              <FloatingSelect
+                label="เพศ (ไม่บังคับ)"
+                disabled={reportBusy}
+                value={inGender}
+                onChange={(e) => setInGender(e.target.value)}
+              >
+                <option value=""></option>
+                <option value="ชาย">ชาย</option>
+                <option value="หญิง">หญิง</option>
+              </FloatingSelect>
+              <FloatingInput
+                label="รายละเอียดเพิ่มเติม (เช่น ย้ายมาจาก รร.xxx)"
+                required
+                maxLength={300}
+                disabled={reportBusy}
+                value={inReason}
+                onChange={(e) => setInReason(e.target.value)}
+              />
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   disabled={reportBusy}
@@ -935,34 +915,27 @@ export default function MyClassPage() {
                 {reportError}
               </p>
             )}
-            <form onSubmit={handleSubmitTransferOut} className="space-y-3">
-              <label className="block text-xs font-semibold text-slate-700">
-                สาเหตุ
-                <select
-                  disabled={reportBusy}
-                  value={outCategory}
-                  onChange={(e) => setOutCategory(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
-                >
-                  <option value="ย้ายไปโรงเรียนอื่น">ย้ายไปโรงเรียนอื่น</option>
-                  <option value="ลาออก">ลาออก</option>
-                  <option value="ข้อมูลซ้ำ / รหัสชั่วคราว">ข้อมูลซ้ำ / รหัสชั่วคราว</option>
-                  <option value="อื่น ๆ">อื่น ๆ</option>
-                </select>
-              </label>
-              <label className="block text-xs font-semibold text-slate-700">
-                รายละเอียดเพิ่มเติม (ไม่บังคับ)
-                <input
-                  type="text"
-                  maxLength={200}
-                  disabled={reportBusy}
-                  placeholder="เช่น วันที่ย้ายออก หรือหมายเหตุเพิ่มเติม"
-                  value={outDetail}
-                  onChange={(e) => setOutDetail(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
-                />
-              </label>
-              <div className="flex justify-end gap-2 pt-2">
+            <form onSubmit={handleSubmitTransferOut} className="space-y-4 pt-1">
+              <FloatingSelect
+                label="สาเหตุ"
+                required
+                disabled={reportBusy}
+                value={outCategory}
+                onChange={(e) => setOutCategory(e.target.value)}
+              >
+                <option value="ย้ายไปโรงเรียนอื่น">ย้ายไปโรงเรียนอื่น</option>
+                <option value="ลาออก">ลาออก</option>
+                <option value="ข้อมูลซ้ำ / รหัสชั่วคราว">ข้อมูลซ้ำ / รหัสชั่วคราว</option>
+                <option value="อื่น ๆ">อื่น ๆ</option>
+              </FloatingSelect>
+              <FloatingInput
+                label="รายละเอียดเพิ่มเติม (ไม่บังคับ)"
+                maxLength={200}
+                disabled={reportBusy}
+                value={outDetail}
+                onChange={(e) => setOutDetail(e.target.value)}
+              />
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   disabled={reportBusy}
@@ -1009,40 +982,33 @@ export default function MyClassPage() {
                 {reportError}
               </p>
             )}
-            <form onSubmit={handleSubmitRoomTransfer} className="space-y-3">
-              <label className="block text-xs font-semibold text-slate-700">
-                เลือกห้องปลายทาง (ระดับ {formatGradeLabel(room.grade)}) <span className="text-rose-600">*</span>
-                <select
-                  required
-                  disabled={reportBusy}
-                  value={targetRoomNo}
-                  onChange={(e) => setTargetRoomNo(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
-                >
-                  <option value="">-- เลือกห้องปลายทาง --</option>
-                  {ROOM_NUMBERS.filter((n) => n !== String(room.room)).map((n) => (
-                    <option key={n} value={n}>
-                      {formatGradeLabel(room.grade)}/{n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-xs font-semibold text-slate-700">
-                เหตุผลการย้ายห้อง <span className="text-rose-600">*</span>
-                <input
-                  type="text"
-                  required
-                  maxLength={200}
-                  disabled={reportBusy}
-                  value={roomTransferReason}
-                  onChange={(e) => setRoomTransferReason(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
-                />
-              </label>
+            <form onSubmit={handleSubmitRoomTransfer} className="space-y-4 pt-1">
+              <FloatingSelect
+                label={`ห้องปลายทาง (ระดับ ${formatGradeLabel(room.grade)})`}
+                required
+                disabled={reportBusy}
+                value={targetRoomNo}
+                onChange={(e) => setTargetRoomNo(e.target.value)}
+              >
+                <option value=""></option>
+                {ROOM_NUMBERS.filter((n) => n !== String(room.room)).map((n) => (
+                  <option key={n} value={n}>
+                    {formatGradeLabel(room.grade)}/{n}
+                  </option>
+                ))}
+              </FloatingSelect>
+              <FloatingInput
+                label="เหตุผลการย้ายห้อง"
+                required
+                maxLength={200}
+                disabled={reportBusy}
+                value={roomTransferReason}
+                onChange={(e) => setRoomTransferReason(e.target.value)}
+              />
               <p className="rounded-xl bg-indigo-50 px-3 py-2 text-[11px] text-indigo-900">
                 เมื่อส่งคำขอแล้ว ชื่อนักเรียนจะย้ายห้องจริงทันทีเมื่อ <strong>ครูประจำชั้นห้องปลายทาง</strong> กดยืนยันรับเข้าห้อง
               </p>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   disabled={reportBusy}
@@ -1098,25 +1064,22 @@ export default function MyClassPage() {
                   Number(acceptNewNo),
                 );
               }}
-              className="space-y-3"
+              className="space-y-4 pt-1"
             >
-              <label className="block text-xs font-semibold text-slate-700">
-                กำหนดเลขที่ใหม่ในห้อง ม.{room.grade}/{room.room} <span className="text-rose-600">*</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  required
-                  disabled={reportBusy}
-                  value={acceptNewNo}
-                  onChange={(e) => setAcceptNewNo(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
-                />
-              </label>
+              <FloatingInput
+                label={`กำหนดเลขที่ใหม่ในห้อง ม.${room.grade}/${room.room}`}
+                type="number"
+                min={1}
+                max={100}
+                required
+                disabled={reportBusy}
+                value={acceptNewNo}
+                onChange={(e) => setAcceptNewNo(e.target.value)}
+              />
               <p className="rounded-xl bg-emerald-50 px-3 py-2 text-[11px] text-emerald-900">
                 ระบบจะอัปเดตห้องและเลขที่ในทะเบียนกลาง ชุมนุม และเครื่องแบบให้อัตโนมัติทันที
               </p>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   disabled={reportBusy}
@@ -1162,20 +1125,17 @@ export default function MyClassPage() {
                 {reportError}
               </p>
             )}
-            <form onSubmit={handleSaveBasicEdit} className="space-y-3">
-              <label className="block text-xs font-semibold text-slate-700">
-                เลขที่ (1–100) <span className="text-rose-600">*</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  required
-                  disabled={reportBusy}
-                  value={editNo}
-                  onChange={(e) => setEditNo(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
-                />
-              </label>
+            <form onSubmit={handleSaveBasicEdit} className="space-y-4 pt-1">
+              <FloatingInput
+                label="เลขที่ (1–100)"
+                type="number"
+                min={1}
+                max={100}
+                required
+                disabled={reportBusy}
+                value={editNo}
+                onChange={(e) => setEditNo(e.target.value)}
+              />
 
               <div className="space-y-1.5">
                 <span className="block text-xs font-semibold text-slate-700">เปลี่ยนคำนำหน้าด่วน</span>
@@ -1194,24 +1154,20 @@ export default function MyClassPage() {
                 </div>
               </div>
 
-              <label className="block text-xs font-semibold text-slate-700">
-                คำนำหน้าและชื่อ–นามสกุล <span className="text-rose-600">*</span>
-                <input
-                  type="text"
-                  required
-                  maxLength={160}
-                  disabled={reportBusy}
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="mt-1 h-10 w-full rounded-xl border border-slate-300 px-3 text-sm"
-                />
-              </label>
+              <FloatingInput
+                label="คำนำหน้าและชื่อ–นามสกุล"
+                required
+                maxLength={160}
+                disabled={reportBusy}
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+              />
 
               <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
                 ระบบจะอัปเดตเลขที่และชื่อในทะเบียนกลาง ชุมนุม และเครื่องแบบให้อัตโนมัติ
               </p>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex justify-end gap-2 pt-1">
                 <button
                   type="button"
                   disabled={reportBusy}
@@ -1577,31 +1533,20 @@ export default function MyClassPage() {
             <div
               style={{
                 borderTop: "1px solid #f1f5f9",
-                paddingTop: "10px",
+                paddingTop: "12px",
                 display: "flex",
                 flexDirection: "column",
-                gap: "8px",
+                gap: "10px",
               }}
             >
               {/* ตัวเลือกเปลี่ยนห้อง */}
-              <select
-                aria-label="เลือกห้องเรียน"
+              <FloatingSelect
+                label="เลือกห้องเรียน"
                 value={selected}
                 onChange={(e) => {
                   setSelected(e.target.value);
                   setSearch("");
                   setFilter("all");
-                }}
-                style={{
-                  width: "100%",
-                  height: "40px",
-                  borderRadius: "12px",
-                  border: "1.5px solid #fda4af",
-                  background: "#fff1f2",
-                  color: "#881337",
-                  padding: "0 12px",
-                  fontSize: "14px",
-                  fontWeight: 800,
                 }}
               >
                 {result.rooms.map((r) => {
@@ -1612,7 +1557,7 @@ export default function MyClassPage() {
                     </option>
                   );
                 })}
-              </select>
+              </FloatingSelect>
 
               {/* ปุ่มแจ้งย้ายเข้าใหม่ + เรียงเลขที่ใหม่ */}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
@@ -1677,42 +1622,20 @@ export default function MyClassPage() {
                 {copied ? "✓ คัดลอกแล้ว" : `📋 คัดลอกรายชื่อตกหล่น (${attentionCount} คน)`}
               </button>
 
-              {/* ช่องค้นหานักเรียน */}
-              <div style={{ position: "relative" }}>
-                <input
-                  aria-label="ค้นหานักเรียน"
+              {/* ช่องค้นหานักเรียนแบบป้ายลอย */}
+              <div className="relative">
+                <FloatingInput
+                  label="ค้นหาเลขที่ รหัส ชื่อ หรือชื่อชุมนุม"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="ค้นหาเลขที่ รหัส ชื่อ หรือชื่อชุมนุม…"
-                  style={{
-                    width: "100%",
-                    height: "38px",
-                    borderRadius: "12px",
-                    border: "1px solid #cbd5e1",
-                    background: "#f8fafc",
-                    padding: search ? "0 34px 0 12px" : "0 12px",
-                    fontSize: "13px",
-                    boxSizing: "border-box",
-                  }}
+                  className={search ? "pr-9" : ""}
                 />
                 {search && (
                   <button
                     type="button"
+                    aria-label="ล้างคำค้นหา"
                     onClick={() => setSearch("")}
-                    style={{
-                      position: "absolute",
-                      right: "8px",
-                      top: "50%",
-                      transform: "translateY(-50%)",
-                      width: "22px",
-                      height: "22px",
-                      borderRadius: "9999px",
-                      border: "none",
-                      background: "#e2e8f0",
-                      color: "#475569",
-                      fontSize: "11px",
-                      fontWeight: 700,
-                    }}
+                    className="absolute right-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-600"
                   >
                     ✕
                   </button>
@@ -2485,13 +2408,13 @@ export default function MyClassPage() {
                         ))}
                       </div>
                     </div>
-                    <input
-                      aria-label="ค้นหานักเรียน"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="ค้นหารหัส ชื่อ หรือชุมนุม…"
-                      className="w-full rounded-xl border px-3 py-2 text-sm sm:w-72"
-                    />
+                    <div className="w-full sm:w-72">
+                      <FloatingInput
+                        label="ค้นหารหัส ชื่อ หรือชุมนุม"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                      />
+                    </div>
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
