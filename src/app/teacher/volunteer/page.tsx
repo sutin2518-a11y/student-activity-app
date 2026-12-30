@@ -1,3 +1,4 @@
+// src/app/teacher/volunteer/page.tsx
 "use client";
 
 import { resetActivityReads } from "@/lib/ckw-perf/activity-open";
@@ -7,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import Swal from "sweetalert2";
 import Link from "next/link";
 import { SocialGroupAttendanceForm } from "@/components/sa43/SocialGroupAttendanceForm";
+import { FloatingSelect } from "@/components/ui/FloatingField";
 import {
   volunteerApi,
   type SocialCatalogItem,
@@ -15,7 +17,6 @@ import {
   timeText,
   statusLabel,
 } from "@/lib/sa43-volunteer-client";
-import { SearchableSelect } from "@/components/sa/ClubChoicePicker";
 
 type Result = {
   year: string;
@@ -260,44 +261,79 @@ export default function TeacherVolunteerPage() {
                 aria-label="เมนูเพิ่มเติม"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((prev) => !prev)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-lg font-bold text-slate-700 active:bg-slate-200"
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-lg font-bold active:bg-slate-200 ${
+                  menuOpen
+                    ? "border-rose-600 bg-rose-50 text-rose-900"
+                    : "border-slate-300 bg-slate-50 text-slate-700"
+                }`}
               >
                 {menuOpen ? "✕" : "☰"}
               </button>
             </div>
 
             {menuOpen && (
-              <div className="mt-2 grid grid-cols-2 gap-1.5 border-t border-slate-100 pt-2 text-xs">
-                <Link
-                  href="/ckw-activity/work/volunteer-evaluation"
-                  onClick={() => setMenuOpen(false)}
-                  className="flex min-h-10 items-center justify-center rounded-lg border border-red-200 bg-red-50/60 px-2 font-bold text-red-800"
-                >
-                  ประเมินผล ผ/มผ
-                </Link>
-                <button
-                  type="button"
-                  disabled={!current}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    exportHours();
-                  }}
-                  className="flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-2 font-semibold text-slate-800 disabled:opacity-50"
-                >
-                  ⬇ ส่งออก CSV
-                </button>
-                <button
-                  type="button"
-                  disabled={loading || saving}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    resetActivityReads();
-                    void load();
-                  }}
-                  className="col-span-2 flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-2 font-semibold text-slate-800 disabled:opacity-50"
-                >
-                  ↻ รีเฟรชข้อมูล
-                </button>
+              <div className="mt-2 space-y-2 border-t border-slate-100 pt-2 text-xs">
+                {data && (
+                  <div className="flex items-center justify-between px-1 text-[11px] text-slate-500">
+                    <span>ห้องปัจจุบัน: {room ? `ม.${room}` : "—"}</span>
+                    <span>ปีการศึกษา {data.year}</span>
+                  </div>
+                )}
+
+                {data && data.rooms.length > 1 && (
+                  <div className="pt-1">
+                    <FloatingSelect
+                      label="ห้องที่ปรึกษา"
+                      value={room}
+                      onChange={(e) => {
+                        setRoom(e.target.value);
+                        setMenuOpen(false);
+                      }}
+                    >
+                      {data.rooms.map((r) => {
+                        const key = `${r.grade}/${r.room}`;
+                        return (
+                          <option key={key} value={key}>
+                            ม.{r.grade}/{r.room} ({r.students.length} คน)
+                          </option>
+                        );
+                      })}
+                    </FloatingSelect>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Link
+                    href="/ckw-activity/work/volunteer-evaluation"
+                    onClick={() => setMenuOpen(false)}
+                    className="flex min-h-10 items-center justify-center rounded-lg border border-red-200 bg-red-50/60 px-2 font-bold text-red-800"
+                  >
+                    ประเมินผล ผ/มผ
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={!current}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      exportHours();
+                    }}
+                    className="flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-2 font-semibold text-slate-800 disabled:opacity-50"
+                  >
+                    ⬇ ส่งออก CSV
+                  </button>
+                  <button
+                    type="button"
+                    disabled={loading || saving}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      resetActivityReads();
+                      void load();
+                    }}
+                    className="col-span-2 flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-2 font-semibold text-slate-800 disabled:opacity-50"
+                  >
+                    ↻ รีเฟรชข้อมูล
+                  </button>
+                </div>
               </div>
             )}
           </section>
@@ -379,15 +415,24 @@ export default function TeacherVolunteerPage() {
                   </p>
                 )}
 
-                <SearchableSelect
-                  label="ห้องที่ปรึกษา"
-                  value={room}
-                  onChange={setRoom}
-                  items={data.rooms.map((r) => ({
-                    value: `${r.grade}/${r.room}`,
-                    label: `ม.${r.grade}/${r.room}`,
-                  }))}
-                />
+                {!isAppMode && data.rooms.length > 0 && (
+                  <div className="max-w-xs pt-1">
+                    <FloatingSelect
+                      label="ห้องที่ปรึกษา"
+                      value={room}
+                      onChange={(e) => setRoom(e.target.value)}
+                    >
+                      {data.rooms.map((r) => {
+                        const key = `${r.grade}/${r.room}`;
+                        return (
+                          <option key={key} value={key}>
+                            ม.{r.grade}/{r.room}
+                          </option>
+                        );
+                      })}
+                    </FloatingSelect>
+                  </div>
+                )}
 
                 {linkedRequest &&
                   data.records.some((r) => r.key === linkedRequest && r.status !== "PENDING") && (
@@ -399,67 +444,85 @@ export default function TeacherVolunteerPage() {
                     </p>
                   )}
 
-                <p className="text-xs text-slate-500">
-                  รอตรวจ {pending.length} รายการ · ประวัติเดิม {legacy.length} รายการ
-                </p>
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span className="font-bold text-slate-800">
+                    {room ? `ห้อง ม.${room}` : "ไม่ได้เลือกห้อง"}
+                  </span>
+                  <span>
+                    รอตรวจ {pending.length} · ประวัติเดิม {legacy.length}
+                  </span>
+                </div>
 
-                {[...pending, ...legacy].map((r) => (
-                  <article
-                    key={r.key}
-                    className={`flex flex-wrap items-start justify-between gap-2 rounded-xl border p-3 ${
-                      r.key === linkedRequest ? "border-rose-500 bg-rose-50" : ""
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <strong className="text-sm">{teachers.get(r.student_card) || r.student_card}</strong>
-                      <p className="text-xs text-slate-700">
-                        {r.activity_name} · {r.activity_date} · {r.hours} ชม. {r.minutes} นาที
-                      </p>
-                      <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                        {r.evidence_url && (
-                          <a
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            href={r.evidence_url}
-                            className="text-blue-700 underline"
-                          >
-                            ดูหลักฐาน
-                          </a>
+                <div className="space-y-2">
+                  {[...pending, ...legacy].map((r) => (
+                    <article
+                      key={r.key}
+                      className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3 sm:flex-row sm:items-start ${
+                        r.key === linkedRequest ? "border-rose-500 bg-rose-50" : "border-slate-200"
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <strong className="block truncate text-sm text-slate-900">
+                          {teachers.get(r.student_card) || r.student_card}
+                        </strong>
+                        <p className="text-xs text-slate-700">
+                          {r.activity_name} · {r.activity_date} ·{" "}
+                          <strong>
+                            {r.hours} ชม.{r.minutes > 0 ? ` ${r.minutes} น.` : ""}
+                          </strong>
+                        </p>
+                        {(r.evidence_url || (r.evidence_urls && r.evidence_urls.length > 1)) && (
+                          <div className="flex flex-wrap gap-2 pt-0.5 text-xs">
+                            {r.evidence_url && (
+                              <a
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                href={r.evidence_url}
+                                className="font-semibold text-blue-700 underline"
+                              >
+                                ดูหลักฐาน
+                              </a>
+                            )}
+                            {r.evidence_urls?.slice(1).map((u) => (
+                              <a
+                                key={u}
+                                href={u}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-blue-700 underline"
+                              >
+                                ดูภาพเพิ่มเติม
+                              </a>
+                            ))}
+                          </div>
                         )}
-                        {r.evidence_urls?.slice(1).map((u) => (
-                          <a
-                            key={u}
-                            href={u}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-blue-700 underline"
-                          >
-                            ดูภาพเพิ่มเติม
-                          </a>
-                        ))}
                       </div>
-                    </div>
-                    <div className="flex gap-1.5">
-                      <button
-                        disabled={saving}
-                        onClick={() => void review(r, "APPROVED")}
-                        className="min-h-10 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white"
-                      >
-                        อนุมัติ
-                      </button>
-                      <button
-                        disabled={saving}
-                        onClick={() => void review(r, "REJECTED")}
-                        className="min-h-10 rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-bold text-rose-700"
-                      >
-                        ไม่อนุมัติ
-                      </button>
-                    </div>
-                  </article>
-                ))}
+                      <div className="grid grid-cols-2 gap-1.5 sm:flex sm:shrink-0">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void review(r, "APPROVED")}
+                          className="min-h-10 rounded-lg bg-green-700 px-3 py-1.5 text-xs font-bold text-white active:bg-green-800 disabled:opacity-50"
+                        >
+                          ✓ อนุมัติ
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void review(r, "REJECTED")}
+                          className="min-h-10 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 active:bg-rose-50 disabled:opacity-50"
+                        >
+                          ไม่อนุมัติ
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
 
                 {!pending.length && !legacy.length && (
-                  <p className="py-4 text-center text-xs text-slate-500">ไม่มีรายการรออนุมัติในห้องที่เลือก</p>
+                  <p className="py-6 text-center text-xs text-slate-500">
+                    ไม่มีรายการรออนุมัติในห้อง ม.{room || "—"}
+                  </p>
                 )}
               </section>
             )}
@@ -468,15 +531,12 @@ export default function TeacherVolunteerPage() {
             {(!isAppMode || activeTab === "hours") && (
               <section className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3 sm:rounded-2xl sm:p-5">
                 {isAppMode ? (
-                  <SearchableSelect
-                    label="ห้องที่ปรึกษา"
-                    value={room}
-                    onChange={setRoom}
-                    items={data.rooms.map((r) => ({
-                      value: `${r.grade}/${r.room}`,
-                      label: `ม.${r.grade}/${r.room}`,
-                    }))}
-                  />
+                  <div className="flex items-center justify-between text-xs">
+                    <h2 className="font-bold text-slate-900">
+                      ชั่วโมงสะสม · {room ? `ม.${room}` : "เลือกห้อง"}
+                    </h2>
+                    <span className="font-semibold text-slate-500">{perStudent.length} คน</span>
+                  </div>
                 ) : (
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h2 className="font-bold">ชั่วโมงสะสมรายบุคคล · {room ? `ม.${room}` : "เลือกห้อง"}</h2>
@@ -491,8 +551,14 @@ export default function TeacherVolunteerPage() {
                 )}
 
                 <div className="max-h-[560px] overflow-auto rounded-lg border border-slate-200">
-                  <table className="w-full text-xs sm:text-sm">
-                    <thead className="sticky top-0 bg-slate-100">
+                  <table className="w-full table-fixed text-xs sm:text-sm">
+                    <colgroup>
+                      <col />
+                      <col className="w-16 sm:w-24" />
+                      <col className="w-16 sm:w-24" />
+                      <col className="w-16 sm:w-24" />
+                    </colgroup>
+                    <thead className="sticky top-0 bg-slate-100 text-[11px] sm:text-xs">
                       <tr>
                         <th className="p-2 text-left">ชื่อ–สกุล</th>
                         <th className="p-2 text-center">ปกติ</th>
@@ -503,9 +569,9 @@ export default function TeacherVolunteerPage() {
                     <tbody className="divide-y">
                       {perStudent.map((st) => (
                         <tr key={st.card} className="odd:bg-white even:bg-slate-50">
-                          <td className="p-2 font-semibold text-slate-900">{st.name}</td>
-                          <td className="p-2 text-center">{timeText(st.normal)}</td>
-                          <td className="p-2 text-center">{timeText(st.special)}</td>
+                          <td className="truncate p-2 font-semibold text-slate-900">{st.name}</td>
+                          <td className="p-2 text-center text-slate-700">{timeText(st.normal)}</td>
+                          <td className="p-2 text-center text-slate-700">{timeText(st.special)}</td>
                           <td className="p-2 text-center font-bold text-slate-900">{timeText(st.total)}</td>
                         </tr>
                       ))}

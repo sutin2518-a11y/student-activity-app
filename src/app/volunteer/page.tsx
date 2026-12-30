@@ -1,3 +1,4 @@
+// src/app/volunteer/page.tsx
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -5,6 +6,7 @@ import Swal from "sweetalert2";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { FloatingInput, FloatingTextarea } from "@/components/ui/FloatingField";
 import {
   volunteerApi,
   type SocialRecord,
@@ -21,6 +23,12 @@ type StudentData = {
   totalMinutes: number;
   legacyNotIncluded: boolean;
 };
+
+function statusBadgeClass(status: string) {
+  if (status === "APPROVED") return "bg-emerald-50 text-emerald-800 border-emerald-200";
+  if (status === "REJECTED") return "bg-rose-50 text-rose-800 border-rose-200";
+  return "bg-amber-50 text-amber-800 border-amber-200";
+}
 
 export default function StudentVolunteerPage() {
   const pathname = usePathname();
@@ -169,18 +177,26 @@ export default function StudentVolunteerPage() {
       <div className={isAppMode ? "space-y-2.5" : "mx-auto max-w-5xl space-y-5"}>
         {!isAppMode && (
           <>
-            <Link href="/" prefetch={false} className="inline-block text-sm font-semibold text-rose-700 hover:underline">
+            <Link
+              href="/"
+              prefetch={false}
+              className="inline-block text-sm font-semibold text-rose-700 hover:underline"
+            >
               ← กลับหน้าหลักระบบกิจกรรม
             </Link>
             <header className="rounded-2xl border border-rose-100 bg-white p-6 shadow-sm">
-              <h1 className="text-2xl font-bold text-rose-800">กิจกรรมเพื่อสังคมและสาธารณประโยชน์</h1>
-              <p className="mt-1 text-sm text-slate-500">บันทึกกิจกรรมและชั่วโมงสะสม · ยังไม่ประเมินผ่าน/ไม่ผ่าน</p>
+              <h1 className="text-2xl font-bold text-rose-800">
+                กิจกรรมเพื่อสังคมและสาธารณประโยชน์
+              </h1>
+              <p className="mt-1 text-sm text-slate-500">
+                บันทึกกิจกรรมและชั่วโมงสะสม · ยังไม่ประเมินผ่าน/ไม่ผ่าน
+              </p>
               {data && (
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                   <span className="font-semibold">
                     {data.student.name} · ม.{data.student.grade}/{data.student.room}
                   </span>
-                  <span className="rounded-lg bg-rose-50 px-3 py-2 text-rose-800">
+                  <span className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-800">
                     ปี {data.year} · ชั่วโมงอนุมัติ {timeText(data.totalMinutes)}
                   </span>
                 </div>
@@ -218,7 +234,11 @@ export default function StudentVolunteerPage() {
                 aria-label="เมนูเพิ่มเติม"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((prev) => !prev)}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-lg font-bold text-slate-700 active:bg-slate-200"
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-lg font-bold active:bg-slate-200 ${
+                  menuOpen
+                    ? "border-rose-600 bg-rose-50 text-rose-900"
+                    : "border-slate-300 bg-slate-50 text-slate-700"
+                }`}
               >
                 {menuOpen ? "✕" : "☰"}
               </button>
@@ -257,7 +277,10 @@ export default function StudentVolunteerPage() {
         )}
 
         {error && (
-          <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-800">
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-800"
+          >
             {error}
             {error.includes("เฉพาะนักเรียน") && (
               <p className="mt-2 text-xs">
@@ -274,86 +297,91 @@ export default function StudentVolunteerPage() {
         )}
 
         {data && (
-          <div className={isAppMode ? "space-y-2.5" : "grid gap-5 lg:grid-cols-[340px_1fr]"}>
+          <div className={isAppMode ? "space-y-2.5" : "grid gap-5 lg:grid-cols-[360px_1fr]"}>
             {(!isAppMode || activeTab === "form") && (
               <form
                 onSubmit={submit}
-                className="h-fit space-y-3 rounded-xl border bg-white p-3.5 shadow-sm sm:rounded-2xl sm:p-5"
+                className="h-fit space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:rounded-2xl sm:p-5"
               >
-                {!isAppMode && <h2 className="font-semibold">+ บันทึกกิจกรรมใหม่</h2>}
-                <label className="block text-xs font-semibold sm:text-sm">
-                  ชื่อกิจกรรม *
-                  <input
-                    required
-                    minLength={2}
-                    maxLength={200}
-                    value={activity}
-                    onChange={(e) => setActivity(e.target.value)}
-                    className="mt-1 w-full rounded-lg border p-2.5 text-sm font-normal"
-                    placeholder="เช่น บำเพ็ญประโยชน์ในชุมชน"
-                  />
-                </label>
-                <label className="block text-xs font-semibold sm:text-sm">
-                  วันที่ทำกิจกรรม *
-                  <input
-                    required
-                    type="date"
-                    max={today || undefined}
-                    value={day}
-                    onChange={(e) => setDay(e.target.value)}
-                    className="mt-1 w-full rounded-lg border p-2.5 text-sm font-normal"
-                  />
-                </label>
+                {!isAppMode && (
+                  <h2 className="text-base font-bold text-slate-900">+ บันทึกกิจกรรมใหม่</h2>
+                )}
+
+                <FloatingInput
+                  label="ชื่อกิจกรรม (เช่น บำเพ็ญประโยชน์ในชุมชน)"
+                  required
+                  minLength={2}
+                  maxLength={200}
+                  disabled={saving}
+                  value={activity}
+                  onChange={(e) => setActivity(e.target.value)}
+                />
+
+                <FloatingInput
+                  label="วันที่ทำกิจกรรม"
+                  required
+                  type="date"
+                  max={today || undefined}
+                  disabled={saving}
+                  value={day}
+                  onChange={(e) => setDay(e.target.value)}
+                />
+
                 <div className="grid grid-cols-2 gap-2.5">
-                  <label className="text-xs font-semibold sm:text-sm">
-                    ชั่วโมง
-                    <input
-                      required
-                      type="number"
-                      min={0}
-                      max={24}
-                      value={hours}
-                      onChange={(e) => setHours(Number(e.target.value))}
-                      className="mt-1 w-full rounded-lg border p-2.5 text-sm font-normal"
-                    />
-                  </label>
-                  <label className="text-xs font-semibold sm:text-sm">
-                    นาที
-                    <input
-                      required
-                      type="number"
-                      min={0}
-                      max={59}
-                      value={minutes}
-                      onChange={(e) => setMinutes(Number(e.target.value))}
-                      className="mt-1 w-full rounded-lg border p-2.5 text-sm font-normal"
-                    />
-                  </label>
-                </div>
-                <label className="block text-xs font-semibold sm:text-sm">
-                  รายละเอียด
-                  <textarea
-                    rows={3}
-                    maxLength={2000}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    className="mt-1 w-full rounded-lg border p-2.5 text-sm font-normal"
+                  <FloatingInput
+                    label="ชั่วโมง"
+                    required
+                    type="number"
+                    min={0}
+                    max={24}
+                    disabled={saving}
+                    value={hours}
+                    onChange={(e) => setHours(Number(e.target.value))}
                   />
-                </label>
-                <label className="block text-xs font-semibold sm:text-sm">
-                  รูปหลักฐาน (ไม่บังคับ สูงสุด 4 รูป)
+                  <FloatingInput
+                    label="นาที"
+                    required
+                    type="number"
+                    min={0}
+                    max={59}
+                    disabled={saving}
+                    value={minutes}
+                    onChange={(e) => setMinutes(Number(e.target.value))}
+                  />
+                </div>
+
+                <FloatingTextarea
+                  label="รายละเอียดกิจกรรม (ไม่บังคับ)"
+                  rows={3}
+                  maxLength={2000}
+                  disabled={saving}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                />
+
+                <div className="relative">
+                  <span className="pointer-events-none absolute -top-2 left-3 bg-white px-1.5 text-[11px] font-bold leading-none text-slate-500">
+                    รูปหลักฐาน (ไม่บังคับ · สูงสุด 4 รูป)
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
                     multiple
+                    disabled={saving}
                     onChange={(e) => setFiles(Array.from(e.target.files || []))}
-                    className="mt-1 block w-full text-xs font-normal"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs text-slate-700 file:mr-2.5 file:rounded-lg file:border-0 file:bg-rose-50 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-rose-800 hover:border-slate-400 disabled:opacity-50"
                   />
-                  {files.length > 4 && <span className="text-rose-700">เกิน 4 รูป</span>}
-                </label>
+                  {files.length > 4 && (
+                    <p className="mt-1 px-1 text-[11px] font-semibold text-rose-700">
+                      เลือกรูปเกิน 4 รูป ({files.length} รูป)
+                    </p>
+                  )}
+                </div>
+
                 <button
+                  type="submit"
                   disabled={saving || files.length > 4}
-                  className="min-h-11 w-full rounded-xl bg-rose-700 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+                  className="min-h-11 w-full rounded-xl bg-rose-800 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-rose-900 disabled:opacity-50"
                   style={{ backgroundColor: "#9f1239", color: "#ffffff" }}
                 >
                   {saving ? "กำลังบันทึก..." : "ส่งให้ครูตรวจสอบ"}
@@ -362,9 +390,11 @@ export default function StudentVolunteerPage() {
             )}
 
             {(!isAppMode || activeTab === "history") && (
-              <section className="rounded-xl border bg-white p-3.5 shadow-sm sm:rounded-2xl sm:p-5">
+              <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm sm:rounded-2xl sm:p-5">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-sm font-bold sm:text-base">ประวัติปีการศึกษา {data.year}</h2>
+                  <h2 className="text-sm font-bold text-slate-900 sm:text-base">
+                    ประวัติปีการศึกษา {data.year}
+                  </h2>
                   {isAppMode && (
                     <span className="rounded-md bg-rose-50 px-2 py-0.5 text-xs font-bold text-rose-800">
                       อนุมัติ {timeText(data.totalMinutes)}
@@ -379,13 +409,21 @@ export default function StudentVolunteerPage() {
 
                 <div className="mt-3 space-y-2.5">
                   {current.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-slate-500 sm:text-sm">ยังไม่มีรายการในปีการศึกษานี้</p>
+                    <p className="py-6 text-center text-xs text-slate-500 sm:text-sm">
+                      ยังไม่มีรายการในปีการศึกษานี้
+                    </p>
                   ) : (
                     current.map((r) => (
-                      <div key={r.key} className="rounded-xl border p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <strong className="text-sm">{r.activity_name}</strong>
-                          <span className="text-xs font-semibold text-slate-700">{statusLabel(r.status)}</span>
+                      <div key={r.key} className="rounded-xl border border-slate-200 p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-1.5">
+                          <strong className="text-sm text-slate-900">{r.activity_name}</strong>
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${statusBadgeClass(
+                              r.status
+                            )}`}
+                          >
+                            {statusLabel(r.status)}
+                          </span>
                         </div>
                         <p className="mt-1 text-xs text-slate-600">
                           {r.activity_date} ·{" "}
@@ -397,12 +435,18 @@ export default function StudentVolunteerPage() {
                                   : `${r.hours} ชม. ${r.minutes} นาที`
                               }`}
                         </p>
-                        {r.description && <p className="mt-1 text-xs text-slate-700">{r.description}</p>}
-                        <div className="mt-1">
-                          {[...new Set([r.evidence_url, ...(r.evidence_urls || [])].filter(Boolean))].map((u, i) => (
+                        {r.description && (
+                          <p className="mt-1 text-xs text-slate-700">{r.description}</p>
+                        )}
+                        <div className="mt-1.5 flex flex-wrap gap-3">
+                          {[
+                            ...new Set(
+                              [r.evidence_url, ...(r.evidence_urls || [])].filter(Boolean)
+                            ),
+                          ].map((u, i) => (
                             <a
                               key={u}
-                              className="mr-3 text-xs text-blue-700 underline"
+                              className="text-xs font-semibold text-blue-700 underline"
                               href={u}
                               target="_blank"
                               rel="noopener noreferrer"
@@ -417,11 +461,13 @@ export default function StudentVolunteerPage() {
                 </div>
 
                 {old.length > 0 && (
-                  <div className="mt-5 border-t pt-3">
-                    <h3 className="text-xs font-bold sm:text-sm">ประวัติเดิมที่ไม่ระบุปีการศึกษา ({old.length} รายการ)</h3>
+                  <div className="mt-5 border-t border-slate-100 pt-3">
+                    <h3 className="text-xs font-bold text-slate-800 sm:text-sm">
+                      ประวัติเดิมที่ไม่ระบุปีการศึกษา ({old.length} รายการ)
+                    </h3>
                     <div className="mt-2 max-h-52 space-y-1.5 overflow-auto">
                       {old.map((r) => (
-                        <p key={r.key} className="rounded-lg bg-slate-50 p-2.5 text-xs">
+                        <p key={r.key} className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-700">
                           {r.activity_name} · {r.hours} ชม. {r.minutes} นาที · {statusLabel(r.status)}
                         </p>
                       ))}
