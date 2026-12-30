@@ -3,18 +3,49 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import ClubChoicePicker, { SearchableSelect } from "@/components/sa/ClubChoicePicker";
+import ClubChoicePicker from "@/components/sa/ClubChoicePicker";
 import { requestClub, type ClubChoice } from "@/lib/sa-club-request-client";
 import {
   type Student as UniformStudent,
   type Unit,
   type Operation,
-  unitKey,
   unitLabel,
   operationChoices,
 } from "@/lib/sa-uniform-students";
 
 const UNIFORM_ACTIVITIES = ["ลูกเสือ", "เนตรนารี", "ยุวกาชาด", "ผู้บำเพ็ญประโยชน์"];
+const EMPTY_LEVEL = "__EMPTY__";
+
+function toLevelKey(v: string | null | undefined) {
+  const s = String(v ?? "").trim();
+  return s ? s : EMPTY_LEVEL;
+}
+
+function formatLevelOption(k: string) {
+  return k === EMPTY_LEVEL || k === "EMPTY" || k === "-" ? "ไม่ระบุ" : k;
+}
+
+function sortLevelKeys(keys: string[]) {
+  return Array.from(new Set(keys)).sort((a, b) => {
+    if (a === EMPTY_LEVEL) return 1;
+    if (b === EMPTY_LEVEL) return -1;
+    return a.localeCompare(b, "th", { numeric: true });
+  });
+}
+
+function getLevelLabels(activityName = "") {
+  const act = activityName.toLowerCase();
+  if (act.includes("ลูกเสือ") || act.includes("เนตรนารี")) {
+    return { l1: "กลุ่ม", l2: "กอง", l3: "หมู่" };
+  }
+  if (act.includes("ยุวกาชาด")) {
+    return { l1: "หมู่", l2: "กลุ่ม", l3: "หน่วย" };
+  }
+  if (act.includes("ประโยชน์") || act.includes("บำเพ็ญ")) {
+    return { l1: "หมวด", l2: "หมู่", l3: "" };
+  }
+  return { l1: "ระดับ 1", l2: "ระดับ 2", l3: "ระดับ 3" };
+}
 
 function isPlaceholderClubName(name: string): boolean {
   const n = name.trim().toLowerCase();
@@ -70,11 +101,13 @@ export default function StudentEditActivityPanel({
   const [clubBusy, setClubBusy] = useState(false);
   const [clubErr, setClubErr] = useState("");
 
-  // ส่วนกิจกรรมเครื่องแบบ ม.ต้น
+  // ส่วนกิจกรรมเครื่องแบบ ม.ต้น (ตัวเลือกแยก 2–3 ช่อง)
   const [uniformStudent, setUniformStudent] = useState<UniformStudent | null>(null);
   const [uniformUnits, setUniformUnits] = useState<Unit[]>([]);
   const [selectedActivity, setSelectedActivity] = useState("");
-  const [selectedUnitKey, setSelectedUnitKey] = useState("");
+  const [selectedL1, setSelectedL1] = useState("");
+  const [selectedL2, setSelectedL2] = useState("");
+  const [selectedL3, setSelectedL3] = useState("");
   const [uniformReason, setUniformReason] = useState("แอดมินปรับปรุงสังกัดจากทะเบียนนักเรียน");
 
   useEffect(() => {
@@ -141,7 +174,9 @@ export default function StudentEditActivityPanel({
           setUniformStudent(matched);
           setUniformUnits(Array.isArray(uData?.units) ? uData.units : []);
           setSelectedActivity(matched?.current?.activity ?? "");
-          setSelectedUnitKey("");
+          setSelectedL1("");
+          setSelectedL2("");
+          setSelectedL3("");
         } else {
           setUniformStudent(null);
           setUniformUnits([]);
@@ -177,29 +212,126 @@ export default function StudentEditActivityPanel({
     return UNIFORM_ACTIVITIES.filter((a) => set.has(a));
   }, [availableUniformChoices]);
 
-  const filteredUnitChoices = useMemo(
+  const unitsByActivity = useMemo(
     () =>
       selectedActivity
         ? availableUniformChoices.filter((u) => u.activity === selectedActivity)
-        : availableUniformChoices,
+        : [],
     [availableUniformChoices, selectedActivity],
   );
 
-  // แจ้ง parent ทุกครั้งที่มีการเลือกหน่วยเครื่องแบบใหม่
-  useEffect(() => {
-    if (!uniformStudent || !selectedUnitKey) {
-      onUniformChange(null);
-      return;
+  const levelLabels = getLevelLabels(selectedActivity);
+  const hasL3 = useMemo(
+    () =>
+      Boolean(levelLabels.l3) &&
+      unitsByActivity.some((u) => toLevelKey(u.l3) !== EMPTY_LEVEL),
+    [levelLabels.l3, unitsByActivity],
+  );
+
+  const l1Options = useMemo(
+    () => sortLevelKeys(unitsByActivity.map((u) => toLevelKey(u.l1))),
+    [unitsByActivity],
+  );
+
+  const l2Options = useMemo(
+    () =>
+      selectedL1
+        ? sortLevelKeys(
+            unitsByActivity
+              .filter((u) => toLevelKey(u.l1) === selectedL1)
+              .map((u) => toLevelKey(u.l2)),
+          )
+        : [],
+    [unitsByActivity, selectedL1],
+  );
+
+  const l3Options = useMemo(
+    () =>
+      hasL3 && selectedL1 && selectedL2
+        ? sortLevelKeys(
+            unitsByActivity
+              .filter(
+                (u) =>
+                  toLevelKey(u.l1) === selectedL1 && toLevelKey(u.l2) === selectedL2,
+              )
+              .map((u) => toLevelKey(u.l3)),
+          )
+        : [],
+    [unitsByActivity, hasL3, selectedL1, selectedL2],
+  );
+
+  const selectedTarget: Unit | null = useMemo(() => {
+    if (!selectedActivity || !selectedL1 || !selectedL2) return null;
+    if (hasL3 && !selectedL3) return null;
+    return (
+      unitsByActivity.find(
+        (u) =>
+          toLevelKey(u.l1) === selectedL1 &&
+          toLevelKey(u.l2) === selectedL2 &&
+          (!hasL3 || toLevelKey(u.l3) === selectedL3),
+      ) ?? null
+    );
+  }, [unitsByActivity, selectedActivity, selectedL1, selectedL2, selectedL3, hasL3]);
+
+  function handleActivityChange(nextAct: string) {
+    setSelectedActivity(nextAct);
+    setSelectedL1("");
+    setSelectedL2("");
+    setSelectedL3("");
+  }
+
+  function handleL1Change(nextL1: string) {
+    setSelectedL1(nextL1);
+    const nextL2Opts = nextL1
+      ? sortLevelKeys(
+          unitsByActivity
+            .filter((u) => toLevelKey(u.l1) === nextL1)
+            .map((u) => toLevelKey(u.l2)),
+        )
+      : [];
+    const autoL2 = nextL2Opts.length === 1 ? nextL2Opts[0] : "";
+    setSelectedL2(autoL2);
+
+    if (hasL3 && nextL1 && autoL2) {
+      const nextL3Opts = sortLevelKeys(
+        unitsByActivity
+          .filter(
+            (u) => toLevelKey(u.l1) === nextL1 && toLevelKey(u.l2) === autoL2,
+          )
+          .map((u) => toLevelKey(u.l3)),
+      );
+      setSelectedL3(nextL3Opts.length === 1 ? nextL3Opts[0] : "");
+    } else {
+      setSelectedL3("");
     }
-    const target = availableUniformChoices.find((u) => unitKey(u) === selectedUnitKey);
-    if (!target) {
+  }
+
+  function handleL2Change(nextL2: string) {
+    setSelectedL2(nextL2);
+    if (hasL3 && selectedL1 && nextL2) {
+      const nextL3Opts = sortLevelKeys(
+        unitsByActivity
+          .filter(
+            (u) => toLevelKey(u.l1) === selectedL1 && toLevelKey(u.l2) === nextL2,
+          )
+          .map((u) => toLevelKey(u.l3)),
+      );
+      setSelectedL3(nextL3Opts.length === 1 ? nextL3Opts[0] : "");
+    } else {
+      setSelectedL3("");
+    }
+  }
+
+  // แจ้ง parent ทุกครั้งที่มีการเลือกหน่วยเครื่องแบบใหม่ครบทุกช่อง
+  useEffect(() => {
+    if (!uniformStudent || !selectedTarget) {
       onUniformChange(null);
       return;
     }
     const operation: Operation =
       uniformStudent.status === "MISSING"
         ? "assign"
-        : target.activity === uniformStudent.current?.activity
+        : selectedTarget.activity === uniformStudent.current?.activity
           ? "move"
           : "change";
 
@@ -207,10 +339,10 @@ export default function StudentEditActivityPanel({
       operation,
       studentMasterId: uniformStudent.id,
       expected: uniformStudent.current,
-      target,
+      target: selectedTarget,
       reason: uniformReason.trim() || "แอดมินปรับปรุงสังกัดจากทะเบียนนักเรียน",
     });
-  }, [uniformStudent, selectedUnitKey, uniformReason, availableUniformChoices, onUniformChange]);
+  }, [uniformStudent, selectedTarget, uniformReason, onUniformChange]);
 
   async function loadClubCatalog() {
     setClubBusy(true);
@@ -293,7 +425,7 @@ export default function StudentEditActivityPanel({
           {/* 1. กิจกรรมเครื่องแบบ (เฉพาะ ม.ต้น) */}
           {isJuniorHigh && (
             <div className="space-y-3 rounded-2xl border border-purple-200 bg-purple-50/40 p-4">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-purple-950">
                   ⚜️ กิจกรรมเครื่องแบบ (ม.ต้น)
                 </h3>
@@ -327,57 +459,119 @@ export default function StudentEditActivityPanel({
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      ประเภทกิจกรรมเครื่องแบบ
-                      <select
-                        disabled={disabled}
-                        value={selectedActivity}
-                        onChange={(e) => {
-                          setSelectedActivity(e.target.value);
-                          setSelectedUnitKey("");
-                        }}
-                        className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                  <label className="block text-xs font-semibold text-slate-700">
+                    ประเภทกิจกรรมเครื่องแบบ
+                    <select
+                      disabled={disabled}
+                      value={selectedActivity}
+                      onChange={(e) => handleActivityChange(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                    >
+                      <option value="">— ไม่เปลี่ยนแปลง / เลือกกิจกรรม —</option>
+                      {activityOptions.map((act) => (
+                        <option key={act} value={act}>
+                          {act}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {selectedActivity && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-700">
+                          เลือกสังกัดใหม่ ({levelLabels.l1} / {levelLabels.l2}
+                          {hasL3 ? ` / ${levelLabels.l3}` : ""})
+                        </span>
+                        {(selectedL1 || selectedL2 || selectedL3) && (
+                          <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => {
+                              setSelectedL1("");
+                              setSelectedL2("");
+                              setSelectedL3("");
+                            }}
+                            className="text-[11px] font-semibold text-slate-500 underline hover:text-slate-800"
+                          >
+                            ล้างค่า
+                          </button>
+                        )}
+                      </div>
+
+                      <div
+                        className={`grid grid-cols-1 gap-2 ${
+                          hasL3 ? "sm:grid-cols-3" : "sm:grid-cols-2"
+                        }`}
                       >
-                        <option value="">— ไม่เปลี่ยนแปลง / เลือกกิจกรรม —</option>
-                        {activityOptions.map((act) => (
-                          <option key={act} value={act}>
-                            {act}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        <select
+                          aria-label={`เลือก${levelLabels.l1}`}
+                          disabled={disabled || !l1Options.length}
+                          value={selectedL1}
+                          onChange={(e) => handleL1Change(e.target.value)}
+                          className="h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm disabled:bg-slate-100 disabled:opacity-60"
+                        >
+                          <option value="">— {levelLabels.l1} —</option>
+                          {l1Options.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {formatLevelOption(opt)}
+                            </option>
+                          ))}
+                        </select>
 
-                    <label className="block text-xs font-semibold text-slate-700">
-                      เลือก กลุ่ม / กอง / หมู่
-                      <SearchableSelect
-                        label="กลุ่ม กอง หมู่"
-                        items={[
-                          { value: "", label: "— ไม่เปลี่ยนแปลงสังกัด —" },
-                          ...filteredUnitChoices.map((u) => ({
-                            value: unitKey(u),
-                            label: `${u.activity} ม.${u.grade} · ${unitLabel(u)}`,
-                          })),
-                        ]}
-                        value={selectedUnitKey}
-                        onChange={(val) => setSelectedUnitKey(val)}
-                        disabled={disabled || !filteredUnitChoices.length}
-                      />
-                    </label>
-                  </div>
+                        <select
+                          aria-label={`เลือก${levelLabels.l2}`}
+                          disabled={disabled || !selectedL1}
+                          value={selectedL2}
+                          onChange={(e) => handleL2Change(e.target.value)}
+                          className="h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm disabled:bg-slate-100 disabled:opacity-60"
+                        >
+                          <option value="">— {levelLabels.l2} —</option>
+                          {l2Options.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {formatLevelOption(opt)}
+                            </option>
+                          ))}
+                        </select>
 
-                  {selectedUnitKey && (
-                    <label className="block text-xs font-semibold text-slate-700">
-                      เหตุผลการเพิ่ม/เปลี่ยนสังกัด (บันทึกในประวัติอัตโนมัติ)
-                      <input
-                        type="text"
-                        disabled={disabled}
-                        maxLength={200}
-                        value={uniformReason}
-                        onChange={(e) => setUniformReason(e.target.value)}
-                        className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
-                      />
-                    </label>
+                        {hasL3 && (
+                          <select
+                            aria-label={`เลือก${levelLabels.l3}`}
+                            disabled={disabled || !selectedL2}
+                            value={selectedL3}
+                            onChange={(e) => setSelectedL3(e.target.value)}
+                            className="h-10 w-full rounded-xl border border-slate-300 bg-white px-2.5 text-sm disabled:bg-slate-100 disabled:opacity-60"
+                          >
+                            <option value="">— {levelLabels.l3} —</option>
+                            {l3Options.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {formatLevelOption(opt)}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedTarget && (
+                    <>
+                      <p className="text-xs font-semibold text-emerald-800">
+                        ✓ สังกัดที่จะบันทึก: {selectedTarget.activity} ม.{selectedTarget.grade} ·{" "}
+                        {unitLabel(selectedTarget)}
+                      </p>
+                      <label className="block text-xs font-semibold text-slate-700">
+                        เหตุผลการเพิ่ม/เปลี่ยนสังกัด (บันทึกในประวัติอัตโนมัติ)
+                        <input
+                          type="text"
+                          disabled={disabled}
+                          maxLength={200}
+                          value={uniformReason}
+                          onChange={(e) => setUniformReason(e.target.value)}
+                          className="mt-1 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
+                        />
+                      </label>
+                    </>
                   )}
                 </div>
               )}
