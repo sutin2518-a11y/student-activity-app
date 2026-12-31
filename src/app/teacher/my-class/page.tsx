@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { FloatingInput, FloatingSelect } from "@/components/ui/FloatingField";
+import { downloadStyledXlsx, type XlsxColumn } from "@/lib/export-xlsx";
 
 type Verdict = "PASS" | "FAIL" | "NOT_EVALUATED";
 
@@ -82,6 +83,14 @@ type ReorderItem = {
 
 type FilterKey = "all" | "no_club" | "no_uniform" | "vol_incomplete" | "attention";
 
+const FILTER_LABELS: Record<FilterKey, string> = {
+  all: "ทั้งหมด",
+  attention: "นักเรียนต้องติดตาม",
+  no_club: "ยังไม่มีชุมนุม",
+  no_uniform: "ยังไม่มีสังกัดเครื่องแบบ",
+  vol_incomplete: "เพื่อสังคมฯ ยังไม่ครบเกณฑ์",
+};
+
 const ROOM_NUMBERS = Array.from({ length: 20 }, (_, i) => String(i + 1));
 const THAI_PREFIXES = ["เด็กชาย", "เด็กหญิง", "นาย", "นางสาว"] as const;
 
@@ -129,11 +138,6 @@ function verdictBadge(v: Verdict) {
   return { text: "รอประเมิน", bg: "#f1f5f9", color: "#475569", border: "#e2e8f0" };
 }
 
-function csvCell(val: unknown) {
-  const s = String(val ?? "").replace(/"/g, '""');
-  return `"${s}"`;
-}
-
 export default function MyClassPage() {
   const pathname = usePathname();
   const isAppMode = pathname?.startsWith("/ckw-activity") ?? false;
@@ -145,6 +149,7 @@ export default function MyClassPage() {
   const [filter, setFilter] = useState<FilterKey>("all");
   const [activeStudent, setActiveStudent] = useState<StudentProgress | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [copied, setCopied] = useState(false);
@@ -692,56 +697,77 @@ export default function MyClassPage() {
     }
   };
 
-  // ฟังก์ชันดาวน์โหลด Excel
-  const downloadExcel = () => {
-    if (!room || !result) return;
-    const headers = [
-      "เลขที่",
-      "รหัสนักเรียน",
-      "ชื่อ-สกุล",
-      "ชุมนุม",
-      "เวลาเรียนชุมนุม (มา/ทั้งหมด)",
-      "ผลประเมินชุมนุม",
-      ...(room.withUniform ? ["กิจกรรมเครื่องแบบ", "เวลาเรียนเครื่องแบบ", "ผลประเมินเครื่องแบบ"] : []),
-      `เพื่อสังคมฯ รวม นศท. (เกณฑ์ ${volTargetHours} ชม.)`,
-      "เพื่อสังคมฯ (รอตรวจ)",
-      "ผลประเมินเพื่อสังคมฯ",
-      "นศท.",
-      "เวลาเรียน นศท.",
-    ];
+  // ฟังก์ชันดาวน์โหลด Excel แท้ (.xlsx) จัดหน้ากระดาษแนวนอน A4 พร้อมพิมพ์
+  const downloadExcel = async () => {
+    if (!room || !result || exporting || filteredStudents.length === 0) return;
+    setExporting(true);
+    try {
+      const columns: XlsxColumn[] = [
+        { header: "เลขที่", width: 8, align: "center" },
+        { header: "รหัสนักเรียน", width: 14, align: "center" },
+        { header: "ชื่อ–สกุล", width: 28, align: "left" },
+        { header: "ชุมนุม", width: 26, align: "left" },
+        { header: "เวลาเรียนชุมนุม", width: 14, align: "center" },
+        { header: "ประเมินชุมนุม", width: 13, align: "center" },
+        ...(room.withUniform
+          ? ([
+              { header: "กิจกรรมเครื่องแบบ", width: 22, align: "left" },
+              { header: "เวลาเรียนเครื่องแบบ", width: 15, align: "center" },
+              { header: "ประเมินเครื่องแบบ", width: 14, align: "center" },
+            ] as XlsxColumn[])
+          : []),
+        { header: `เพื่อสังคมฯ (${volTargetHours} ชม.)`, width: 20, align: "center" },
+        { header: "รอตรวจ", width: 10, align: "center", numFmt: "#,##0" },
+        { header: "ประเมินเพื่อสังคมฯ", width: 14, align: "center" },
+        { header: "นศท.", width: 12, align: "center" },
+        { header: "เวลาเรียน นศท.", width: 13, align: "center" },
+      ];
 
-    const rows = filteredStudents.map((s) => [
-      s.no ?? "",
-      s.student_card,
-      s.name,
-      s.club.name ?? "ยังไม่เลือกชุมนุม",
-      s.club.attendance ? `${s.club.attendance.present}/${s.club.attendance.total}` : "-",
-      verdictBadge(s.club.evaluation).text,
-      ...(room.withUniform
-        ? [
-            s.uniform?.name ?? "-",
-            s.uniform?.attendance ? `${s.uniform.attendance.present}/${s.uniform.attendance.total}` : "-",
-            s.uniform ? verdictBadge(s.uniform.evaluation).text : "-",
-          ]
-        : []),
-      `${fmtHours(getTotalVolMinutes(s))} / ${volTargetHours} ชม.`,
-      s.volunteer.pendingCount,
-      verdictBadge(s.volunteer.evaluation).text,
-      s.rotc ? `นศท. ปี ${s.rotc.trainingYear ?? "-"}` : "-",
-      s.rotc && s.rotc.totalSessions > 0 ? `${s.rotc.present}/${s.rotc.totalSessions}` : "-",
-    ]);
+      const rows: (string | number)[][] = filteredStudents.map((s) => [
+        s.no ?? "-",
+        String(s.student_card),
+        s.name,
+        s.club.name ?? "ยังไม่เลือกชุมนุม",
+        s.club.attendance ? `${s.club.attendance.present}/${s.club.attendance.total}` : "-",
+        verdictBadge(s.club.evaluation).text,
+        ...(room.withUniform
+          ? [
+              s.uniform?.name ?? "ไม่มีสังกัด",
+              s.uniform?.attendance
+                ? `${s.uniform.attendance.present}/${s.uniform.attendance.total}`
+                : "-",
+              s.uniform ? verdictBadge(s.uniform.evaluation).text : "-",
+            ]
+          : []),
+        `${fmtHours(getTotalVolMinutes(s))} / ${volTargetHours} ชม.`,
+        s.volunteer.pendingCount,
+        verdictBadge(s.volunteer.evaluation).text,
+        s.rotc ? `นศท. ปี ${s.rotc.trainingYear ?? "-"}` : "-",
+        s.rotc && s.rotc.totalSessions > 0 ? `${s.rotc.present}/${s.rotc.totalSessions}` : "-",
+      ]);
 
-    const csv =
-      "\uFEFF" + [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `ห้องเรียนของฉัน_ม.${room.grade}-${room.room}_ปี${result.academicYear}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+      const subtitleParts = [
+        `ปีการศึกษา ${result.academicYear}${result.semester ? ` ภาคเรียนที่ ${result.semester}` : ""}`,
+        `เกณฑ์เพื่อสังคมฯ ${volTargetHours} ชม.`,
+        filter !== "all" ? `ตัวกรอง: ${FILTER_LABELS[filter]}` : null,
+        search.trim() ? `คำค้นหา: "${search.trim()}"` : null,
+      ].filter(Boolean);
+
+      await downloadStyledXlsx({
+        filename: `ห้องเรียนของฉัน_ม.${room.grade}-${room.room}_ปี${result.academicYear}.xlsx`,
+        sheetName: `ม.${room.grade}-${room.room}`,
+        title: `รายงานความก้าวหน้ากิจกรรมพัฒนาผู้เรียน ห้อง ม.${room.grade}/${room.room}`,
+        subtitle: subtitleParts.join(" · "),
+        summary: `แสดง ${filteredStudents.length}/${allStudents.length} คน · มีชุมนุม ${clubJoinedCount} คน · เพื่อสังคมฯ ครบเกณฑ์ ${volPassHoursCount} คน · ต้องติดตาม ${attentionCount} คน`,
+        accentColor: "FF881337",
+        orientation: "landscape",
+        columns,
+        rows,
+      });
+    } finally {
+      setExporting(false);
+    }
   };
-
   /* ==================== กล่องคำขอย้ายห้องขาเข้า (สำหรับครูห้องปลายทาง) ==================== */
   const incomingTransfersBox = incomingTransfers.length > 0 && room && (
     <section className="space-y-2.5 rounded-2xl border-2 border-blue-300 bg-blue-50/80 p-4 shadow-sm">
@@ -1411,7 +1437,6 @@ export default function MyClassPage() {
       </div>
     </section>
   );
-
   /* ==================== โหมดแอปฯ มือถือ (/ckw-activity) ==================== */
   if (isAppMode) {
     return (
@@ -1620,6 +1645,26 @@ export default function MyClassPage() {
                 }}
               >
                 {copied ? "✓ คัดลอกแล้ว" : `📋 คัดลอกรายชื่อตกหล่น (${attentionCount} คน)`}
+              </button>
+
+              {/* ปุ่มดาวน์โหลด Excel (.xlsx) */}
+              <button
+                type="button"
+                disabled={exporting || filteredStudents.length === 0}
+                onClick={() => void downloadExcel()}
+                style={{
+                  width: "100%",
+                  borderRadius: "10px",
+                  border: "1px solid #a7f3d0",
+                  background: "#ecfdf5",
+                  color: "#065f46",
+                  padding: "8px 10px",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  opacity: exporting || filteredStudents.length === 0 ? 0.45 : 1,
+                }}
+              >
+                {exporting ? "กำลังสร้างไฟล์..." : "📥 ดาวน์โหลด Excel (.xlsx)"}
               </button>
 
               {/* ช่องค้นหานักเรียนแบบป้ายลอย */}
@@ -2228,10 +2273,12 @@ export default function MyClassPage() {
               </button>
               <button
                 type="button"
-                onClick={downloadExcel}
-                className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-emerald-800"
+                disabled={exporting || filteredStudents.length === 0}
+                onClick={() => void downloadExcel()}
+                style={{ backgroundColor: "#047857", color: "#ffffff" }}
+                className="rounded-xl px-4 py-2 text-sm font-bold shadow-sm hover:opacity-90 disabled:opacity-40"
               >
-                📥 ดาวน์โหลด Excel
+                {exporting ? "กำลังสร้างไฟล์..." : "📥 ดาวน์โหลด Excel (.xlsx)"}
               </button>
             </>
           )}
