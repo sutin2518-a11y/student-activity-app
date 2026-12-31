@@ -1,8 +1,9 @@
 // src/app/teacher/directory/page.tsx
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
 type ClassroomStudent = {
@@ -60,29 +61,53 @@ type TabKey = "classrooms" | "uniform" | "clubs";
 
 const UNIFORM_ACTIVITIES = ["ลูกเสือ", "เนตรนารี", "ยุวกาชาด", "ผู้บำเพ็ญประโยชน์"];
 
-export default function TeacherDirectoryPage() {
-  const [tab, setTab] = useState<TabKey>("classrooms");
+const TAB_TITLES: Record<TabKey, string> = {
+  classrooms: "🏫 รายชื่อครูที่ปรึกษา",
+  uniform: "⚜️ รายชื่อครูกิจกรรมเครื่องแบบ",
+  clubs: "🧩 รายชื่อครูชุมนุม",
+};
+
+function parseTab(value: string | null): TabKey {
+  if (value === "uniform" || value === "clubs" || value === "classrooms") {
+    return value;
+  }
+  return "classrooms";
+}
+
+function TeacherDirectoryContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlTab = parseTab(searchParams.get("tab"));
+
+  const [tab, setTab] = useState<TabKey>(urlTab);
   const [year, setYear] = useState("");
   const [data, setData] = useState<DirectoryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
 
-  // แท็บ 1: ห้องเรียนและครูที่ปรึกษา
+  // แท็บ 1: รายชื่อครูที่ปรึกษา
   const [roomGrade, setRoomGrade] = useState("ALL");
   const [roomSearch, setRoomSearch] = useState("");
   const [selectedRoomKey, setSelectedRoomKey] = useState<string | null>(null);
   const [roomStudentSearch, setRoomStudentSearch] = useState("");
 
-  // แท็บ 2: ครูกิจกรรมเครื่องแบบ
+  // แท็บ 2: รายชื่อครูกิจกรรมเครื่องแบบ
   const [uniformActivity, setUniformActivity] = useState("ALL");
   const [uniformGrade, setUniformGrade] = useState("ALL");
   const [uniformSearch, setUniformSearch] = useState("");
 
-  // แท็บ 3: ครูและกิจกรรมชุมนุม
+  // แท็บ 3: รายชื่อครูชุมนุม
   const [clubSearch, setClubSearch] = useState("");
   const [selectedClubName, setSelectedClubName] = useState<string | null>(null);
   const [clubStudentSearch, setClubStudentSearch] = useState("");
+
+  // ซิงก์แท็บเมื่อกดเปลี่ยนลิงก์จาก Sidebar
+  useEffect(() => {
+    setTab(urlTab);
+    setSelectedRoomKey(null);
+    setSelectedClubName(null);
+  }, [urlTab]);
 
   useEffect(() => {
     let alive = true;
@@ -197,6 +222,7 @@ export default function TeacherDirectoryPage() {
     setTab(next);
     setSelectedRoomKey(null);
     setSelectedClubName(null);
+    router.replace(`/teacher/directory?tab=${next}`, { scroll: false });
   };
 
   return (
@@ -209,10 +235,10 @@ export default function TeacherDirectoryPage() {
               ← หน้าหลักระบบกิจกรรม
             </Link>
             <h1 className="mt-1 text-xl font-bold text-slate-900">
-              📘 ทำเนียบห้องเรียนและครูผู้รับผิดชอบกิจกรรม
+              {TAB_TITLES[tab]}
             </h1>
             <p className="mt-0.5 text-xs text-slate-500">
-              ข้อมูลเบื้องต้นสำหรับครูและบุคลากร · ปีการศึกษา {data?.year || year || "—"}
+              ทำเนียบสำหรับครูและบุคลากร · ปีการศึกษา {data?.year || year || "—"}
             </p>
           </div>
 
@@ -255,7 +281,7 @@ export default function TeacherDirectoryPage() {
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
-            🏫 ห้องเรียนและครูที่ปรึกษา ({data?.classrooms.length ?? 0})
+            🏫 รายชื่อครูที่ปรึกษา ({data?.classrooms.length ?? 0})
           </button>
           <button
             type="button"
@@ -266,7 +292,7 @@ export default function TeacherDirectoryPage() {
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
-            ⚜️ ครูกิจกรรมเครื่องแบบ ({data?.uniformTeachers.length ?? 0})
+            ⚜️ รายชื่อครูกิจกรรมเครื่องแบบ ({data?.uniformTeachers.length ?? 0})
           </button>
           <button
             type="button"
@@ -277,7 +303,7 @@ export default function TeacherDirectoryPage() {
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
-            🧩 ครูและกิจกรรมชุมนุม ({data?.clubs.length ?? 0})
+            🧩 รายชื่อครูชุมนุม ({data?.clubs.length ?? 0})
           </button>
         </div>
       </header>
@@ -293,7 +319,7 @@ export default function TeacherDirectoryPage() {
           กำลังโหลดข้อมูลทำเนียบ...
         </div>
       ) : !data ? null : tab === "classrooms" ? (
-        /* ==================== แท็บ 1: ห้องเรียนและครูที่ปรึกษา ==================== */
+        /* ==================== แท็บ 1: รายชื่อครูที่ปรึกษา ==================== */
         selectedRoom ? (
           <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5 print:border-0 print:p-0 print:shadow-none">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
@@ -306,7 +332,7 @@ export default function TeacherDirectoryPage() {
                   }}
                   className="mb-1 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 print:hidden"
                 >
-                  ← กลับหน้ารวมห้องเรียน
+                  ← กลับหน้ารายชื่อครูที่ปรึกษา
                 </button>
                 <h2 className="text-lg font-extrabold text-slate-900">
                   รายชื่อนักเรียนห้อง {selectedRoom.label} · ปีการศึกษา {data.year}
@@ -454,7 +480,7 @@ export default function TeacherDirectoryPage() {
           </section>
         )
       ) : tab === "uniform" ? (
-        /* ==================== แท็บ 2: ครูกิจกรรมเครื่องแบบ ==================== */
+        /* ==================== แท็บ 2: รายชื่อครูกิจกรรมเครื่องแบบ ==================== */
         <section className="space-y-3">
           <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -579,7 +605,7 @@ export default function TeacherDirectoryPage() {
                 }}
                 className="mb-1 rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 print:hidden"
               >
-                ← กลับหน้ารวมชุมนุม
+                ← กลับหน้ารายชื่อครูชุมนุม
               </button>
               <h2 className="text-lg font-extrabold text-slate-900">
                 ชุมนุม {selectedClub.clubName} · ปีการศึกษา {data.year}
@@ -644,7 +670,7 @@ export default function TeacherDirectoryPage() {
           </div>
         </section>
       ) : (
-        /* ==================== แท็บ 3 (หน้ารวม): ครูและกิจกรรมชุมนุม ==================== */
+        /* ==================== แท็บ 3 (หน้ารวม): รายชื่อครูชุมนุม ==================== */
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <input
@@ -714,5 +740,21 @@ export default function TeacherDirectoryPage() {
         </section>
       )}
     </main>
+  );
+}
+
+export default function TeacherDirectoryPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="mx-auto max-w-6xl p-4 md:p-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+            กำลังโหลดข้อมูลทำเนียบ...
+          </div>
+        </main>
+      }
+    >
+      <TeacherDirectoryContent />
+    </Suspense>
   );
 }
