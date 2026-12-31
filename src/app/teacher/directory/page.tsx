@@ -74,6 +74,51 @@ function parseTab(value: string | null): TabKey {
   return "classrooms";
 }
 
+function csvCell(val: unknown): string {
+  const s = String(val ?? "").replace(/"/g, '""');
+  return `"${s}"`;
+}
+
+function downloadSheetCsv(params: {
+  filename: string;
+  title: string;
+  subtitle: string;
+  summary: string;
+  headers: string[];
+  rows: (string | number)[][];
+}) {
+  const exportedAt = new Date().toLocaleString("th-TH", {
+    timeZone: "Asia/Bangkok",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const metaRows: (string | number)[][] = [
+    ["โรงเรียนเชียงคำวิทยาคม · ระบบกิจกรรมพัฒนาผู้เรียน (CKW Activity)"],
+    [params.title],
+    [params.subtitle],
+    [`${params.summary} | ส่งออกข้อมูลเมื่อ: ${exportedAt} น.`],
+    [],
+    params.headers,
+    ...params.rows,
+  ];
+
+  const csv =
+    "\uFEFF" +
+    metaRows.map((row) => row.map(csvCell).join(",")).join("\r\n");
+
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = params.filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function TeacherDirectoryContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -102,7 +147,7 @@ function TeacherDirectoryContent() {
   const [selectedClubName, setSelectedClubName] = useState<string | null>(null);
   const [clubStudentSearch, setClubStudentSearch] = useState("");
 
-  // ซิงก์แท็บเมื่อกดเปลี่ยนลิงก์จาก Sidebar
+  // ซิงก์แท็บเมื่อกดเปลี่ยนลิงก์จาก Sidebar / Navbar
   useEffect(() => {
     setTab(urlTab);
     setSelectedRoomKey(null);
@@ -225,6 +270,107 @@ function TeacherDirectoryContent() {
     router.replace(`/teacher/directory?tab=${next}`, { scroll: false });
   };
 
+  // ==================== ฟังก์ชันส่งออก Excel / Google Sheet ====================
+  const exportClassroomsSheet = () => {
+    if (!data) return;
+    const totalStudents = filteredClassrooms.reduce((sum, r) => sum + r.total, 0);
+    const filterDesc = [
+      roomGrade === "ALL" ? "ระดับชั้น: ทุกระดับชั้น (ม.1–ม.6)" : `ระดับชั้น: ม.${roomGrade}`,
+      roomSearch.trim() ? `คำค้นหา: "${roomSearch.trim()}"` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    downloadSheetCsv({
+      filename: `รายชื่อครูที่ปรึกษา_ปี${data.year}${roomGrade !== "ALL" ? `_ม${roomGrade}` : ""}.csv`,
+      title: `รายชื่อครูที่ปรึกษาประจำชั้น ปีการศึกษา ${data.year}`,
+      subtitle: filterDesc,
+      summary: `จำนวน ${filteredClassrooms.length} ห้องเรียน · นักเรียนรวม ${totalStudents} คน`,
+      headers: ["ลำดับ", "ห้องเรียน", "ครูที่ปรึกษาประจำชั้น", "นักเรียนทั้งหมด (คน)", "ชาย (คน)", "หญิง (คน)"],
+      rows: filteredClassrooms.map((rm, idx) => [
+        idx + 1,
+        rm.label,
+        rm.advisors.length ? rm.advisors.join(", ") : "ยังไม่ระบุ",
+        rm.total,
+        rm.male,
+        rm.female,
+      ]),
+    });
+  };
+
+  const exportRoomStudentsSheet = () => {
+    if (!data || !selectedRoom) return;
+    downloadSheetCsv({
+      filename: `รายชื่อนักเรียน_${selectedRoom.label.replace(/\//g, "-")}_ปี${data.year}.csv`,
+      title: `รายชื่อนักเรียนห้อง ${selectedRoom.label} ปีการศึกษา ${data.year}`,
+      subtitle: `ครูที่ปรึกษาประจำชั้น: ${selectedRoom.advisors.length ? selectedRoom.advisors.join(", ") : "ยังไม่ระบุ"}`,
+      summary: `แสดง ${visibleRoomStudents.length} คน (ทั้งหมด ${selectedRoom.total} คน · ชาย ${selectedRoom.male} · หญิง ${selectedRoom.female})`,
+      headers: ["เลขที่", "รหัสนักเรียน", "ชื่อ–สกุล"],
+      rows: visibleRoomStudents.map((s) => [s.no ?? "-", s.student_id_card, s.full_name]),
+    });
+  };
+
+  const exportUniformTeachersSheet = () => {
+    if (!data) return;
+    const filterDesc = [
+      uniformActivity === "ALL" ? "กิจกรรม: ทุกกิจกรรม" : `กิจกรรม: ${uniformActivity}`,
+      uniformGrade === "ALL" ? "ระดับชั้น: ม.1–ม.3" : `ระดับชั้น: ม.${uniformGrade}`,
+      uniformSearch.trim() ? `คำค้นหา: "${uniformSearch.trim()}"` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    downloadSheetCsv({
+      filename: `รายชื่อครูกิจกรรมเครื่องแบบ_ปี${data.year}${uniformActivity !== "ALL" ? `_${uniformActivity}` : ""}${uniformGrade !== "ALL" ? `_ม${uniformGrade}` : ""}.csv`,
+      title: `รายชื่อครูกิจกรรมในเครื่องแบบ ปีการศึกษา ${data.year}`,
+      subtitle: filterDesc,
+      summary: `จำนวนทั้งหมด ${filteredUniformTeachers.length} รายการ`,
+      headers: ["ลำดับ", "ชื่อ–สกุลครู", "กลุ่มสาระการเรียนรู้", "กิจกรรมที่สอน", "ระดับชั้น"],
+      rows: filteredUniformTeachers.map((t, idx) => [
+        idx + 1,
+        t.teacherName,
+        t.department || "-",
+        t.activityName,
+        t.gradeLabel,
+      ]),
+    });
+  };
+
+  const exportClubsSheet = () => {
+    if (!data) return;
+    const totalMembers = filteredClubs.reduce((sum, c) => sum + c.studentCount, 0);
+    downloadSheetCsv({
+      filename: `รายชื่อครูชุมนุม_ปี${data.year}.csv`,
+      title: `รายชื่อครูที่ปรึกษาและกิจกรรมชุมนุม ปีการศึกษา ${data.year}`,
+      subtitle: clubSearch.trim() ? `คำค้นหา: "${clubSearch.trim()}"` : "แสดงทั้งหมดทุกชุมนุม",
+      summary: `จำนวน ${filteredClubs.length} ชุมนุม · สมาชิกรวม ${totalMembers} คน`,
+      headers: ["ลำดับ", "ชื่อชุมนุม", "ครูที่ปรึกษาชุมนุม", "จำนวนนักเรียน (คน)"],
+      rows: filteredClubs.map((c, idx) => [
+        idx + 1,
+        c.clubName,
+        c.advisors.length ? c.advisors.join(", ") : "ยังไม่ระบุ",
+        c.studentCount,
+      ]),
+    });
+  };
+
+  const exportClubStudentsSheet = () => {
+    if (!data || !selectedClub) return;
+    downloadSheetCsv({
+      filename: `สมาชิกชุมนุม_${selectedClub.clubName.replace(/[\\/:*?"<>|]/g, "_")}_ปี${data.year}.csv`,
+      title: `รายชื่อสมาชิกชุมนุม ${selectedClub.clubName} ปีการศึกษา ${data.year}`,
+      subtitle: `ครูที่ปรึกษาชุมนุม: ${selectedClub.advisors.length ? selectedClub.advisors.join(", ") : "ยังไม่ระบุ"}`,
+      summary: `แสดง ${visibleClubStudents.length} คน (สมาชิกทั้งหมด ${selectedClub.studentCount} คน)`,
+      headers: ["ลำดับ", "รหัสนักเรียน", "ชื่อ–สกุล", "ชั้น/ห้อง"],
+      rows: visibleClubStudents.map((s, idx) => [
+        idx + 1,
+        s.student_id_card,
+        s.full_name,
+        s.gradeRoom,
+      ]),
+    });
+  };
+
   return (
     <main className="mx-auto max-w-6xl space-y-4 p-4 text-slate-900 md:p-6">
       {/* ส่วนหัว */}
@@ -270,14 +416,19 @@ function TeacherDirectoryContent() {
           </div>
         </div>
 
-        {/* แท็บ 3 หมวด */}
+        {/* แท็บ 3 หมวด (ใช้ inline style สำหรับสถานะ Active เพื่อไม่ให้สีกลืนกับพื้นหลัง) */}
         <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
           <button
             type="button"
             onClick={() => switchTab("classrooms")}
+            style={
+              tab === "classrooms"
+                ? { backgroundColor: "#0f172a", color: "#ffffff" }
+                : undefined
+            }
             className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
               tab === "classrooms"
-                ? "bg-slate-900 text-white shadow-sm"
+                ? "shadow-sm"
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
@@ -286,9 +437,14 @@ function TeacherDirectoryContent() {
           <button
             type="button"
             onClick={() => switchTab("uniform")}
+            style={
+              tab === "uniform"
+                ? { backgroundColor: "#6b21a8", color: "#ffffff" }
+                : undefined
+            }
             className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
               tab === "uniform"
-                ? "bg-purple-800 text-white shadow-sm"
+                ? "shadow-sm"
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
@@ -297,9 +453,14 @@ function TeacherDirectoryContent() {
           <button
             type="button"
             onClick={() => switchTab("clubs")}
+            style={
+              tab === "clubs"
+                ? { backgroundColor: "#3730a3", color: "#ffffff" }
+                : undefined
+            }
             className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
               tab === "clubs"
-                ? "bg-indigo-800 text-white shadow-sm"
+                ? "shadow-sm"
                 : "bg-slate-100 text-slate-700 hover:bg-slate-200"
             }`}
           >
@@ -347,13 +508,24 @@ function TeacherDirectoryContent() {
                   ทั้งหมด {selectedRoom.total} คน (ชาย {selectedRoom.male} · หญิง {selectedRoom.female})
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 print:hidden"
-              >
-                🖨️ พิมพ์รายชื่อ
-              </button>
+              <div className="flex flex-wrap items-center gap-2 print:hidden">
+                <button
+                  type="button"
+                  onClick={exportRoomStudentsSheet}
+                  style={{ backgroundColor: "#047857", color: "#ffffff" }}
+                  className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90"
+                >
+                  📥 Excel / Sheet
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  style={{ backgroundColor: "#0f172a", color: "#ffffff" }}
+                  className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90"
+                >
+                  🖨️ พิมพ์รายชื่อ
+                </button>
+              </div>
             </div>
 
             <input
@@ -398,33 +570,70 @@ function TeacherDirectoryContent() {
           </section>
         ) : (
           <section className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="flex flex-wrap gap-1.5">
-                {(["ALL", "1", "2", "3", "4", "5", "6"] as const).map((g) => (
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {(["ALL", "1", "2", "3", "4", "5", "6"] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setRoomGrade(g)}
+                      style={
+                        roomGrade === g
+                          ? { backgroundColor: "#0f172a", color: "#ffffff" }
+                          : undefined
+                      }
+                      className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                        roomGrade === g
+                          ? "shadow-sm"
+                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                      }`}
+                    >
+                      {g === "ALL" ? "ทุกระดับชั้น" : `ม.${g}`}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    key={g}
                     type="button"
-                    onClick={() => setRoomGrade(g)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                      roomGrade === g
-                        ? "bg-slate-900 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                    }`}
+                    disabled={filteredClassrooms.length === 0}
+                    onClick={exportClassroomsSheet}
+                    style={{ backgroundColor: "#047857", color: "#ffffff" }}
+                    className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-40"
                   >
-                    {g === "ALL" ? "ทุกระดับชั้น" : `ม.${g}`}
+                    📥 Excel / Sheet
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    style={{ backgroundColor: "#0f172a", color: "#ffffff" }}
+                    className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90"
+                  >
+                    🖨️ พิมพ์รายชื่อ
+                  </button>
+                </div>
               </div>
-              <input
-                type="text"
-                value={roomSearch}
-                onChange={(e) => setRoomSearch(e.target.value)}
-                placeholder="ค้นหาเลขห้อง หรือชื่อครูที่ปรึกษา..."
-                className="h-10 w-full max-w-xs rounded-xl border border-slate-300 px-3.5 text-sm"
-              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <input
+                  type="text"
+                  value={roomSearch}
+                  onChange={(e) => setRoomSearch(e.target.value)}
+                  placeholder="ค้นหาเลขห้อง หรือชื่อครูที่ปรึกษา..."
+                  className="h-10 w-full max-w-sm rounded-xl border border-slate-300 px-3.5 text-sm"
+                />
+                <span className="text-xs font-semibold text-slate-500">
+                  แสดง {filteredClassrooms.length} ห้องเรียน
+                </span>
+              </div>
             </div>
 
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm print:border-0 print:shadow-none">
+              <div className="hidden border-b p-3 print:block">
+                <h2 className="text-base font-bold">
+                  รายชื่อครูที่ปรึกษาประจำชั้น ปีการศึกษา {data.year}
+                  {roomGrade !== "ALL" ? ` · ม.${roomGrade}` : ""}
+                </h2>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="bg-slate-100 text-xs font-bold text-slate-700">
@@ -432,7 +641,7 @@ function TeacherDirectoryContent() {
                       <th className="w-24 px-4 py-3">ห้องเรียน</th>
                       <th className="px-4 py-3">ครูที่ปรึกษาประจำชั้น</th>
                       <th className="w-36 px-4 py-3 text-center">นักเรียน (ช/ญ)</th>
-                      <th className="w-32 px-4 py-3 text-right">รายชื่อ</th>
+                      <th className="w-32 px-4 py-3 text-right print:hidden">รายชื่อ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -452,7 +661,7 @@ function TeacherDirectoryContent() {
                             (ช {rm.male} / ญ {rm.female})
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3 text-right print:hidden">
                           <button
                             type="button"
                             onClick={() => {
@@ -490,9 +699,14 @@ function TeacherDirectoryContent() {
                     key={act}
                     type="button"
                     onClick={() => setUniformActivity(act)}
+                    style={
+                      uniformActivity === act
+                        ? { backgroundColor: "#6b21a8", color: "#ffffff" }
+                        : undefined
+                    }
                     className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                       uniformActivity === act
-                        ? "bg-purple-800 text-white"
+                        ? "shadow-sm"
                         : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                     }`}
                   >
@@ -507,9 +721,14 @@ function TeacherDirectoryContent() {
                     key={g}
                     type="button"
                     onClick={() => setUniformGrade(g)}
+                    style={
+                      uniformGrade === g
+                        ? { backgroundColor: "#0f172a", color: "#ffffff" }
+                        : undefined
+                    }
                     className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
                       uniformGrade === g
-                        ? "bg-slate-900 text-white"
+                        ? "shadow-sm"
                         : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                     }`}
                   >
@@ -527,14 +746,24 @@ function TeacherDirectoryContent() {
                 placeholder="ค้นหาชื่อครูผู้สอน หรือกลุ่มสาระ..."
                 className="h-10 w-full max-w-sm rounded-xl border border-slate-300 px-3.5 text-sm"
               />
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-slate-500">
                   แสดง {filteredUniformTeachers.length} รายการ
                 </span>
                 <button
                   type="button"
+                  disabled={filteredUniformTeachers.length === 0}
+                  onClick={exportUniformTeachersSheet}
+                  style={{ backgroundColor: "#047857", color: "#ffffff" }}
+                  className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-40"
+                >
+                  📥 Excel / Sheet
+                </button>
+                <button
+                  type="button"
                   onClick={() => window.print()}
-                  className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                  style={{ backgroundColor: "#0f172a", color: "#ffffff" }}
+                  className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90"
                 >
                   🖨️ พิมพ์รายชื่อครู
                 </button>
@@ -620,13 +849,24 @@ function TeacherDirectoryContent() {
                 สมาชิกทั้งหมด {selectedClub.studentCount} คน
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 print:hidden"
-            >
-              🖨️ พิมพ์รายชื่อ
-            </button>
+            <div className="flex flex-wrap items-center gap-2 print:hidden">
+              <button
+                type="button"
+                onClick={exportClubStudentsSheet}
+                style={{ backgroundColor: "#047857", color: "#ffffff" }}
+                className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90"
+              >
+                📥 Excel / Sheet
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                style={{ backgroundColor: "#0f172a", color: "#ffffff" }}
+                className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90"
+              >
+                🖨️ พิมพ์รายชื่อ
+              </button>
+            </div>
           </div>
 
           <input
@@ -672,7 +912,7 @@ function TeacherDirectoryContent() {
       ) : (
         /* ==================== แท็บ 3 (หน้ารวม): รายชื่อครูชุมนุม ==================== */
         <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm print:hidden">
             <input
               type="text"
               value={clubSearch}
@@ -680,12 +920,36 @@ function TeacherDirectoryContent() {
               placeholder="ค้นหาชื่อชุมนุม หรือชื่อครูที่ปรึกษา..."
               className="h-10 w-full max-w-sm rounded-xl border border-slate-300 px-3.5 text-sm"
             />
-            <span className="text-xs font-semibold text-slate-500">
-              ทั้งหมด {filteredClubs.length} ชุมนุม
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-slate-500">
+                ทั้งหมด {filteredClubs.length} ชุมนุม
+              </span>
+              <button
+                type="button"
+                disabled={filteredClubs.length === 0}
+                onClick={exportClubsSheet}
+                style={{ backgroundColor: "#047857", color: "#ffffff" }}
+                className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-40"
+              >
+                📥 Excel / Sheet
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                style={{ backgroundColor: "#0f172a", color: "#ffffff" }}
+                className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90"
+              >
+                🖨️ พิมพ์รายชื่อ
+              </button>
+            </div>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm print:border-0 print:shadow-none">
+            <div className="hidden border-b p-3 print:block">
+              <h2 className="text-base font-bold">
+                รายชื่อครูที่ปรึกษาและกิจกรรมชุมนุม ปีการศึกษา {data.year}
+              </h2>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[680px] text-left text-sm">
                 <thead className="bg-slate-100 text-xs font-bold text-slate-700">
@@ -694,7 +958,7 @@ function TeacherDirectoryContent() {
                     <th className="px-4 py-3">ชื่อชุมนุม</th>
                     <th className="px-4 py-3">ครูที่ปรึกษาชุมนุม</th>
                     <th className="w-28 px-4 py-3 text-center">จำนวนนักเรียน</th>
-                    <th className="w-32 px-4 py-3 text-right">รายชื่อ</th>
+                    <th className="w-32 px-4 py-3 text-right print:hidden">รายชื่อ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -712,7 +976,7 @@ function TeacherDirectoryContent() {
                       <td className="px-4 py-3 text-center font-bold text-indigo-800">
                         {c.studentCount} คน
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right print:hidden">
                         <button
                           type="button"
                           onClick={() => {
