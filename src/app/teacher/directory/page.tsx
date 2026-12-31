@@ -5,6 +5,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { downloadStyledXlsx } from "@/lib/export-xlsx";
 
 type ClassroomStudent = {
   id: string;
@@ -74,51 +75,6 @@ function parseTab(value: string | null): TabKey {
   return "classrooms";
 }
 
-function csvCell(val: unknown): string {
-  const s = String(val ?? "").replace(/"/g, '""');
-  return `"${s}"`;
-}
-
-function downloadSheetCsv(params: {
-  filename: string;
-  title: string;
-  subtitle: string;
-  summary: string;
-  headers: string[];
-  rows: (string | number)[][];
-}) {
-  const exportedAt = new Date().toLocaleString("th-TH", {
-    timeZone: "Asia/Bangkok",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
-  const metaRows: (string | number)[][] = [
-    ["โรงเรียนเชียงคำวิทยาคม · ระบบกิจกรรมพัฒนาผู้เรียน (CKW Activity)"],
-    [params.title],
-    [params.subtitle],
-    [`${params.summary} | ส่งออกข้อมูลเมื่อ: ${exportedAt} น.`],
-    [],
-    params.headers,
-    ...params.rows,
-  ];
-
-  const csv =
-    "\uFEFF" +
-    metaRows.map((row) => row.map(csvCell).join(",")).join("\r\n");
-
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = params.filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 function TeacherDirectoryContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -128,6 +84,7 @@ function TeacherDirectoryContent() {
   const [year, setYear] = useState("");
   const [data, setData] = useState<DirectoryData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -270,106 +227,167 @@ function TeacherDirectoryContent() {
     router.replace(`/teacher/directory?tab=${next}`, { scroll: false });
   };
 
-  // ==================== ฟังก์ชันส่งออก Excel / Google Sheet ====================
-  const exportClassroomsSheet = () => {
-    if (!data) return;
-    const totalStudents = filteredClassrooms.reduce((sum, r) => sum + r.total, 0);
-    const filterDesc = [
-      roomGrade === "ALL" ? "ระดับชั้น: ทุกระดับชั้น (ม.1–ม.6)" : `ระดับชั้น: ม.${roomGrade}`,
-      roomSearch.trim() ? `คำค้นหา: "${roomSearch.trim()}"` : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-
-    downloadSheetCsv({
-      filename: `รายชื่อครูที่ปรึกษา_ปี${data.year}${roomGrade !== "ALL" ? `_ม${roomGrade}` : ""}.csv`,
-      title: `รายชื่อครูที่ปรึกษาประจำชั้น ปีการศึกษา ${data.year}`,
-      subtitle: filterDesc,
-      summary: `จำนวน ${filteredClassrooms.length} ห้องเรียน · นักเรียนรวม ${totalStudents} คน`,
-      headers: ["ลำดับ", "ห้องเรียน", "ครูที่ปรึกษาประจำชั้น", "นักเรียนทั้งหมด (คน)", "ชาย (คน)", "หญิง (คน)"],
-      rows: filteredClassrooms.map((rm, idx) => [
-        idx + 1,
-        rm.label,
-        rm.advisors.length ? rm.advisors.join(", ") : "ยังไม่ระบุ",
-        rm.total,
-        rm.male,
-        rm.female,
-      ]),
-    });
+  // ==================== ฟังก์ชันส่งออก Excel แท้ (.xlsx) ====================
+  const runExport = async (task: () => Promise<void>) => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await task();
+    } finally {
+      setExporting(false);
+    }
   };
 
-  const exportRoomStudentsSheet = () => {
-    if (!data || !selectedRoom) return;
-    downloadSheetCsv({
-      filename: `รายชื่อนักเรียน_${selectedRoom.label.replace(/\//g, "-")}_ปี${data.year}.csv`,
-      title: `รายชื่อนักเรียนห้อง ${selectedRoom.label} ปีการศึกษา ${data.year}`,
-      subtitle: `ครูที่ปรึกษาประจำชั้น: ${selectedRoom.advisors.length ? selectedRoom.advisors.join(", ") : "ยังไม่ระบุ"}`,
-      summary: `แสดง ${visibleRoomStudents.length} คน (ทั้งหมด ${selectedRoom.total} คน · ชาย ${selectedRoom.male} · หญิง ${selectedRoom.female})`,
-      headers: ["เลขที่", "รหัสนักเรียน", "ชื่อ–สกุล"],
-      rows: visibleRoomStudents.map((s) => [s.no ?? "-", s.student_id_card, s.full_name]),
-    });
-  };
+  const exportClassroomsSheet = () =>
+    runExport(async () => {
+      if (!data) return;
+      const totalStudents = filteredClassrooms.reduce((sum, r) => sum + r.total, 0);
+      const filterDesc = [
+        roomGrade === "ALL" ? "ระดับชั้น: ทุกระดับชั้น (ม.1–ม.6)" : `ระดับชั้น: ม.${roomGrade}`,
+        roomSearch.trim() ? `คำค้นหา: "${roomSearch.trim()}"` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
 
-  const exportUniformTeachersSheet = () => {
-    if (!data) return;
-    const filterDesc = [
-      uniformActivity === "ALL" ? "กิจกรรม: ทุกกิจกรรม" : `กิจกรรม: ${uniformActivity}`,
-      uniformGrade === "ALL" ? "ระดับชั้น: ม.1–ม.3" : `ระดับชั้น: ม.${uniformGrade}`,
-      uniformSearch.trim() ? `คำค้นหา: "${uniformSearch.trim()}"` : null,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-
-    downloadSheetCsv({
-      filename: `รายชื่อครูกิจกรรมเครื่องแบบ_ปี${data.year}${uniformActivity !== "ALL" ? `_${uniformActivity}` : ""}${uniformGrade !== "ALL" ? `_ม${uniformGrade}` : ""}.csv`,
-      title: `รายชื่อครูกิจกรรมในเครื่องแบบ ปีการศึกษา ${data.year}`,
-      subtitle: filterDesc,
-      summary: `จำนวนทั้งหมด ${filteredUniformTeachers.length} รายการ`,
-      headers: ["ลำดับ", "ชื่อ–สกุลครู", "กลุ่มสาระการเรียนรู้", "กิจกรรมที่สอน", "ระดับชั้น"],
-      rows: filteredUniformTeachers.map((t, idx) => [
-        idx + 1,
-        t.teacherName,
-        t.department || "-",
-        t.activityName,
-        t.gradeLabel,
-      ]),
+      await downloadStyledXlsx({
+        filename: `รายชื่อครูที่ปรึกษา_ปี${data.year}${roomGrade !== "ALL" ? `_ม${roomGrade}` : ""}.xlsx`,
+        sheetName: "รายชื่อครูที่ปรึกษา",
+        title: `รายชื่อครูที่ปรึกษาประจำชั้น ปีการศึกษา ${data.year}`,
+        subtitle: filterDesc,
+        summary: `จำนวน ${filteredClassrooms.length} ห้องเรียน · นักเรียนรวม ${totalStudents} คน`,
+        accentColor: "FF0F172A",
+        orientation: "portrait",
+        columns: [
+          { header: "ลำดับ", width: 8, align: "center" },
+          { header: "ห้องเรียน", width: 12, align: "center" },
+          { header: "ครูที่ปรึกษาประจำชั้น", width: 44, align: "left" },
+          { header: "รวม (คน)", width: 12, align: "center", numFmt: "#,##0" },
+          { header: "ชาย (คน)", width: 12, align: "center", numFmt: "#,##0" },
+          { header: "หญิง (คน)", width: 12, align: "center", numFmt: "#,##0" },
+        ],
+        rows: filteredClassrooms.map((rm, idx) => [
+          idx + 1,
+          rm.label,
+          rm.advisors.length ? rm.advisors.join(", ") : "ยังไม่ระบุ",
+          rm.total,
+          rm.male,
+          rm.female,
+        ]),
+      });
     });
-  };
 
-  const exportClubsSheet = () => {
-    if (!data) return;
-    const totalMembers = filteredClubs.reduce((sum, c) => sum + c.studentCount, 0);
-    downloadSheetCsv({
-      filename: `รายชื่อครูชุมนุม_ปี${data.year}.csv`,
-      title: `รายชื่อครูที่ปรึกษาและกิจกรรมชุมนุม ปีการศึกษา ${data.year}`,
-      subtitle: clubSearch.trim() ? `คำค้นหา: "${clubSearch.trim()}"` : "แสดงทั้งหมดทุกชุมนุม",
-      summary: `จำนวน ${filteredClubs.length} ชุมนุม · สมาชิกรวม ${totalMembers} คน`,
-      headers: ["ลำดับ", "ชื่อชุมนุม", "ครูที่ปรึกษาชุมนุม", "จำนวนนักเรียน (คน)"],
-      rows: filteredClubs.map((c, idx) => [
-        idx + 1,
-        c.clubName,
-        c.advisors.length ? c.advisors.join(", ") : "ยังไม่ระบุ",
-        c.studentCount,
-      ]),
+  const exportRoomStudentsSheet = () =>
+    runExport(async () => {
+      if (!data || !selectedRoom) return;
+      await downloadStyledXlsx({
+        filename: `รายชื่อนักเรียน_${selectedRoom.label.replace(/\//g, "-")}_ปี${data.year}.xlsx`,
+        sheetName: `นักเรียน ${selectedRoom.label.replace(/\//g, "-")}`,
+        title: `รายชื่อนักเรียนห้อง ${selectedRoom.label} ปีการศึกษา ${data.year}`,
+        subtitle: `ครูที่ปรึกษาประจำชั้น: ${selectedRoom.advisors.length ? selectedRoom.advisors.join(", ") : "ยังไม่ระบุ"}`,
+        summary: `แสดง ${visibleRoomStudents.length} คน (ทั้งหมด ${selectedRoom.total} คน · ชาย ${selectedRoom.male} · หญิง ${selectedRoom.female})`,
+        accentColor: "FF0F172A",
+        orientation: "portrait",
+        columns: [
+          { header: "เลขที่", width: 10, align: "center" },
+          { header: "รหัสนักเรียน", width: 18, align: "center" },
+          { header: "ชื่อ–สกุล", width: 44, align: "left" },
+        ],
+        rows: visibleRoomStudents.map((s) => [
+          s.no ?? "-",
+          String(s.student_id_card),
+          s.full_name,
+        ]),
+      });
     });
-  };
 
-  const exportClubStudentsSheet = () => {
-    if (!data || !selectedClub) return;
-    downloadSheetCsv({
-      filename: `สมาชิกชุมนุม_${selectedClub.clubName.replace(/[\\/:*?"<>|]/g, "_")}_ปี${data.year}.csv`,
-      title: `รายชื่อสมาชิกชุมนุม ${selectedClub.clubName} ปีการศึกษา ${data.year}`,
-      subtitle: `ครูที่ปรึกษาชุมนุม: ${selectedClub.advisors.length ? selectedClub.advisors.join(", ") : "ยังไม่ระบุ"}`,
-      summary: `แสดง ${visibleClubStudents.length} คน (สมาชิกทั้งหมด ${selectedClub.studentCount} คน)`,
-      headers: ["ลำดับ", "รหัสนักเรียน", "ชื่อ–สกุล", "ชั้น/ห้อง"],
-      rows: visibleClubStudents.map((s, idx) => [
-        idx + 1,
-        s.student_id_card,
-        s.full_name,
-        s.gradeRoom,
-      ]),
+  const exportUniformTeachersSheet = () =>
+    runExport(async () => {
+      if (!data) return;
+      const filterDesc = [
+        uniformActivity === "ALL" ? "กิจกรรม: ทุกกิจกรรม" : `กิจกรรม: ${uniformActivity}`,
+        uniformGrade === "ALL" ? "ระดับชั้น: ม.1–ม.3" : `ระดับชั้น: ม.${uniformGrade}`,
+        uniformSearch.trim() ? `คำค้นหา: "${uniformSearch.trim()}"` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+      await downloadStyledXlsx({
+        filename: `รายชื่อครูกิจกรรมเครื่องแบบ_ปี${data.year}${uniformActivity !== "ALL" ? `_${uniformActivity}` : ""}${uniformGrade !== "ALL" ? `_ม${uniformGrade}` : ""}.xlsx`,
+        sheetName: "ครูกิจกรรมเครื่องแบบ",
+        title: `รายชื่อครูกิจกรรมในเครื่องแบบ ปีการศึกษา ${data.year}`,
+        subtitle: filterDesc,
+        summary: `จำนวนทั้งหมด ${filteredUniformTeachers.length} รายการ`,
+        accentColor: "FF6B21A8",
+        orientation: "portrait",
+        columns: [
+          { header: "ลำดับ", width: 8, align: "center" },
+          { header: "ชื่อ–สกุลครู", width: 32, align: "left" },
+          { header: "กลุ่มสาระการเรียนรู้", width: 28, align: "left" },
+          { header: "กิจกรรมที่สอน", width: 20, align: "center" },
+          { header: "ระดับชั้น", width: 12, align: "center" },
+        ],
+        rows: filteredUniformTeachers.map((t, idx) => [
+          idx + 1,
+          t.teacherName,
+          t.department || "-",
+          t.activityName,
+          t.gradeLabel,
+        ]),
+      });
     });
-  };
+
+  const exportClubsSheet = () =>
+    runExport(async () => {
+      if (!data) return;
+      const totalMembers = filteredClubs.reduce((sum, c) => sum + c.studentCount, 0);
+      await downloadStyledXlsx({
+        filename: `รายชื่อครูชุมนุม_ปี${data.year}.xlsx`,
+        sheetName: "รายชื่อครูชุมนุม",
+        title: `รายชื่อครูที่ปรึกษาและกิจกรรมชุมนุม ปีการศึกษา ${data.year}`,
+        subtitle: clubSearch.trim() ? `คำค้นหา: "${clubSearch.trim()}"` : "แสดงทั้งหมดทุกชุมนุม",
+        summary: `จำนวน ${filteredClubs.length} ชุมนุม · สมาชิกรวม ${totalMembers} คน`,
+        accentColor: "FF3730A3",
+        orientation: "portrait",
+        columns: [
+          { header: "ลำดับ", width: 8, align: "center" },
+          { header: "ชื่อชุมนุม", width: 34, align: "left" },
+          { header: "ครูที่ปรึกษาชุมนุม", width: 42, align: "left" },
+          { header: "นักเรียน (คน)", width: 15, align: "center", numFmt: "#,##0" },
+        ],
+        rows: filteredClubs.map((c, idx) => [
+          idx + 1,
+          c.clubName,
+          c.advisors.length ? c.advisors.join(", ") : "ยังไม่ระบุ",
+          c.studentCount,
+        ]),
+      });
+    });
+
+  const exportClubStudentsSheet = () =>
+    runExport(async () => {
+      if (!data || !selectedClub) return;
+      await downloadStyledXlsx({
+        filename: `สมาชิกชุมนุม_${selectedClub.clubName.replace(/[\\/:*?"<>|]/g, "_")}_ปี${data.year}.xlsx`,
+        sheetName: "สมาชิกชุมนุม",
+        title: `รายชื่อสมาชิกชุมนุม ${selectedClub.clubName} ปีการศึกษา ${data.year}`,
+        subtitle: `ครูที่ปรึกษาชุมนุม: ${selectedClub.advisors.length ? selectedClub.advisors.join(", ") : "ยังไม่ระบุ"}`,
+        summary: `แสดง ${visibleClubStudents.length} คน (สมาชิกทั้งหมด ${selectedClub.studentCount} คน)`,
+        accentColor: "FF3730A3",
+        orientation: "portrait",
+        columns: [
+          { header: "ลำดับ", width: 10, align: "center" },
+          { header: "รหัสนักเรียน", width: 18, align: "center" },
+          { header: "ชื่อ–สกุล", width: 40, align: "left" },
+          { header: "ชั้น/ห้อง", width: 14, align: "center" },
+        ],
+        rows: visibleClubStudents.map((s, idx) => [
+          idx + 1,
+          String(s.student_id_card),
+          s.full_name,
+          s.gradeRoom,
+        ]),
+      });
+    });
 
   return (
     <main className="mx-auto max-w-6xl space-y-4 p-4 text-slate-900 md:p-6">
@@ -416,7 +434,7 @@ function TeacherDirectoryContent() {
           </div>
         </div>
 
-        {/* แท็บ 3 หมวด (ใช้ inline style สำหรับสถานะ Active เพื่อไม่ให้สีกลืนกับพื้นหลัง) */}
+        {/* แท็บ 3 หมวด */}
         <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
           <button
             type="button"
@@ -511,11 +529,12 @@ function TeacherDirectoryContent() {
               <div className="flex flex-wrap items-center gap-2 print:hidden">
                 <button
                   type="button"
-                  onClick={exportRoomStudentsSheet}
+                  disabled={exporting || visibleRoomStudents.length === 0}
+                  onClick={() => void exportRoomStudentsSheet()}
                   style={{ backgroundColor: "#047857", color: "#ffffff" }}
-                  className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90"
+                  className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-40"
                 >
-                  📥 Excel / Sheet
+                  {exporting ? "กำลังสร้างไฟล์..." : "📥 Excel (.xlsx)"}
                 </button>
                 <button
                   type="button"
@@ -596,12 +615,12 @@ function TeacherDirectoryContent() {
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={filteredClassrooms.length === 0}
-                    onClick={exportClassroomsSheet}
+                    disabled={exporting || filteredClassrooms.length === 0}
+                    onClick={() => void exportClassroomsSheet()}
                     style={{ backgroundColor: "#047857", color: "#ffffff" }}
                     className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-40"
                   >
-                    📥 Excel / Sheet
+                    {exporting ? "กำลังสร้างไฟล์..." : "📥 Excel (.xlsx)"}
                   </button>
                   <button
                     type="button"
@@ -752,12 +771,12 @@ function TeacherDirectoryContent() {
                 </span>
                 <button
                   type="button"
-                  disabled={filteredUniformTeachers.length === 0}
-                  onClick={exportUniformTeachersSheet}
+                  disabled={exporting || filteredUniformTeachers.length === 0}
+                  onClick={() => void exportUniformTeachersSheet()}
                   style={{ backgroundColor: "#047857", color: "#ffffff" }}
                   className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-40"
                 >
-                  📥 Excel / Sheet
+                  {exporting ? "กำลังสร้างไฟล์..." : "📥 Excel (.xlsx)"}
                 </button>
                 <button
                   type="button"
@@ -852,11 +871,12 @@ function TeacherDirectoryContent() {
             <div className="flex flex-wrap items-center gap-2 print:hidden">
               <button
                 type="button"
-                onClick={exportClubStudentsSheet}
+                disabled={exporting || visibleClubStudents.length === 0}
+                onClick={() => void exportClubStudentsSheet()}
                 style={{ backgroundColor: "#047857", color: "#ffffff" }}
-                className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90"
+                className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-40"
               >
-                📥 Excel / Sheet
+                {exporting ? "กำลังสร้างไฟล์..." : "📥 Excel (.xlsx)"}
               </button>
               <button
                 type="button"
@@ -926,12 +946,12 @@ function TeacherDirectoryContent() {
               </span>
               <button
                 type="button"
-                disabled={filteredClubs.length === 0}
-                onClick={exportClubsSheet}
+                disabled={exporting || filteredClubs.length === 0}
+                onClick={() => void exportClubsSheet()}
                 style={{ backgroundColor: "#047857", color: "#ffffff" }}
                 className="rounded-xl px-3.5 py-2 text-xs font-bold hover:opacity-90 disabled:opacity-40"
               >
-                📥 Excel / Sheet
+                {exporting ? "กำลังสร้างไฟล์..." : "📥 Excel (.xlsx)"}
               </button>
               <button
                 type="button"
