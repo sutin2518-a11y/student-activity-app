@@ -17,10 +17,23 @@ type MenuGroup = {
   id: string;
   title: string;
   defaultOpen?: boolean;
+  highlight?: boolean;
   items: MenuItem[];
 };
 
 const menuGroups: MenuGroup[] = [
+  {
+    id: "my-teacher-work",
+    title: "👩‍🏫 งานครูของฉัน",
+    defaultOpen: true,
+    highlight: true,
+    items: [
+      { icon: "🏠", title: "ห้องเรียนของฉัน", href: "/teacher/my-class" },
+      { icon: "👥", title: "เช็คชื่อชุมนุม", href: "/teacher/club" },
+      { icon: "📋", title: "เช็คชื่อเครื่องแบบ", href: "/teacher/uniform" },
+      { icon: "🔎", title: "ตรวจสอบกิจกรรมจิตอาสา", href: "/teacher/volunteer" },
+    ],
+  },
   {
     id: "overview",
     title: "ภาพรวมและเฝ้าระวัง",
@@ -251,14 +264,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const renderMenu = (menu: MenuItem) => {
+  const renderMenu = (menu: MenuItem, groupId: string) => {
     const isActive = activeHref === menu.href;
     const badgeCount =
       menu.href === "/admin/club-requests" ? pendingClubRequests : 0;
 
     return (
       <Link
-        key={menu.href}
+        key={`${groupId}:${menu.href}`}
         href={menu.href}
         prefetch={false}
         title={menu.title}
@@ -391,14 +404,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               const expanded = Boolean(openGroups[group.id]);
               const groupBadge =
                 group.id === "club" && !expanded ? pendingClubRequests : 0;
+              const cardStyle = group.highlight
+                ? "border-rose-200/80 bg-rose-50/40"
+                : "border-slate-200/80 bg-slate-50/80";
 
               if (!isOpen) {
                 return (
                   <div
                     key={group.id}
-                    className="space-y-1 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-1"
+                    className={`space-y-1 rounded-2xl border p-1 ${cardStyle}`}
                   >
-                    {group.items.map(renderMenu)}
+                    {group.items.map((item) => renderMenu(item, group.id))}
                   </div>
                 );
               }
@@ -406,13 +422,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               return (
                 <div
                   key={group.id}
-                  className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-1.5 transition-colors"
+                  className={`rounded-2xl border p-1.5 transition-colors ${cardStyle}`}
                 >
                   <button
                     type="button"
                     onClick={() => toggleGroup(group.id)}
                     aria-expanded={expanded}
-                    className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-extrabold tracking-wide text-slate-700 transition hover:bg-white/80 hover:text-slate-900"
+                    style={group.highlight ? { color: "#881337" } : undefined}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-extrabold tracking-wide transition hover:bg-white/80 ${
+                      group.highlight
+                        ? ""
+                        : "text-slate-700 hover:text-slate-900"
+                    }`}
                   >
                     <span className="truncate">{group.title}</span>
                     <span className="flex shrink-0 items-center gap-1.5">
@@ -431,8 +452,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   </button>
 
                   {expanded && (
-                    <div className="mt-1 space-y-0.5 border-t border-slate-200/70 pt-1.5">
-                      {group.items.map(renderMenu)}
+                    <div
+                      className={`mt-1 space-y-0.5 border-t pt-1.5 ${
+                        group.highlight
+                          ? "border-rose-200/60"
+                          : "border-slate-200/70"
+                      }`}
+                    >
+                      {group.items.map((item) => renderMenu(item, group.id))}
                     </div>
                   )}
                 </div>

@@ -13,6 +13,10 @@ import type { ClubAccessItem } from "@/lib/sa-club-access";
 
 type Status = "PRESENT" | "ABSENT" | "LEAVE" | "LATE";
 
+type ClubOption = ClubAccessItem & {
+  isMyClub?: boolean;
+};
+
 type Student = {
   student_id: string;
   full_name: string;
@@ -22,7 +26,8 @@ type Student = {
 };
 
 type Identity = {
-  items: ClubAccessItem[];
+  items: ClubOption[];
+  defaultClubId?: string | null;
   year: string;
   teacherName: string;
   admin: boolean;
@@ -53,10 +58,21 @@ const colors: Record<Status, string> = {
   LATE: "bg-blue-700 text-white",
 };
 
-const label = (c: ClubAccessItem, items: ClubAccessItem[]) =>
+const label = (c: ClubOption, items: ClubOption[]) =>
   items.filter((x) => x.club_name === c.club_name).length > 1 && c.sourceTitle
     ? `${c.club_name} · ${c.sourceTitle}`
     : c.club_name;
+
+const pickerLabel = (c: ClubOption, items: ClubOption[], isAdmin: boolean) =>
+  `${isAdmin && c.isMyClub ? "📌 " : ""}${label(c, items)}`;
+
+const pickerHint = (c: ClubOption, isAdmin: boolean) => {
+  const ord = c.orderNo ? `#${c.orderNo}` : "";
+  if (isAdmin && c.isMyClub) {
+    return ord ? `📌 ชุมนุมของฉัน · ${ord}` : "📌 ชุมนุมของฉัน";
+  }
+  return ord;
+};
 
 const endpoint = "/api/teacher/club-attendance";
 
@@ -147,7 +163,7 @@ export default function TeacherClubPage() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const [identity, setIdentity] = useState<Identity | null>(null);
-  const [selected, setSelected] = useState<ClubAccessItem | null>(null);
+  const [selected, setSelected] = useState<ClubOption | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [date, setDate] = useState("");
   const [marks, setMarks] = useState<Record<string, Status>>({});
@@ -161,7 +177,7 @@ export default function TeacherClubPage() {
   const account = useRef<string | null>(null);
   const saveLock = useRef(false);
 
-  async function load(item: ClubAccessItem, day: string) {
+  async function load(item: ClubOption, day: string) {
     const n = ++seq.current;
     setSelected(item);
     setDate(day);
@@ -208,14 +224,23 @@ export default function TeacherClubPage() {
       if (n !== seq.current) return;
       setIdentity(i);
       setDate(i.today);
-      if (i.items.length === 1) {
-        if (i.initial) {
-          setSelected(i.items[0]);
+
+      // เลือกชุมนุมอัตโนมัติ: กรณีมี 1 ชุมนุม หรือแอดมินมีชุมนุมของตนเองที่ปักหมุดไว้บนสุด
+      const autoTarget =
+        i.items.length === 1
+          ? i.items[0]
+          : i.defaultClubId
+          ? i.items.find((c) => c.id === i.defaultClubId) ?? null
+          : i.items.find((c) => c.isMyClub) ?? null;
+
+      if (autoTarget) {
+        if (i.initial && autoTarget.id === i.items[0]?.id) {
+          setSelected(autoTarget);
           setDetail(i.initial);
           setMarks(i.initial.marks);
           setLoading(false);
         } else {
-          void load(i.items[0], i.today);
+          void load(autoTarget, i.today);
         }
       } else {
         setLoading(false);
@@ -278,6 +303,8 @@ export default function TeacherClubPage() {
   const changedCount = detail
     ? rows.filter((r) => marks[r.student_id] && marks[r.student_id] !== detail.marks[r.student_id]).length
     : 0;
+
+  const myFirstClub = identity?.admin ? identity.items.find((c) => c.isMyClub) ?? null : null;
 
   async function save() {
     if (!detail || !selected || saveLock.current || done !== rows.length || !rows.length) return;
@@ -342,7 +369,7 @@ export default function TeacherClubPage() {
             <div className="flex items-center gap-1.5">
               <div className="min-w-0 flex-1 truncate px-1 text-sm font-bold text-slate-900">
                 {selected && identity
-                  ? label(selected, identity.items)
+                  ? `${identity.admin && selected.isMyClub ? "📌 " : ""}${label(selected, identity.items)}`
                   : loading
                   ? "กำลังโหลด..."
                   : "เลือกชุมนุม"}
@@ -387,7 +414,7 @@ export default function TeacherClubPage() {
             {/* ถ้ามีหลายชุมนุมและยังไม่ได้เลือก แสดงช่องเลือกทันที; ถ้าเลือกแล้วซ่อนไว้ในเมนู ☰ */}
             {identity && identity.items.length > 1 && !selected && (
               <div className="mt-2">
-                <SearchableClubPicker<ClubAccessItem>
+                <SearchableClubPicker<ClubOption>
                   key={identity.year + ":" + identity.teacherName}
                   items={identity.items}
                   value={null}
@@ -395,9 +422,11 @@ export default function TeacherClubPage() {
                   allowClear={false}
                   clearOnType={false}
                   getKey={(c) => c.id}
-                  getLabel={(c) => label(c, identity.items)}
-                  getSearchText={(c) => `${c.sourceTitle ?? ""} ${c.orderNo ?? ""}`}
-                  getHint={(c) => (c.orderNo ? `#${c.orderNo}` : "")}
+                  getLabel={(c) => pickerLabel(c, identity.items, identity.admin)}
+                  getSearchText={(c) =>
+                    `${c.sourceTitle ?? ""} ${c.orderNo ?? ""} ${identity.admin && c.isMyClub ? "ชุมนุมของฉัน" : ""}`
+                  }
+                  getHint={(c) => pickerHint(c, identity.admin)}
                   onChange={async (c) => {
                     if (c && (await canLeave())) {
                       void load(c, date || identity.today);
@@ -422,9 +451,25 @@ export default function TeacherClubPage() {
                 </div>
 
                 {identity.items.length > 1 && selected && (
-                  <div className="space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-2">
-                    <span className="block font-bold text-slate-700">เปลี่ยนชุมนุม</span>
-                    <SearchableClubPicker<ClubAccessItem>
+                  <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-700">เปลี่ยนชุมนุม</span>
+                      {myFirstClub && !selected.isMyClub && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (await canLeave()) {
+                              setMenuOpen(false);
+                              void load(myFirstClub, date || identity.today);
+                            }
+                          }}
+                          className="rounded-md bg-rose-100 px-2 py-0.5 text-[11px] font-bold text-rose-900"
+                        >
+                          📌 กลับชุมนุมของฉัน
+                        </button>
+                      )}
+                    </div>
+                    <SearchableClubPicker<ClubOption>
                       key={identity.year + ":" + identity.teacherName + ":menu"}
                       items={identity.items}
                       value={selected}
@@ -432,9 +477,11 @@ export default function TeacherClubPage() {
                       allowClear={false}
                       clearOnType={false}
                       getKey={(c) => c.id}
-                      getLabel={(c) => label(c, identity.items)}
-                      getSearchText={(c) => `${c.sourceTitle ?? ""} ${c.orderNo ?? ""}`}
-                      getHint={(c) => (c.orderNo ? `#${c.orderNo}` : "")}
+                      getLabel={(c) => pickerLabel(c, identity.items, identity.admin)}
+                      getSearchText={(c) =>
+                        `${c.sourceTitle ?? ""} ${c.orderNo ?? ""} ${identity.admin && c.isMyClub ? "ชุมนุมของฉัน" : ""}`
+                      }
+                      getHint={(c) => pickerHint(c, identity.admin)}
                       onChange={async (c) => {
                         if (c && c.id !== selected.id && (await canLeave())) {
                           setMenuOpen(false);
@@ -597,8 +644,21 @@ export default function TeacherClubPage() {
 
         {!isAppMode && identity && identity.items.length > 1 && (
           <div className="space-y-1">
-            <p className="text-sm font-semibold">ชุมนุม</p>
-            <SearchableClubPicker<ClubAccessItem>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold">ชุมนุม</p>
+              {myFirstClub && !selected?.isMyClub && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (await canLeave()) void load(myFirstClub, date || identity.today);
+                  }}
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-900 transition hover:bg-rose-100"
+                >
+                  📌 กลับชุมนุมของฉัน
+                </button>
+              )}
+            </div>
+            <SearchableClubPicker<ClubOption>
               key={identity.year + ":" + identity.teacherName}
               items={identity.items}
               value={selected}
@@ -606,9 +666,11 @@ export default function TeacherClubPage() {
               allowClear={false}
               clearOnType={false}
               getKey={(c) => c.id}
-              getLabel={(c) => label(c, identity.items)}
-              getSearchText={(c) => `${c.sourceTitle ?? ""} ${c.orderNo ?? ""}`}
-              getHint={(c) => (c.orderNo ? `#${c.orderNo}` : "")}
+              getLabel={(c) => pickerLabel(c, identity.items, identity.admin)}
+              getSearchText={(c) =>
+                `${c.sourceTitle ?? ""} ${c.orderNo ?? ""} ${identity.admin && c.isMyClub ? "ชุมนุมของฉัน" : ""}`
+              }
+              getHint={(c) => pickerHint(c, identity.admin)}
               onChange={async (c) => {
                 if (c && c.id !== selected?.id && (await canLeave())) {
                   void load(c, date || identity.today);
@@ -652,7 +714,17 @@ export default function TeacherClubPage() {
           <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-2 sm:p-4">
             {!isAppMode && (
               <div className="flex flex-wrap items-end justify-between gap-3">
-                <h2 className="text-lg font-bold">{label(selected, identity.items)}</h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-lg font-bold">{label(selected, identity.items)}</h2>
+                  {identity.admin && selected.isMyClub && (
+                    <span
+                      style={{ backgroundColor: "#fff1f2", color: "#881337" }}
+                      className="inline-flex items-center rounded-full border border-rose-200 px-2.5 py-0.5 text-xs font-bold"
+                    >
+                      📌 ชุมนุมของฉัน
+                    </span>
+                  )}
+                </div>
                 <label className="text-sm font-bold">
                   วันที่{" "}
                   <input
