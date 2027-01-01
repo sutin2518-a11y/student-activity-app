@@ -17,7 +17,6 @@ const mainMenuItems: MenuItem[] = [
   { name: "กิจกรรมในเครื่องแบบ", href: "/student/uniform", icon: "👔" },
   { name: "กิจกรรมเพื่อสังคมฯ", href: "/student/volunteer", icon: "🤝" },
   { name: "กิจกรรมแนะแนว", href: "/student/guidance", icon: "💡" },
-  { name: "กีฬากลุ่มจังหวัดพะเยา", href: "/group-sports", icon: "🏆" },
 ];
 
 const directoryMenuItems: MenuItem[] = [
