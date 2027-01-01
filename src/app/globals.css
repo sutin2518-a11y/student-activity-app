@@ -24,3 +24,11 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+/* ขยายเนื้อหาทุกเมนูในโหมด Admin Sidebar ให้แสดงเต็มความกว้างหน้าจอ (ไม่กระทบป๊อปอัป/Modal) */
+.ckw-admin-fullwidth > .mx-auto,
+.ckw-admin-fullwidth > div > .mx-auto,
+.ckw-admin-fullwidth > main > .mx-auto,
+.ckw-admin-fullwidth > section > .mx-auto,
+.ckw-admin-fullwidth > div > main > .mx-auto {
+  max-width: 100% !important;
+}

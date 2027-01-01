@@ -36,7 +36,9 @@ export default function AdminSidebarShell({ children }: { children: React.ReactN
         if (!alive) return;
         if (!session?.access_token) {
           setIsAdmin(false);
-          try { sessionStorage.removeItem(CACHE_KEY); } catch {}
+          try {
+            sessionStorage.removeItem(CACHE_KEY);
+          } catch {}
           return;
         }
         const res = await fetch("/api/admin/access", {
@@ -69,7 +71,9 @@ export default function AdminSidebarShell({ children }: { children: React.ReactN
   return (
     <div className="flex min-h-screen flex-col bg-slate-100 font-sans md:flex-row">
       <AdminSidebar enabled={isAdmin} />
-      <div className="min-w-0 flex-1 overflow-x-hidden">{children}</div>
+      <div className="ckw-admin-fullwidth min-w-0 flex-1 overflow-x-hidden">
+        {children}
+      </div>
     </div>
   );
 }
