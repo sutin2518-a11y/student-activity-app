@@ -36,6 +36,7 @@ type InstallPromptEvent = Event & {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: string }>;
 };
+
 type ActivePeriod = { academicYear?: unknown; semester?: unknown; provisional?: unknown };
 
 const cacheKey = "ckw-sa51-period";
@@ -103,7 +104,6 @@ function countdownBadge(
   const [sy, sm, sd] = startStr.split("-").map(Number);
   const startUtc = Date.UTC(sy, sm - 1, sd);
   const diffStart = Math.round((startUtc - todayUtc) / 86_400_000);
-
   if (endStr && /^\d{4}-\d{2}-\d{2}$/.test(endStr) && endStr >= startStr) {
     const [ey, em, ed] = endStr.split("-").map(Number);
     const endUtc = Date.UTC(ey, em - 1, ed);
@@ -114,7 +114,6 @@ function countdownBadge(
       return { text: "ผ่านมาแล้ว", bg: "#94a3b8", color: "#ffffff" };
     }
   }
-
   if (diffStart === 0) return { text: "วันนี้!", bg: "#dc2626", color: "#ffffff" };
   if (diffStart > 0) return { text: `อีก ${diffStart} วัน`, bg: "#f59e0b", color: "#ffffff" };
   return { text: "ผ่านมาแล้ว", bg: "#94a3b8", color: "#ffffff" };
@@ -219,7 +218,6 @@ function ThaiDateRangePicker({
             boxShadow: "0 8px 20px rgba(136,19,55,0.14)",
           }}
         >
-          {/* หัวเดือน พ.ศ. */}
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px" }}>
             <button
               type="button"
@@ -256,7 +254,6 @@ function ThaiDateRangePicker({
             </button>
           </div>
 
-          {/* ชื่อวัน อา.-ส. */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "2px", textAlign: "center", marginBottom: "4px" }}>
             {THAI_DAYS.map((d) => (
               <span key={d} style={{ fontSize: "10px", fontWeight: 700, color: "#64748b" }}>
@@ -265,7 +262,6 @@ function ThaiDateRangePicker({
             ))}
           </div>
 
-          {/* ช่องวันที่ */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "2px" }}>
             {cells.map((day, idx) => {
               if (!day) return <span key={`empty-${idx}`} />;
@@ -299,7 +295,6 @@ function ThaiDateRangePicker({
             แตะ 1 ครั้งเลือกวันเดียว · แตะวันเริ่มและวันสิ้นสุดเพื่อเลือกช่วงวัน
           </p>
 
-          {/* ปุ่มล่างปฏิทิน */}
           <div style={{ display: "flex", justifyContent: "space-between", gap: "6px", marginTop: "8px" }}>
             <button
               type="button"
@@ -385,7 +380,7 @@ const teacherCore: MenuItem[] = [
   { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green", image: IMG.volunteer },
   { label: "นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "sky", image: IMG.rotc },
   { label: "ห้องของฉัน", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "purple", image: IMG.myClass },
-  { label: "ลงทะเบียนกิจกรรม", href: "/ckw-activity/work/club-summary", symbol: "📋", tone: "amber", image: IMG.register },
+  { label: "ลงทะเบียนกิจกรรม", href: "/ckw-activity/register", symbol: "📋", tone: "amber", image: IMG.register },
   { label: "ประกาศ/ข่าวสาร", href: "#ckw-announcements", symbol: "📢", tone: "pink", image: IMG.news, action: "NEWS" },
   { label: "ปฏิทินกิจกรรม", href: "#ckw-announcements", symbol: "📅", tone: "green", image: IMG.calendar, action: "EVENT" },
 ];
@@ -402,7 +397,7 @@ const adminCore: MenuItem[] = [
   { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/volunteer", symbol: "🌱", tone: "green", image: IMG.volunteer },
   { label: "นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "sky", image: IMG.rotc },
   { label: "ห้องของฉัน", href: "/ckw-activity/work/my-class", symbol: "🏫", tone: "purple", image: IMG.myClass },
-  { label: "มุมมองนักเรียน", href: "/admin/student-preview", symbol: "👤", tone: "amber", image: IMG.register },
+  { label: "ลงทะเบียนกิจกรรม", href: "/ckw-activity/register", symbol: "📋", tone: "amber", image: IMG.register },
   { label: "ประกาศ/ข่าวสาร", href: "#ckw-announcements", symbol: "📢", tone: "pink", image: IMG.news, action: "NEWS" },
   { label: "ปฏิทินกิจกรรม", href: "#ckw-announcements", symbol: "📅", tone: "green", image: IMG.calendar, action: "EVENT" },
 ];
@@ -415,9 +410,13 @@ const adminReports: MenuItem[] = [
 
 const studentCore: MenuItem[] = [
   { label: "ชุมนุม", href: "/ckw-activity/work/student-club", symbol: "👥", tone: "blue", image: IMG.club },
+  { label: "ลูกเสือ เนตรนารี", href: "/student/uniform", symbol: "⚜️", tone: "amber", image: IMG.uniform },
   { label: "เพื่อสังคมฯ", href: "/ckw-activity/work/student-volunteer", symbol: "🌱", tone: "green", image: IMG.volunteer },
   { label: "นศท.", href: "/ckw-activity/work/rotc", symbol: "🛡️", tone: "sky", image: IMG.rotc },
-  { label: "ภาพรวมของฉัน", href: "/ckw-activity/work/student-home", symbol: "📊", tone: "purple" },
+  { label: "ภาพรวมของฉัน", href: "/ckw-activity/work/student-home", symbol: "📊", tone: "purple", image: IMG.myClass },
+  { label: "ลงทะเบียนกิจกรรม", href: "/ckw-activity/register", symbol: "📋", tone: "amber", image: IMG.register },
+  { label: "ประกาศ/ข่าวสาร", href: "#ckw-announcements", symbol: "📢", tone: "pink", image: IMG.news, action: "NEWS" },
+  { label: "ปฏิทินกิจกรรม", href: "#ckw-announcements", symbol: "📅", tone: "green", image: IMG.calendar, action: "EVENT" },
 ];
 
 const tileStyles: Record<Tone, { bg: string; border: string; shadow: string }> = {
@@ -669,7 +668,6 @@ function RibbonSection({
           </span>
           <h2 style={{ fontSize: "12px", fontWeight: 800, margin: 0 }}>{title}</h2>
         </div>
-
         {onSeeAll && (
           <button
             type="button"
@@ -688,7 +686,6 @@ function RibbonSection({
           </button>
         )}
       </div>
-
       <div
         style={{
           display: "grid",
@@ -710,6 +707,7 @@ function RibbonSection({
 export default function CkwActivityPage() {
   const { account, refresh, userId, tick } = useActivitySession();
   const [tab, setTab] = useState<Tab>("home");
+  const [previewStudent, setPreviewStudent] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [online, setOnline] = useState(true);
   const [installed, setInstalled] = useState(false);
@@ -758,13 +756,11 @@ export default function CkwActivityPage() {
     window.addEventListener("offline", updateConnection);
     window.addEventListener("beforeinstallprompt", onInstall);
     window.addEventListener("appinstalled", onInstalled);
-
     if ("serviceWorker" in navigator && window.location.protocol === "https:") {
       void navigator.serviceWorker
         .register("/ckw-activity-sw.js", { scope: "/ckw-activity" })
         .catch(() => {});
     }
-
     return () => {
       window.removeEventListener("online", updateConnection);
       window.removeEventListener("offline", updateConnection);
@@ -846,7 +842,16 @@ export default function CkwActivityPage() {
   const teacher = role === "teacher";
   const admin = role === "admin";
   const isStudent = role === "student";
-  const roleTitle = admin ? "ผู้ดูแลระบบ" : teacher ? "คุณครู" : isStudent ? "นักเรียน" : "ผู้ใช้งาน";
+  const viewAsStudent = isStudent || (admin && previewStudent);
+  const roleTitle = viewAsStudent
+    ? admin
+      ? "นักเรียน (พรีวิว)"
+      : "นักเรียน"
+    : admin
+    ? "ผู้ดูแลระบบ"
+    : teacher
+    ? "คุณครู"
+    : "ผู้ใช้งาน";
   const initialChar = account?.name?.trim().charAt(0) || "C";
 
   const visibleAnnouncements = announcements.filter(
@@ -876,7 +881,6 @@ export default function CkwActivityPage() {
         fDate && fEndDate && fEndDate > fDate
           ? `[END:${fEndDate}]${trimmedDetail ? " " + trimmedDetail : ""}`
           : trimmedDetail || null;
-
       const res = await fetch("/api/ckw-activity/announcements", {
         method: "POST",
         headers: {
@@ -988,7 +992,7 @@ export default function CkwActivityPage() {
             boxShadow: "0 6px 16px rgba(136,19,55,0.22)",
           }}
         >
-                    <div
+          <div
             aria-hidden="true"
             style={{
               position: "absolute",
@@ -1007,8 +1011,6 @@ export default function CkwActivityPage() {
               pointerEvents: "none",
             }}
           />
-
-
           <svg
             aria-hidden="true"
             viewBox="0 0 400 28"
@@ -1143,6 +1145,37 @@ export default function CkwActivityPage() {
                 <span>💻 เปิดเว็บไซต์ระบบหลัก</span>
                 <span>↗</span>
               </Link>
+              {admin && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewStudent((v) => !v);
+                      setTab("home");
+                      setMenuOpen(false);
+                    }}
+                    style={{ padding: "8px 12px", borderRadius: "10px", color: "#fde047", fontWeight: 700, textAlign: "left" }}
+                  >
+                    {previewStudent ? "← กลับมุมมองแอดมิน" : "👁️ สลับดูมุมมองนักเรียน"}
+                  </button>
+                  <Link
+                    href="/admin/registration-links"
+                    prefetch={false}
+                    onClick={() => setMenuOpen(false)}
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: "10px",
+                      color: "#ffffff",
+                      fontWeight: 600,
+                      display: "flex",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <span>📝 จัดการลิงก์ลงทะเบียนกิจกรรม</span>
+                    <span>↗</span>
+                  </Link>
+                </>
+              )}
               {!installed && (
                 <button
                   type="button"
@@ -1289,13 +1322,13 @@ export default function CkwActivityPage() {
                   >
                     {initialChar}
                   </div>
-                  <div style={{ minWidth: 0, flex: 1, paddingRight: "56px" }}>
+                  <div style={{ minWidth: 0, flex: 1, paddingRight: "32px" }}>
                     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "6px" }}>
                       <span
                         style={{
                           borderRadius: "9999px",
-                          background: "#fce7f3",
-                          color: "#9f1239",
+                          background: viewAsStudent ? "#dcfce7" : "#fce7f3",
+                          color: viewAsStudent ? "#166534" : "#9f1239",
                           padding: "2px 10px",
                           fontSize: "10px",
                           fontWeight: 800,
@@ -1316,6 +1349,27 @@ export default function CkwActivityPage() {
                         >
                           {period}
                         </span>
+                      )}
+                      {admin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewStudent((v) => !v);
+                            setTab("home");
+                          }}
+                          style={{
+                            borderRadius: "9999px",
+                            border: previewStudent ? "1px solid #881337" : "1px solid #f59e0b",
+                            background: previewStudent ? "#881337" : "#fffbeb",
+                            color: previewStudent ? "#ffffff" : "#92400e",
+                            padding: "2px 10px",
+                            fontSize: "10px",
+                            fontWeight: 800,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {previewStudent ? "← กลับมุมมองแอดมิน" : "👁️ ดูมุมมองนักเรียน"}
+                        </button>
                       )}
                     </div>
                     <h2
@@ -1407,6 +1461,27 @@ export default function CkwActivityPage() {
                     <span>💻 เปิดเว็บไซต์ระบบหลัก (เดสก์ท็อป)</span>
                     <span>↗</span>
                   </Link>
+                  {admin && (
+                    <Link
+                      href="/admin/registration-links"
+                      prefetch={false}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        borderRadius: "14px",
+                        border: "1px solid #fde68a",
+                        background: "#fffbeb",
+                        color: "#92400e",
+                        padding: "12px 14px",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                      }}
+                    >
+                      <span>📝 จัดการลิงก์ลงทะเบียนกิจกรรม</span>
+                      <span>↗</span>
+                    </Link>
+                  )}
                   {!installed && (
                     <button
                       type="button"
@@ -1464,8 +1539,15 @@ export default function CkwActivityPage() {
                 </section>
               ) : (
                 <>
-                  {isStudent ? (
-                    <RibbonSection icon="🏆" title="กิจกรรมของฉัน" items={studentCore} cols={4} offline={!online} />
+                  {viewAsStudent ? (
+                    <RibbonSection
+                      icon="🏆"
+                      title="กิจกรรมของฉัน"
+                      items={studentCore}
+                      cols={4}
+                      offline={!online}
+                      onQuickJump={jumpToAnnouncements}
+                    />
                   ) : admin ? (
                     <>
                       {(tab === "home" || tab === "attendance") && (
@@ -1558,8 +1640,7 @@ export default function CkwActivityPage() {
                           </span>
                           <h2 style={{ fontSize: "12px", fontWeight: 800, margin: 0 }}>กิจกรรมและประกาศล่าสุด</h2>
                         </div>
-
-                        {admin && (
+                        {admin && !viewAsStudent && (
                           <button
                             type="button"
                             onClick={() => setShowAddForm((v) => !v)}
@@ -1608,8 +1689,8 @@ export default function CkwActivityPage() {
                         ))}
                       </div>
 
-                      {/* ฟอร์มเพิ่มประกาศสำหรับแอดมิน (ปฏิทินไทยเลือกวันเดียว/ช่วงวันในช่องเดียว) */}
-                      {admin && showAddForm && (
+                      {/* ฟอร์มเพิ่มประกาศสำหรับแอดมิน */}
+                      {admin && !viewAsStudent && showAddForm && (
                         <form
                           onSubmit={handleAddAnnouncement}
                           style={{
@@ -1638,7 +1719,6 @@ export default function CkwActivityPage() {
                             <option value="EVENT">📅 ปฏิทินกิจกรรม</option>
                             <option value="NEWS">📣 ข่าวประกาศ</option>
                           </select>
-
                           <ThaiDateRangePicker
                             startDate={fDate}
                             endDate={fEndDate}
@@ -1647,7 +1727,6 @@ export default function CkwActivityPage() {
                               setFEndDate(e);
                             }}
                           />
-
                           <input
                             required
                             value={fTitle}
@@ -1740,7 +1819,7 @@ export default function CkwActivityPage() {
                             }}
                           >
                             ยังไม่มีประกาศหรือกำหนดการในหมวดนี้
-                            {admin && " — กดปุ่ม + เพิ่มประกาศ ด้านบนได้เลย"}
+                            {admin && !viewAsStudent && " — กดปุ่ม + เพิ่มประกาศ ด้านบนได้เลย"}
                           </div>
                         ) : (
                           visibleAnnouncements.map((item) => {
@@ -1779,7 +1858,6 @@ export default function CkwActivityPage() {
                                     style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
                                   />
                                 </div>
-
                                 <div style={{ minWidth: 0, flex: 1 }}>
                                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "6px" }}>
                                     <span
@@ -1794,7 +1872,6 @@ export default function CkwActivityPage() {
                                     >
                                       {item.category === "EVENT" ? "ปฏิทิน" : "ประกาศ"}
                                     </span>
-
                                     <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
                                       {badge && (
                                         <span
@@ -1810,7 +1887,7 @@ export default function CkwActivityPage() {
                                           {badge.text}
                                         </span>
                                       )}
-                                      {admin && (
+                                      {admin && !viewAsStudent && (
                                         <button
                                           type="button"
                                           aria-label="ลบประกาศ"
@@ -1830,7 +1907,6 @@ export default function CkwActivityPage() {
                                       )}
                                     </div>
                                   </div>
-
                                   <h3
                                     style={{
                                       margin: "3px 0 0 0",
@@ -1842,7 +1918,6 @@ export default function CkwActivityPage() {
                                   >
                                     {item.title}
                                   </h3>
-
                                   {(item.location || thaiDate) && (
                                     <p style={{ margin: "3px 0 0 0", fontSize: "11px", color: "#475569", lineHeight: 1.35 }}>
                                       {item.location && <span>📍 {item.location}</span>}
@@ -1850,7 +1925,6 @@ export default function CkwActivityPage() {
                                       {thaiDate && <span>📅 {thaiDate}</span>}
                                     </p>
                                   )}
-
                                   {cleanDetail && (
                                     <p style={{ margin: "3px 0 0 0", fontSize: "11px", color: "#64748b", lineHeight: 1.35 }}>
                                       {cleanDetail}
@@ -1899,7 +1973,7 @@ export default function CkwActivityPage() {
                 alignItems: "center",
               }}
             >
-              {isStudent ? (
+              {viewAsStudent ? (
                 <>
                   <button
                     type="button"

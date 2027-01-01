@@ -31,6 +31,7 @@ const menuGroups: MenuGroup[] = [
       { icon: "👥", title: "เช็คชื่อชุมนุม", href: "/teacher/club" },
       { icon: "📋", title: "เช็คชื่อเครื่องแบบ", href: "/teacher/uniform" },
       { icon: "🔎", title: "ตรวจสอบกิจกรรมจิตอาสา", href: "/teacher/volunteer" },
+      { icon: "📝", title: "จัดการลิงก์ลงทะเบียนกิจกรรม", href: "/admin/registration-links" },
     ],
   },
   {
