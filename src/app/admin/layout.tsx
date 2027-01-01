@@ -273,15 +273,29 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             }
           }
         }}
-        className={`relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-all ${
-          !isOpen ? "justify-center" : ""
+        style={
+          isActive
+            ? { backgroundColor: "#fff1f2", color: "#881337" }
+            : undefined
+        }
+        className={`relative flex items-center gap-2.5 overflow-hidden rounded-xl px-2.5 py-2 text-[13px] transition-all ${
+          !isOpen ? "justify-center px-2" : ""
         } ${
           isActive
-            ? "bg-blue-600 font-bold text-white shadow-md"
-            : "text-slate-300 hover:bg-slate-800 hover:text-white"
+            ? "font-bold ring-1 ring-rose-200/90 shadow-2xs"
+            : "font-medium text-slate-600 hover:bg-white hover:text-slate-900 hover:shadow-2xs"
         }`}
       >
-        <span className="shrink-0 text-base" aria-hidden="true">
+        {/* แถบสีแดงเลือดหมูด้านซ้ายเมื่อเลือก */}
+        {isActive && isOpen && (
+          <span
+            aria-hidden="true"
+            style={{ backgroundColor: "#881337" }}
+            className="absolute inset-y-1.5 left-0 w-1 rounded-r-full"
+          />
+        )}
+
+        <span className="shrink-0 text-base leading-none" aria-hidden="true">
           {menu.icon}
         </span>
 
@@ -289,10 +303,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {badgeCount > 0 && (
           <span
+            style={{ backgroundColor: "#be123c", color: "#ffffff" }}
             className={
               isOpen
-                ? "ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[11px] font-extrabold text-white shadow"
-                : "absolute top-1 right-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white"
+                ? "ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-extrabold shadow-xs"
+                : "absolute right-1 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-extrabold"
             }
           >
             {badgeCount > 99 ? "99+" : badgeCount}
@@ -329,24 +344,48 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       >
         <aside
           className={`${
-            isOpen ? "w-full md:w-64" : "w-full md:w-20"
-          } flex shrink-0 flex-col bg-slate-900 text-slate-300 shadow-xl transition-all duration-300 md:sticky md:top-0 md:h-screen`}
+            isOpen ? "w-full md:w-72" : "w-full md:w-20"
+          } flex shrink-0 flex-col border-b border-slate-200/90 bg-white text-slate-700 shadow-xs transition-all duration-300 md:sticky md:top-0 md:h-screen md:border-b-0 md:border-r`}
         >
-          <div className="flex items-center justify-between border-b border-slate-800 p-4">
-            {isOpen && <span className="font-bold text-white">⚙️ Admin Panel</span>}
+          {/* ส่วนหัว Sidebar */}
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-3.5 py-3">
+            {isOpen && (
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  style={{ backgroundColor: "#881337", color: "#ffffff" }}
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-sm shadow-xs"
+                  aria-hidden="true"
+                >
+                  ⚙️
+                </span>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-extrabold text-slate-900">
+                    Admin Panel
+                  </div>
+                  <div className="truncate text-[11px] font-medium text-slate-400">
+                    CKW Activity
+                  </div>
+                </div>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setIsOpen(!isOpen)}
               aria-label={isOpen ? "ย่อเมนู" : "ขยายเมนู"}
-              className="mx-auto rounded-xl p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+              className={`${
+                !isOpen ? "mx-auto" : ""
+              } flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800`}
             >
               {isOpen ? "◀" : "▶"}
             </button>
           </div>
 
+          {/* รายการกลุ่มเมนูแบบ Light Card Groups */}
           <nav
             aria-label="เมนูผู้ดูแลระบบ"
-            className={`${isOpen ? "block" : "hidden md:block"} flex-1 space-y-2 overflow-y-auto p-3`}
+            className={`${
+              isOpen ? "block" : "hidden md:block"
+            } flex-1 space-y-2.5 overflow-y-auto p-3 [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin]`}
           >
             {menuGroups.map((group) => {
               const expanded = Boolean(openGroups[group.id]);
@@ -355,48 +394,67 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
               if (!isOpen) {
                 return (
-                  <div key={group.id} className="space-y-1 border-b border-slate-800 pb-2 last:border-b-0">
+                  <div
+                    key={group.id}
+                    className="space-y-1 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-1"
+                  >
                     {group.items.map(renderMenu)}
                   </div>
                 );
               }
 
               return (
-                <div key={group.id} className="space-y-1">
+                <div
+                  key={group.id}
+                  className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-1.5 transition-colors"
+                >
                   <button
                     type="button"
                     onClick={() => toggleGroup(group.id)}
                     aria-expanded={expanded}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold tracking-wide text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
+                    className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-extrabold tracking-wide text-slate-700 transition hover:bg-white/80 hover:text-slate-900"
                   >
                     <span className="truncate">{group.title}</span>
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex shrink-0 items-center gap-1.5">
                       {groupBadge > 0 && (
-                        <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-extrabold text-white">
+                        <span
+                          style={{ backgroundColor: "#be123c", color: "#ffffff" }}
+                          className="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-extrabold"
+                        >
                           {groupBadge > 99 ? "99+" : groupBadge}
                         </span>
                       )}
-                      <span className="text-[10px]">{expanded ? "▾" : "▸"}</span>
+                      <span className="text-[11px] text-slate-400">
+                        {expanded ? "▾" : "▸"}
+                      </span>
                     </span>
                   </button>
+
                   {expanded && (
-                    <div className="space-y-0.5 pl-1">{group.items.map(renderMenu)}</div>
+                    <div className="mt-1 space-y-0.5 border-t border-slate-200/70 pt-1.5">
+                      {group.items.map(renderMenu)}
+                    </div>
                   )}
                 </div>
               );
             })}
           </nav>
 
-          <div className={`${isOpen ? "block" : "hidden md:block"} border-t border-slate-800 p-3`}>
+          {/* ส่วนท้าย Sidebar */}
+          <div
+            className={`${
+              isOpen ? "block" : "hidden md:block"
+            } border-t border-slate-100 bg-white p-3`}
+          >
             <Link
               href="/"
               title="กลับหน้าหลัก"
               aria-label="กลับหน้าหลัก"
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold text-slate-300 transition-all hover:bg-slate-800 hover:text-white ${
-                !isOpen ? "justify-center" : ""
+              className={`flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-bold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 ${
+                !isOpen ? "justify-center px-2" : ""
               }`}
             >
-              <span className="shrink-0 text-lg">🏠</span>
+              <span className="shrink-0 text-base">🏠</span>
               {isOpen && <span>กลับหน้าหลัก</span>}
             </Link>
           </div>
