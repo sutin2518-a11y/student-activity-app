@@ -6,6 +6,14 @@ const EVENT_PATH = "/events/newyear-2570";
 
 type AnyRow = Record<string, unknown>;
 
+type StudentRow = {
+  student_id_card: string | null;
+  grade_level: string | null;
+  classroom: string | null;
+  no: number | null;
+  full_name: string | null;
+};
+
 type WindowRow = {
   is_active: boolean | null;
   starts_at: string | null;
@@ -82,64 +90,15 @@ function cleanText(v: unknown): string | null {
   return s || null;
 }
 
-function extractStudentInfo(stu: AnyRow, fallbackName: string) {
-  const directFull = cleanText(stu.full_name) || cleanText(stu.student_name);
-  const composed = `${String(stu.prefix ?? stu.title ?? "")}${String(stu.first_name ?? "")} ${String(stu.last_name ?? "")}`.trim();
-  const numRaw = stu.student_number ?? stu.student_no ?? stu.seat_number ?? stu.number ?? null;
-  const num = numRaw != null && Number.isFinite(Number(numRaw)) ? Number(numRaw) : null;
-
+function extractStudentInfo(stu: StudentRow, fallbackName: string) {
   return {
-    student_id: cleanText(stu.student_id) || cleanText(stu.student_code),
-    full_name: directFull || composed || fallbackName,
-    grade_level: cleanGrade(stu.grade_level ?? stu.grade),
-    classroom: cleanText(stu.classroom ?? stu.room),
-    student_number: num,
+    student_id: cleanText(stu.student_id_card),
+    full_name: cleanText(stu.full_name) || fallbackName,
+    grade_level: cleanGrade(stu.grade_level),
+    classroom: cleanText(stu.classroom),
+    student_number: stu.no != null && Number.isFinite(Number(stu.no)) ? Number(stu.no) : null,
     role: "student",
   };
-}
-
-// ค้นหานักเรียนแบบรองรับทั้งคอลัมน์ student_id, student_code และ email
-async function findStudentRow(db: DbClient, code: string, email: string): Promise<AnyRow | null> {
-  const columns: [string, string][] = [];
-  if (/^\d{4,10}$/.test(code)) {
-    columns.push(["student_id", code], ["student_code", code]);
-  }
-  if (email) {
-    columns.push(["email", email]);
-  }
-  for (const [col, val] of columns) {
-    const { data, error } = await db
-      .from("student_database")
-      .select("*")
-      .eq(col, val)
-      .limit(1)
-      .maybeSingle();
-    if (!error && data) return data as AnyRow;
-  }
-  return null;
-}
-
-async function batchFindStudents(db: DbClient, codes: string[]): Promise<Map<string, AnyRow>> {
-  const map = new Map<string, AnyRow>();
-  if (!codes.length) return map;
-
-  for (const col of ["student_id", "student_code"] as const) {
-    let matchedAny = false;
-    for (let i = 0; i < codes.length; i += 200) {
-      const chunk = codes.slice(i, i + 200);
-      const { data, error } = await db.from("student_database").select("*").in(col, chunk);
-      if (error) break;
-      for (const s of (data ?? []) as AnyRow[]) {
-        const key = cleanText(s[col]);
-        if (key) {
-          map.set(key, s);
-          matchedAny = true;
-        }
-      }
-    }
-    if (matchedAny) break;
-  }
-  return map;
 }
 
 async function resolvePerson(
@@ -149,8 +108,18 @@ async function resolvePerson(
   fallbackName: string
 ) {
   const prefix = email.split("@")[0] || "";
-  const stu = await findStudentRow(db, prefix, email);
-  if (stu) return extractStudentInfo(stu, fallbackName);
+  if (/^\d{4,10}$/.test(prefix)) {
+    const { data: rawStu } = await db
+      .from("student_database")
+      .select("student_id_card,grade_level,classroom,no,full_name")
+      .eq("student_id_card", prefix)
+      .limit(1)
+      .maybeSingle();
+
+    if (rawStu) {
+      return extractStudentInfo(rawStu as StudentRow, fallbackName);
+    }
+  }
 
   return {
     student_id: /^\d{4,10}$/.test(prefix) ? prefix : null,
@@ -214,7 +183,7 @@ export async function GET(req: NextRequest) {
         if (page.length < pageSize) break;
       }
 
-      // เติมชั้น/ห้องให้อัตโนมัติทั้งในผลลัพธ์และบันทึกกลับลงฐานข้อมูล
+      // เติมชั้น/ห้อง/เลขที่อัตโนมัติจาก student_database.student_id_card
       const missingCodes = [
         ...new Set(
           rows
@@ -225,9 +194,21 @@ export async function GET(req: NextRequest) {
       ];
 
       if (missingCodes.length > 0) {
-        const stuMap = await batchFindStudents(auth.db, missingCodes);
-        const updates: PromiseLike<unknown>[] = [];
+        const stuMap = new Map<string, StudentRow>();
+        for (let i = 0; i < missingCodes.length; i += 200) {
+          const chunk = missingCodes.slice(i, i + 200);
+          const { data: stuRows } = await auth.db
+            .from("student_database")
+            .select("student_id_card,grade_level,classroom,no,full_name")
+            .in("student_id_card", chunk);
 
+          for (const s of (stuRows ?? []) as StudentRow[]) {
+            const key = cleanText(s.student_id_card);
+            if (key) stuMap.set(key, s);
+          }
+        }
+
+        const updates: PromiseLike<unknown>[] = [];
         for (const r of rows) {
           if (!r.grade_level || !r.classroom) {
             const sid = cleanText(r.student_id) || String(r.user_email ?? "").split("@")[0];
@@ -338,7 +319,6 @@ export async function DELETE(req: NextRequest) {
 
     const idParam = req.nextUrl.searchParams.get("id");
 
-    // 1) แอดมินลบรายชื่อนักเรียน
     if (idParam) {
       if (!auth.isAdmin) {
         return reply({ error: "ไม่มีสิทธิ์ลบรายชื่อผู้อื่น" }, 403);
@@ -357,7 +337,6 @@ export async function DELETE(req: NextRequest) {
       return reply({ ok: true, deletedId: id });
     }
 
-    // 2) นักเรียนยกเลิกการลงทะเบียนของตนเอง
     const { error } = await auth.db
       .from("sa57_event_registrations")
       .delete()
