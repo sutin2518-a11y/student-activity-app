@@ -4,15 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 const EVENT_CODE = "NEWYEAR_2570";
 const EVENT_PATH = "/events/newyear-2570";
 
-type StudentRow = {
-  student_id: string | null;
-  prefix: string | null;
-  first_name: string | null;
-  last_name: string | null;
-  grade_level: string | null;
-  classroom: string | null;
-  student_number: number | null;
-};
+type AnyRow = Record<string, unknown>;
 
 type WindowRow = {
   is_active: boolean | null;
@@ -80,6 +72,32 @@ async function authenticate(req: NextRequest) {
 
 type DbClient = Extract<Awaited<ReturnType<typeof authenticate>>, { db: unknown }>["db"];
 
+function cleanGrade(v: unknown): string | null {
+  const s = String(v ?? "").trim().replace(/^ม\.?\s*/, "");
+  return s || null;
+}
+
+function cleanText(v: unknown): string | null {
+  const s = String(v ?? "").trim();
+  return s || null;
+}
+
+function extractStudentInfo(stu: AnyRow, fallbackName: string) {
+  const directFull = cleanText(stu.full_name) || cleanText(stu.student_name);
+  const composed = `${String(stu.prefix ?? stu.title ?? "")}${String(stu.first_name ?? "")} ${String(stu.last_name ?? "")}`.trim();
+  const numRaw = stu.student_number ?? stu.student_no ?? stu.seat_number ?? stu.number ?? null;
+  const num = numRaw != null && Number.isFinite(Number(numRaw)) ? Number(numRaw) : null;
+
+  return {
+    student_id: cleanText(stu.student_id) || cleanText(stu.student_code),
+    full_name: directFull || composed || fallbackName,
+    grade_level: cleanGrade(stu.grade_level ?? stu.grade),
+    classroom: cleanText(stu.classroom ?? stu.room),
+    student_number: num,
+    role: "student",
+  };
+}
+
 async function resolvePerson(
   db: DbClient,
   email: string,
@@ -90,28 +108,20 @@ async function resolvePerson(
   if (/^\d{4,10}$/.test(prefix)) {
     const { data: rawStu } = await db
       .from("student_database")
-      .select("student_id,prefix,first_name,last_name,grade_level,classroom,student_number")
+      .select("*")
       .eq("student_id", prefix)
-      .eq("is_active", true)
+      .order("is_active", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
-    const stu = rawStu as StudentRow | null;
-    if (stu) {
-      const fullName = `${stu.prefix ?? ""}${stu.first_name ?? ""} ${stu.last_name ?? ""}`.trim();
-      return {
-        student_id: stu.student_id ? String(stu.student_id) : null,
-        full_name: fullName || fallbackName,
-        grade_level: stu.grade_level ? String(stu.grade_level).replace(/^ม\.?\s*/, "") : null,
-        classroom: stu.classroom ? String(stu.classroom) : null,
-        student_number: stu.student_number != null ? Number(stu.student_number) : null,
-        role: "student",
-      };
+    if (rawStu) {
+      return extractStudentInfo(rawStu as AnyRow, fallbackName);
     }
   }
 
   return {
-    student_id: null,
-    full_name: String(profile?.full_name || fallbackName || email.split("@")[0]).trim(),
+    student_id: /^\d{4,10}$/.test(prefix) ? prefix : null,
+    full_name: String(profile?.full_name || fallbackName || prefix).trim(),
     grade_level: null,
     classroom: null,
     student_number: null,
@@ -130,33 +140,16 @@ async function checkWindowStatus(db: DbClient) {
 
   const data = rawData as WindowRow | null;
 
-  if (!data) {
-    return { isOpen: true, reason: "", startsAt: null, endsAt: null };
-  }
+  if (!data) return { isOpen: true, reason: "", startsAt: null, endsAt: null };
   if (!data.is_active) {
-    return {
-      isOpen: false,
-      reason: "ระบบยังไม่เปิดรับลงทะเบียนในขณะนี้",
-      startsAt: data.starts_at,
-      endsAt: data.ends_at,
-    };
+    return { isOpen: false, reason: "ระบบยังไม่เปิดรับลงทะเบียนในขณะนี้", startsAt: data.starts_at, endsAt: data.ends_at };
   }
   const now = Date.now();
   if (data.starts_at && now < Date.parse(data.starts_at)) {
-    return {
-      isOpen: false,
-      reason: "ยังไม่ถึงเวลาเปิดลงทะเบียน",
-      startsAt: data.starts_at,
-      endsAt: data.ends_at,
-    };
+    return { isOpen: false, reason: "ยังไม่ถึงเวลาเปิดลงทะเบียน", startsAt: data.starts_at, endsAt: data.ends_at };
   }
   if (data.ends_at && now > Date.parse(data.ends_at)) {
-    return {
-      isOpen: false,
-      reason: "ปิดรับลงทะเบียนเรียบร้อยแล้ว",
-      startsAt: data.starts_at,
-      endsAt: data.ends_at,
-    };
+    return { isOpen: false, reason: "ปิดรับลงทะเบียนเรียบร้อยแล้ว", startsAt: data.starts_at, endsAt: data.ends_at };
   }
   return { isOpen: true, reason: "", startsAt: data.starts_at, endsAt: data.ends_at };
 }
@@ -173,7 +166,7 @@ export async function GET(req: NextRequest) {
         return reply({ error: "บัญชีนี้ไม่มีสิทธิ์ดูรายชื่อผู้ลงทะเบียนทั้งหมด" }, 403);
       }
 
-      const rows: Record<string, unknown>[] = [];
+      const rows: AnyRow[] = [];
       const pageSize = 1000;
       for (let from = 0; from < 20000; from += pageSize) {
         const { data, error } = await auth.db
@@ -184,9 +177,48 @@ export async function GET(req: NextRequest) {
           .range(from, from + pageSize - 1);
 
         if (error) return reply({ error: "โหลดรายชื่อไม่สำเร็จ" }, 500);
-        const page = (data ?? []) as Record<string, unknown>[];
+        const page = (data ?? []) as AnyRow[];
         rows.push(...page);
         if (page.length < pageSize) break;
+      }
+
+      // เติมชั้น/ห้องอัตโนมัติให้รายการที่ยังไม่มีข้อมูลชั้น/ห้อง (เช่น ที่ลงทะเบียนไว้ก่อนหน้า)
+      const missingIds = [
+        ...new Set(
+          rows
+            .filter((r) => !r.grade_level || !r.classroom)
+            .map((r) => cleanText(r.student_id) || String(r.user_email ?? "").split("@")[0])
+            .filter((id): id is string => Boolean(id && /^\d{4,10}$/.test(id)))
+        ),
+      ];
+
+      if (missingIds.length > 0) {
+        const stuMap = new Map<string, AnyRow>();
+        for (let i = 0; i < missingIds.length; i += 200) {
+          const chunk = missingIds.slice(i, i + 200);
+          const { data: stuRows } = await auth.db
+            .from("student_database")
+            .select("*")
+            .in("student_id", chunk);
+          for (const s of (stuRows ?? []) as AnyRow[]) {
+            const key = cleanText(s.student_id);
+            if (key) stuMap.set(key, s);
+          }
+        }
+
+        for (const r of rows) {
+          if (!r.grade_level || !r.classroom) {
+            const sid = cleanText(r.student_id) || String(r.user_email ?? "").split("@")[0];
+            const found = sid ? stuMap.get(sid) : undefined;
+            if (found) {
+              const info = extractStudentInfo(found, String(r.full_name ?? ""));
+              r.student_id = info.student_id ?? r.student_id;
+              r.grade_level = info.grade_level ?? r.grade_level;
+              r.classroom = info.classroom ?? r.classroom;
+              r.student_number = info.student_number ?? r.student_number;
+            }
+          }
+        }
       }
 
       const windowStatus = await checkWindowStatus(auth.db);

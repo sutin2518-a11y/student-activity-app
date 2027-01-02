@@ -46,12 +46,23 @@ const DEFAULT_PRIZES: PrizeSlot[] = [
   { id: "exec-vp2", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (2)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
   { id: "exec-vp3", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (3)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
   { id: "exec-vp4", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (4)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
+  { id: "group-bonus", title: "รางวัลพิเศษ (สุ่มแบบกลุ่มหลายคน)", sponsor: "คณะกรรมการจัดงาน", icon: "🎊", gradeScope: "ALL" },
 ];
 
 const STORAGE_KEY = "ckw_newyear_2570_winners_v1";
 
 function formatTicket(n: number) {
   return "#" + String(n).padStart(4, "0");
+}
+
+function pickRandomDistinct<T>(arr: T[], count: number): T[] {
+  const copy = [...arr];
+  const n = Math.min(count, copy.length);
+  for (let i = 0; i < n; i++) {
+    const j = i + Math.floor(Math.random() * (copy.length - i));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy.slice(0, n);
 }
 
 function playTone(freq: number, durationMs: number, type: OscillatorType = "sine", volume = 0.08) {
@@ -70,13 +81,12 @@ function playTone(freq: number, durationMs: number, type: OscillatorType = "sine
     osc.stop(ctx.currentTime + durationMs / 1000);
     window.setTimeout(() => void ctx.close(), durationMs + 60);
   } catch {
-    /* ignore audio errors */
+    /* ignore */
   }
 }
 
 function playFanfare() {
-  const notes = [523.25, 659.25, 783.99, 1046.5];
-  notes.forEach((f, idx) => {
+  [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
     window.setTimeout(() => playTone(f, 180, "triangle", 0.12), idx * 110);
   });
 }
@@ -89,18 +99,18 @@ export default function AdminNewYear2570Page() {
   const [gradeFilter, setGradeFilter] = useState("");
   const [exporting, setExporting] = useState(false);
 
-  // เกมสุ่มรางวัลใหญ่
+  // เกมสุ่มรางวัลใหญ่ (รองรับทั้ง 1 คน และแบบกลุ่มหลายคน)
   const [prizes] = useState<PrizeSlot[]>(DEFAULT_PRIZES);
   const [selectedPrizeId, setSelectedPrizeId] = useState<string>(DEFAULT_PRIZES[0].id);
+  const [drawCount, setDrawCount] = useState<number>(1);
   const [winners, setWinners] = useState<WonRecord[]>([]);
   const [stageOpen, setStageOpen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [drawing, setDrawing] = useState(false);
-  const [rollingCandidate, setRollingCandidate] = useState<Registrant | null>(null);
-  const [latestWinner, setLatestWinner] = useState<WonRecord | null>(null);
+  const [rollingCandidates, setRollingCandidates] = useState<Registrant[]>([]);
+  const [latestBatch, setLatestBatch] = useState<WonRecord[]>([]);
   const drawTimerRef = useRef<number | null>(null);
 
-  // โหลดประวัติผู้ได้รางวัลจาก localStorage
   useEffect(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
@@ -178,33 +188,34 @@ export default function AdminNewYear2570Page() {
 
   function startLuckyDraw() {
     if (!eligiblePool.length || drawing) return;
+    const actualCount = Math.max(1, Math.min(drawCount, eligiblePool.length));
     setDrawing(true);
-    setLatestWinner(null);
+    setLatestBatch([]);
 
     const pool = [...eligiblePool];
-    const finalWinner = pool[Math.floor(Math.random() * pool.length)];
+    const finalPicked = pickRandomDistinct(pool, actualCount);
     const totalSteps = 26;
     let step = 0;
 
     const tick = () => {
       step++;
       if (step < totalSteps) {
-        const preview = pool[Math.floor(Math.random() * pool.length)];
-        setRollingCandidate(preview);
+        setRollingCandidates(pickRandomDistinct(pool, actualCount));
         if (soundOn) playTone(320 + step * 18, 45, "sine", 0.06);
         const delay = 45 + Math.pow(step / totalSteps, 2.4) * 320;
         drawTimerRef.current = window.setTimeout(tick, delay);
       } else {
-        setRollingCandidate(finalWinner);
-        const record: WonRecord = {
+        setRollingCandidates(finalPicked);
+        const nowIso = new Date().toISOString();
+        const records: WonRecord[] = finalPicked.map((w) => ({
           prizeId: selectedPrize.id,
           prizeTitle: selectedPrize.title,
           sponsor: selectedPrize.sponsor,
-          winner: finalWinner,
-          drawnAt: new Date().toISOString(),
-        };
-        setLatestWinner(record);
-        setWinners((prev) => [record, ...prev]);
+          winner: w,
+          drawnAt: nowIso,
+        }));
+        setLatestBatch(records);
+        setWinners((prev) => [...records, ...prev]);
         setDrawing(false);
         if (soundOn) playFanfare();
       }
@@ -223,7 +234,6 @@ export default function AdminNewYear2570Page() {
       const XLSX = await import("xlsx");
       const wb = XLSX.utils.book_new();
 
-      // ชีต 1: ผู้ลงทะเบียนทั้งหมด
       const allRows = filtered.map((r) => [
         formatTicket(r.ticket_no),
         r.student_id || "",
@@ -244,7 +254,6 @@ export default function AdminNewYear2570Page() {
         "ผู้ลงทะเบียนทั้งหมด"
       );
 
-      // ชีต 2: สรุปผู้ได้รับรางวัลใหญ่
       if (winners.length > 0) {
         const winRows = [...winners].reverse().map((w, i) => [
           i + 1,
@@ -312,12 +321,24 @@ export default function AdminNewYear2570Page() {
       <section className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-rose-50 p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-rose-950">🎮 เกมสุ่มรางวัลใหญ่ (แยกตามระดับชั้น / ผู้บริหาร)</h2>
+            <h2 className="text-base font-extrabold text-rose-950">🎮 เกมสุ่มรางวัลใหญ่ (สุ่มเดี่ยว / สุ่มแบบกลุ่มหลายคน)</h2>
             <p className="text-xs text-slate-600">
-              เลือกรางวัลที่ต้องการสุ่ม แล้วกดปุ่มเปิดจอใหญ่เพื่อขึ้นโปรเจกเตอร์บนเวที
+              เลือกรางวัลและระบุจำนวนคนที่จะสุ่มต่อครั้ง แล้วกดเปิดจอใหญ่เพื่อขึ้นโปรเจกเตอร์บนเวที
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">
+              <span>สุ่มครั้งละ</span>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={drawCount}
+                onChange={(e) => setDrawCount(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
+                className="w-14 rounded-lg border border-slate-300 px-2 py-1 text-center text-xs font-extrabold text-rose-800"
+              />
+              <span>คน</span>
+            </label>
             <button
               type="button"
               onClick={() => setSoundOn((v) => !v)}
@@ -328,8 +349,8 @@ export default function AdminNewYear2570Page() {
             <button
               type="button"
               onClick={() => {
-                setRollingCandidate(null);
-                setLatestWinner(null);
+                setRollingCandidates([]);
+                setLatestBatch([]);
                 setStageOpen(true);
               }}
               style={{ backgroundColor: "#881337", color: "#ffffff" }}
@@ -503,21 +524,21 @@ export default function AdminNewYear2570Page() {
           className="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 text-white overflow-y-auto"
         >
           {/* แถบบน */}
-          <div className="flex w-full max-w-4xl flex-wrap items-center justify-between gap-3">
+          <div className="flex w-full max-w-5xl flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="text-2xl">🎉</span>
               <span className="text-sm font-extrabold tracking-wide text-amber-200">
                 สวัสดีปีใหม่ 2570 · โรงเรียนเชียงคำวิทยาคม
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <select
                 value={selectedPrizeId}
                 disabled={drawing}
                 onChange={(e) => {
                   setSelectedPrizeId(e.target.value);
-                  setRollingCandidate(null);
-                  setLatestWinner(null);
+                  setRollingCandidates([]);
+                  setLatestBatch([]);
                 }}
                 className="rounded-xl border border-white/30 bg-black/30 px-3 py-2 text-sm font-bold text-white"
               >
@@ -527,6 +548,32 @@ export default function AdminNewYear2570Page() {
                   </option>
                 ))}
               </select>
+              <div className="flex items-center gap-1 rounded-xl border border-white/30 bg-black/30 px-2.5 py-1.5 text-xs font-bold">
+                <span>จำนวน</span>
+                {[1, 2, 3, 4, 5, 10].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    disabled={drawing}
+                    onClick={() => setDrawCount(n)}
+                    className={`rounded-lg px-2 py-0.5 cursor-pointer ${
+                      drawCount === n ? "bg-amber-400 text-rose-950 font-black" : "bg-white/10 text-white hover:bg-white/20"
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  disabled={drawing}
+                  value={drawCount}
+                  onChange={(e) => setDrawCount(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
+                  className="ml-1 w-12 rounded-lg bg-white/90 px-1.5 py-0.5 text-center text-xs font-black text-slate-900"
+                />
+                <span>คน</span>
+              </div>
               <button
                 type="button"
                 disabled={drawing}
@@ -538,46 +585,77 @@ export default function AdminNewYear2570Page() {
             </div>
           </div>
 
-          {/* กลางจอ: กล่องลุ้นชื่อ */}
-          <div className="my-6 flex w-full max-w-3xl flex-col items-center text-center">
+          {/* กลางจอ: กล่องลุ้นชื่อ (รองรับทั้ง 1 คน และแบบกลุ่มหลายคน) */}
+          <div className="my-6 flex w-full max-w-5xl flex-col items-center text-center">
             <div className="rounded-full bg-amber-400/20 border border-amber-300/40 px-5 py-1.5 text-sm font-extrabold text-amber-200">
-              {selectedPrize.icon} {selectedPrize.title}
+              {selectedPrize.icon} {selectedPrize.title} · สุ่มครั้งละ {drawCount} คน
             </div>
             <p className="mt-2 text-xs text-rose-100/80">
               กลุ่มผู้มีสิทธิ์ในรอบนี้: {selectedPrize.gradeScope === "ALL" ? "ทุกระดับชั้น" : `นักเรียนชั้น ม.${selectedPrize.gradeScope}`} · เหลือในกองสุ่ม{" "}
               <strong>{eligiblePool.length.toLocaleString("th-TH")}</strong> คน
             </p>
 
-            <div className="mt-6 w-full rounded-3xl border-4 border-amber-300 bg-white px-6 py-10 text-slate-900 shadow-2xl">
-              {rollingCandidate ? (
+            <div className="mt-5 w-full rounded-3xl border-4 border-amber-300 bg-white px-5 py-8 text-slate-900 shadow-2xl">
+              {rollingCandidates.length === 1 ? (
                 <>
                   <div
                     style={{ color: "#881337" }}
                     className={`font-mono font-black tracking-wider tabular-nums transition-transform ${
-                      latestWinner ? "text-6xl sm:text-7xl scale-105" : "text-5xl sm:text-6xl opacity-80"
+                      latestBatch.length > 0 ? "text-6xl sm:text-7xl scale-105" : "text-5xl sm:text-6xl opacity-80"
                     }`}
                   >
-                    {formatTicket(rollingCandidate.ticket_no)}
+                    {formatTicket(rollingCandidates[0].ticket_no)}
                   </div>
                   <div className="mt-4 text-3xl sm:text-4xl font-black text-slate-900">
-                    {rollingCandidate.full_name}
+                    {rollingCandidates[0].full_name}
                   </div>
                   <div className="mt-2 text-lg sm:text-xl font-bold text-slate-600">
-                    {rollingCandidate.grade_level
-                      ? `ชั้น ม.${rollingCandidate.grade_level}/${rollingCandidate.classroom || "—"}`
-                      : rollingCandidate.user_email}
-                    {rollingCandidate.student_id ? ` · รหัส ${rollingCandidate.student_id}` : ""}
+                    {rollingCandidates[0].grade_level
+                      ? `ชั้น ม.${rollingCandidates[0].grade_level}/${rollingCandidates[0].classroom || "—"}`
+                      : rollingCandidates[0].user_email}
+                    {rollingCandidates[0].student_id ? ` · รหัส ${rollingCandidates[0].student_id}` : ""}
                   </div>
-                  {latestWinner && (
+                  {latestBatch.length > 0 && (
                     <div className="mt-4 inline-block rounded-full bg-emerald-100 px-4 py-1 text-sm font-extrabold text-emerald-800">
                       🎊 ขอแสดงความยินดีด้วยครับ! 🎊
                     </div>
                   )}
                 </>
+              ) : rollingCandidates.length > 1 ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {rollingCandidates.map((cand, i) => (
+                      <div
+                        key={`${cand.id}-${i}`}
+                        className={`rounded-2xl border-2 p-4 text-left transition ${
+                          latestBatch.length > 0
+                            ? "border-amber-400 bg-amber-50/50 shadow-xs"
+                            : "border-slate-200 bg-slate-50 opacity-85"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span style={{ color: "#881337" }} className="font-mono text-xl font-black">
+                            {formatTicket(cand.ticket_no)}
+                          </span>
+                          <span className="rounded-full bg-rose-100 px-2.5 py-0.5 text-xs font-extrabold text-rose-900">
+                            {cand.grade_level ? `ม.${cand.grade_level}/${cand.classroom || "—"}` : "—"}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 text-lg font-black text-slate-900 truncate">{cand.full_name}</div>
+                        <div className="text-xs text-slate-500">{cand.student_id || cand.user_email}</div>
+                      </div>
+                    ))}
+                  </div>
+                  {latestBatch.length > 0 && (
+                    <div className="inline-block rounded-full bg-emerald-100 px-5 py-1.5 text-sm font-extrabold text-emerald-800">
+                      🎊 ขอแสดงความยินดีกับผู้โชคดีทั้ง {latestBatch.length} คนครับ! 🎊
+                    </div>
+                  )}
+                </div>
               ) : (
                 <div className="py-8 text-slate-400">
                   <div className="text-5xl mb-3">🎁</div>
-                  <p className="text-xl font-extrabold text-slate-600">พร้อมสุ่มผู้โชคดีแล้ว</p>
+                  <p className="text-xl font-extrabold text-slate-600">พร้อมสุ่มผู้โชคดี ({drawCount} คน) แล้ว</p>
                   <p className="text-sm mt-1">กดปุ่มสีทองด้านล่างเพื่อเริ่มสุ่ม</p>
                 </div>
               )}
@@ -588,9 +666,13 @@ export default function AdminNewYear2570Page() {
               disabled={!eligiblePool.length || drawing}
               onClick={startLuckyDraw}
               style={{ background: "linear-gradient(135deg, #facc15 0%, #f59e0b 100%)", color: "#450a0a" }}
-              className="mt-8 rounded-full px-12 py-4 text-xl font-black shadow-xl transition hover:scale-105 active:scale-95 disabled:opacity-40 cursor-pointer"
+              className="mt-7 rounded-full px-12 py-4 text-xl font-black shadow-xl transition hover:scale-105 active:scale-95 disabled:opacity-40 cursor-pointer"
             >
-              {drawing ? "⏳ กำลังสุ่มชื่อ..." : eligiblePool.length ? "🎲 กดสุ่มผู้โชคดี!" : "ไม่มีผู้มีสิทธิ์ในกลุ่มนี้"}
+              {drawing
+                ? "⏳ กำลังสุ่มชื่อ..."
+                : eligiblePool.length
+                ? `🎲 กดสุ่มผู้โชคดี (${Math.min(drawCount, eligiblePool.length)} คน)!`
+                : "ไม่มีผู้มีสิทธิ์ในกลุ่มนี้"}
             </button>
           </div>
 
