@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
@@ -18,8 +18,67 @@ type Registrant = {
   registered_at: string;
 };
 
+type PrizeSlot = {
+  id: string;
+  title: string;
+  sponsor: string;
+  icon: string;
+  gradeScope: "ALL" | "1" | "2" | "3" | "4" | "5" | "6";
+};
+
+type WonRecord = {
+  prizeId: string;
+  prizeTitle: string;
+  sponsor: string;
+  winner: Registrant;
+  drawnAt: string;
+};
+
+const DEFAULT_PRIZES: PrizeSlot[] = [
+  { id: "bike-m1", title: "รถจักรยาน (ระดับชั้น ม.1)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "1" },
+  { id: "bike-m2", title: "รถจักรยาน (ระดับชั้น ม.2)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "2" },
+  { id: "bike-m3", title: "รถจักรยาน (ระดับชั้น ม.3)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "3" },
+  { id: "bike-m4", title: "รถจักรยาน (ระดับชั้น ม.4)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "4" },
+  { id: "bike-m5", title: "รถจักรยาน (ระดับชั้น ม.5)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "5" },
+  { id: "bike-m6", title: "รถจักรยาน (ระดับชั้น ม.6)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "6" },
+  { id: "exec-dir", title: "รางวัลพิเศษ ท่านผู้อำนวยการ", sponsor: "ผู้อำนวยการโรงเรียน", icon: "🏆", gradeScope: "ALL" },
+  { id: "exec-vp1", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (1)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
+  { id: "exec-vp2", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (2)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
+  { id: "exec-vp3", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (3)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
+  { id: "exec-vp4", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (4)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
+];
+
+const STORAGE_KEY = "ckw_newyear_2570_winners_v1";
+
 function formatTicket(n: number) {
   return "#" + String(n).padStart(4, "0");
+}
+
+function playTone(freq: number, durationMs: number, type: OscillatorType = "sine", volume = 0.08) {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    gain.gain.value = volume;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + durationMs / 1000);
+    window.setTimeout(() => void ctx.close(), durationMs + 60);
+  } catch {
+    /* ignore audio errors */
+  }
+}
+
+function playFanfare() {
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.forEach((f, idx) => {
+    window.setTimeout(() => playTone(f, 180, "triangle", 0.12), idx * 110);
+  });
 }
 
 export default function AdminNewYear2570Page() {
@@ -30,10 +89,40 @@ export default function AdminNewYear2570Page() {
   const [gradeFilter, setGradeFilter] = useState("");
   const [exporting, setExporting] = useState(false);
 
-  // ระบบสุ่มจับรางวัลบนหน้าจอ
-  const [winner, setWinner] = useState<Registrant | null>(null);
-  const [wonIds, setWonIds] = useState<number[]>([]);
+  // เกมสุ่มรางวัลใหญ่
+  const [prizes] = useState<PrizeSlot[]>(DEFAULT_PRIZES);
+  const [selectedPrizeId, setSelectedPrizeId] = useState<string>(DEFAULT_PRIZES[0].id);
+  const [winners, setWinners] = useState<WonRecord[]>([]);
+  const [stageOpen, setStageOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
   const [drawing, setDrawing] = useState(false);
+  const [rollingCandidate, setRollingCandidate] = useState<Registrant | null>(null);
+  const [latestWinner, setLatestWinner] = useState<WonRecord | null>(null);
+  const drawTimerRef = useRef<number | null>(null);
+
+  // โหลดประวัติผู้ได้รางวัลจาก localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) setWinners(JSON.parse(saved) as WonRecord[]);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(winners));
+    } catch {
+      /* ignore */
+    }
+  }, [winners]);
+
+  useEffect(() => {
+    return () => {
+      if (drawTimerRef.current) window.clearTimeout(drawTimerRef.current);
+    };
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -60,6 +149,22 @@ export default function AdminNewYear2570Page() {
     void load();
   }, [load]);
 
+  const wonRegistrantIds = useMemo(() => new Set(winners.map((w) => w.winner.id)), [winners]);
+  const selectedPrize = useMemo(
+    () => prizes.find((p) => p.id === selectedPrizeId) ?? prizes[0],
+    [prizes, selectedPrizeId]
+  );
+
+  const eligiblePool = useMemo(() => {
+    return items.filter((r) => {
+      if (wonRegistrantIds.has(r.id)) return false;
+      if (selectedPrize.gradeScope !== "ALL") {
+        return String(r.grade_level || "") === selectedPrize.gradeScope;
+      }
+      return true;
+    });
+  }, [items, wonRegistrantIds, selectedPrize]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((r) => {
@@ -71,27 +176,45 @@ export default function AdminNewYear2570Page() {
     });
   }, [items, search, gradeFilter]);
 
-  const remainingPool = useMemo(
-    () => items.filter((r) => !wonIds.includes(r.id)),
-    [items, wonIds]
-  );
-
-  function drawRandomWinner() {
-    if (!remainingPool.length || drawing) return;
+  function startLuckyDraw() {
+    if (!eligiblePool.length || drawing) return;
     setDrawing(true);
-    let ticks = 0;
-    const timer = window.setInterval(() => {
-      const preview = remainingPool[Math.floor(Math.random() * remainingPool.length)];
-      setWinner(preview);
-      ticks++;
-      if (ticks >= 18) {
-        window.clearInterval(timer);
-        const picked = remainingPool[Math.floor(Math.random() * remainingPool.length)];
-        setWinner(picked);
-        setWonIds((prev) => [...prev, picked.id]);
+    setLatestWinner(null);
+
+    const pool = [...eligiblePool];
+    const finalWinner = pool[Math.floor(Math.random() * pool.length)];
+    const totalSteps = 26;
+    let step = 0;
+
+    const tick = () => {
+      step++;
+      if (step < totalSteps) {
+        const preview = pool[Math.floor(Math.random() * pool.length)];
+        setRollingCandidate(preview);
+        if (soundOn) playTone(320 + step * 18, 45, "sine", 0.06);
+        const delay = 45 + Math.pow(step / totalSteps, 2.4) * 320;
+        drawTimerRef.current = window.setTimeout(tick, delay);
+      } else {
+        setRollingCandidate(finalWinner);
+        const record: WonRecord = {
+          prizeId: selectedPrize.id,
+          prizeTitle: selectedPrize.title,
+          sponsor: selectedPrize.sponsor,
+          winner: finalWinner,
+          drawnAt: new Date().toISOString(),
+        };
+        setLatestWinner(record);
+        setWinners((prev) => [record, ...prev]);
         setDrawing(false);
+        if (soundOn) playFanfare();
       }
-    }, 75);
+    };
+
+    tick();
+  }
+
+  function removeWinnerRecord(idx: number) {
+    setWinners((prev) => prev.filter((_, i) => i !== idx));
   }
 
   async function exportExcel() {
@@ -99,7 +222,9 @@ export default function AdminNewYear2570Page() {
     try {
       const XLSX = await import("xlsx");
       const wb = XLSX.utils.book_new();
-      const rows = filtered.map((r) => [
+
+      // ชีต 1: ผู้ลงทะเบียนทั้งหมด
+      const allRows = filtered.map((r) => [
         formatTicket(r.ticket_no),
         r.student_id || "",
         r.full_name,
@@ -114,10 +239,33 @@ export default function AdminNewYear2570Page() {
         wb,
         XLSX.utils.aoa_to_sheet([
           ["หมายเลขสิทธิ์", "รหัสนักเรียน", "ชื่อ–นามสกุล", "ระดับชั้น", "ห้อง", "เลขที่", "อีเมล", "คำอวยพร", "เวลาลงทะเบียน"],
-          ...rows,
+          ...allRows,
         ]),
-        "ผู้ลงทะเบียนปีใหม่2570"
+        "ผู้ลงทะเบียนทั้งหมด"
       );
+
+      // ชีต 2: สรุปผู้ได้รับรางวัลใหญ่
+      if (winners.length > 0) {
+        const winRows = [...winners].reverse().map((w, i) => [
+          i + 1,
+          w.prizeTitle,
+          w.sponsor,
+          formatTicket(w.winner.ticket_no),
+          w.winner.student_id || "",
+          w.winner.full_name,
+          w.winner.grade_level ? `ม.${w.winner.grade_level}/${w.winner.classroom || ""}` : "",
+          new Date(w.drawnAt).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" }),
+        ]);
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.aoa_to_sheet([
+            ["ลำดับ", "รางวัล", "ผู้มอบรางวัล", "หมายเลขสิทธิ์", "รหัสนักเรียน", "ชื่อผู้โชคดี", "ชั้น/ห้อง", "เวลาที่สุ่มได้"],
+            ...winRows,
+          ]),
+          "ผู้ได้รับรางวัลใหญ่"
+        );
+      }
+
       XLSX.writeFile(wb, "รายชื่อชิงรางวัล-สวัสดีปีใหม่-2570.xlsx");
     } finally {
       setExporting(false);
@@ -128,10 +276,10 @@ export default function AdminNewYear2570Page() {
     <div className="space-y-4 text-slate-900">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <div>
-          <h1 className="text-xl font-bold">🎉 รายชื่อลงทะเบียนชิงรางวัล สวัสดีปีใหม่ 2570</h1>
+          <h1 className="text-xl font-bold">🎉 จัดการกิจกรรมชิงรางวัล สวัสดีปีใหม่ 2570</h1>
           <p className="text-xs text-slate-500">
-            ลงทะเบียนแล้วทั้งหมด <strong>{items.length.toLocaleString("th-TH")}</strong> คน · เหลือในกองสุ่ม{" "}
-            <strong>{remainingPool.length.toLocaleString("th-TH")}</strong> คน
+            ผู้ลงทะเบียนทั้งหมด <strong>{items.length.toLocaleString("th-TH")}</strong> คน · สุ่มได้รางวัลแล้ว{" "}
+            <strong>{winners.length}</strong> รางวัล
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -152,7 +300,7 @@ export default function AdminNewYear2570Page() {
           <button
             type="button"
             onClick={() => void exportExcel()}
-            disabled={!filtered.length || exporting}
+            disabled={!items.length || exporting}
             className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-40 cursor-pointer"
           >
             {exporting ? "กำลังส่งออก…" : "📥 ส่งออก Excel"}
@@ -160,49 +308,115 @@ export default function AdminNewYear2570Page() {
         </div>
       </header>
 
-      {/* กล่องสุ่มจับรางวัลบนหน้าจอ */}
-      <section className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-rose-50 p-5 shadow-sm">
+      {/* โซนเกมสุ่มรางวัลใหญ่ */}
+      <section className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-rose-50 p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-rose-950">🎁 สุ่มจับรางวัลผู้โชคดี (ไม่ซ้ำคนเดิม)</h2>
-            <p className="text-xs text-slate-600">กดปุ่มเพื่อสุ่มจากผู้ลงทะเบียนที่ยังไม่ได้รับรางวัล</p>
+            <h2 className="text-base font-extrabold text-rose-950">🎮 เกมสุ่มรางวัลใหญ่ (แยกตามระดับชั้น / ผู้บริหาร)</h2>
+            <p className="text-xs text-slate-600">
+              เลือกรางวัลที่ต้องการสุ่ม แล้วกดปุ่มเปิดจอใหญ่เพื่อขึ้นโปรเจกเตอร์บนเวที
+            </p>
           </div>
-          <div className="flex gap-2">
-            {wonIds.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setWonIds([]);
-                  setWinner(null);
-                }}
-                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                รีเซ็ตประวัติสุ่ม ({wonIds.length})
-              </button>
-            )}
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={drawRandomWinner}
-              disabled={!remainingPool.length || drawing}
-              style={{ backgroundColor: "#881337", color: "#ffffff" }}
-              className="rounded-xl px-5 py-2.5 text-sm font-extrabold shadow-sm disabled:opacity-40 cursor-pointer"
+              onClick={() => setSoundOn((v) => !v)}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"
             >
-              {drawing ? "กำลังสุ่ม…" : "🎲 สุ่มผู้โชคดี"}
+              {soundOn ? "🔊 เสียง: เปิด" : "🔇 เสียง: ปิด"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRollingCandidate(null);
+                setLatestWinner(null);
+                setStageOpen(true);
+              }}
+              style={{ backgroundColor: "#881337", color: "#ffffff" }}
+              className="rounded-xl px-4 py-2 text-sm font-extrabold shadow-sm cursor-pointer hover:opacity-95"
+            >
+              🖥️ เปิดจอสุ่มรางวัลใหญ่
             </button>
           </div>
         </div>
 
-        {winner && (
-          <div className="mt-4 rounded-2xl border-2 border-amber-400 bg-white p-4 text-center shadow-sm">
-            <div style={{ color: "#881337" }} className="text-4xl font-black tabular-nums">
-              {formatTicket(winner.ticket_no)}
+        {/* ตัวเลือกรางวัล */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {prizes.map((p) => {
+            const wonForPrize = winners.filter((w) => w.prizeId === p.id);
+            const active = selectedPrizeId === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setSelectedPrizeId(p.id)}
+                className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-left transition cursor-pointer ${
+                  active
+                    ? "border-rose-600 bg-white ring-2 ring-rose-200 shadow-xs"
+                    : "border-amber-200/80 bg-white/80 hover:bg-white"
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-slate-900 truncate">
+                    {p.icon} {p.title}
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {p.gradeScope === "ALL" ? "สุ่มรวมทุกระดับชั้น" : `สุ่มเฉพาะ ม.${p.gradeScope}`}
+                  </div>
+                </div>
+                {wonForPrize.length > 0 ? (
+                  <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    ได้แล้ว {wonForPrize.length}
+                  </span>
+                ) : (
+                  <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+                    รอสุ่ม
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* รายชื่อผู้โชคดีที่สุ่มได้แล้ว */}
+        {winners.length > 0 && (
+          <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-extrabold text-rose-900">🏆 ทำเนียบผู้โชคดีที่สุ่มได้แล้ว ({winners.length} คน)</h3>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm("ล้างประวัติผู้โชคดีทั้งหมดเพื่อเริ่มสุ่มใหม่?")) setWinners([]);
+                }}
+                className="text-xs font-bold text-rose-700 hover:underline cursor-pointer"
+              >
+                ล้างประวัติทั้งหมด
+              </button>
             </div>
-            <div className="mt-1 text-lg font-extrabold text-slate-900">{winner.full_name}</div>
-            <div className="text-sm font-semibold text-slate-600">
-              {winner.grade_level ? `ชั้น ม.${winner.grade_level}/${winner.classroom || "—"}` : winner.user_email}
-              {winner.student_id ? ` · รหัส ${winner.student_id}` : ""}
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {winners.map((w, idx) => (
+                <div
+                  key={`${w.prizeId}-${w.winner.id}-${idx}`}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="font-bold text-rose-800 truncate">{w.prizeTitle}</div>
+                    <div className="font-semibold text-slate-900 truncate">
+                      {formatTicket(w.winner.ticket_no)} · {w.winner.full_name}{" "}
+                      {w.winner.grade_level ? `(ม.${w.winner.grade_level}/${w.winner.classroom || ""})` : ""}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeWinnerRecord(idx)}
+                    className="shrink-0 text-[11px] font-bold text-slate-400 hover:text-rose-700 cursor-pointer"
+                    title="ลบออกจากทำเนียบ (คืนสิทธิ์เข้ากองสุ่ม)"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
             </div>
-            {winner.wish_note && <p className="mt-1 text-xs text-rose-800">“{winner.wish_note}”</p>}
           </div>
         )}
       </section>
@@ -213,7 +427,7 @@ export default function AdminNewYear2570Page() {
         </div>
       )}
 
-      {/* ตัวกรองและตารางรายชื่อ */}
+      {/* ตัวกรองและตารางรายชื่อผู้ลงทะเบียน */}
       <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         <input
           value={search}
@@ -257,9 +471,9 @@ export default function AdminNewYear2570Page() {
                   <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50/70">
                     <td className="p-3 font-mono font-extrabold text-rose-800 whitespace-nowrap">
                       {formatTicket(r.ticket_no)}
-                      {wonIds.includes(r.id) && (
+                      {wonRegistrantIds.has(r.id) && (
                         <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900">
-                          ได้รางวัลแล้ว
+                          🏆 ได้รางวัลแล้ว
                         </span>
                       )}
                     </td>
@@ -281,6 +495,110 @@ export default function AdminNewYear2570Page() {
           </div>
         )}
       </div>
+
+      {/* โหมดจอใหญ่สำหรับขึ้นโปรเจกเตอร์บนเวที */}
+      {stageOpen && (
+        <div
+          style={{ background: "radial-gradient(circle at top, #9f1239 0%, #4c0519 60%, #1e1b4b 100%)" }}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 text-white overflow-y-auto"
+        >
+          {/* แถบบน */}
+          <div className="flex w-full max-w-4xl flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-2xl">🎉</span>
+              <span className="text-sm font-extrabold tracking-wide text-amber-200">
+                สวัสดีปีใหม่ 2570 · โรงเรียนเชียงคำวิทยาคม
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedPrizeId}
+                disabled={drawing}
+                onChange={(e) => {
+                  setSelectedPrizeId(e.target.value);
+                  setRollingCandidate(null);
+                  setLatestWinner(null);
+                }}
+                className="rounded-xl border border-white/30 bg-black/30 px-3 py-2 text-sm font-bold text-white"
+              >
+                {prizes.map((p) => (
+                  <option key={p.id} value={p.id} className="text-slate-900">
+                    {p.icon} {p.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={drawing}
+                onClick={() => setStageOpen(false)}
+                className="rounded-xl bg-white/15 px-3.5 py-2 text-sm font-bold hover:bg-white/25 cursor-pointer"
+              >
+                ✕ ปิดจอใหญ่
+              </button>
+            </div>
+          </div>
+
+          {/* กลางจอ: กล่องลุ้นชื่อ */}
+          <div className="my-6 flex w-full max-w-3xl flex-col items-center text-center">
+            <div className="rounded-full bg-amber-400/20 border border-amber-300/40 px-5 py-1.5 text-sm font-extrabold text-amber-200">
+              {selectedPrize.icon} {selectedPrize.title}
+            </div>
+            <p className="mt-2 text-xs text-rose-100/80">
+              กลุ่มผู้มีสิทธิ์ในรอบนี้: {selectedPrize.gradeScope === "ALL" ? "ทุกระดับชั้น" : `นักเรียนชั้น ม.${selectedPrize.gradeScope}`} · เหลือในกองสุ่ม{" "}
+              <strong>{eligiblePool.length.toLocaleString("th-TH")}</strong> คน
+            </p>
+
+            <div className="mt-6 w-full rounded-3xl border-4 border-amber-300 bg-white px-6 py-10 text-slate-900 shadow-2xl">
+              {rollingCandidate ? (
+                <>
+                  <div
+                    style={{ color: "#881337" }}
+                    className={`font-mono font-black tracking-wider tabular-nums transition-transform ${
+                      latestWinner ? "text-6xl sm:text-7xl scale-105" : "text-5xl sm:text-6xl opacity-80"
+                    }`}
+                  >
+                    {formatTicket(rollingCandidate.ticket_no)}
+                  </div>
+                  <div className="mt-4 text-3xl sm:text-4xl font-black text-slate-900">
+                    {rollingCandidate.full_name}
+                  </div>
+                  <div className="mt-2 text-lg sm:text-xl font-bold text-slate-600">
+                    {rollingCandidate.grade_level
+                      ? `ชั้น ม.${rollingCandidate.grade_level}/${rollingCandidate.classroom || "—"}`
+                      : rollingCandidate.user_email}
+                    {rollingCandidate.student_id ? ` · รหัส ${rollingCandidate.student_id}` : ""}
+                  </div>
+                  {latestWinner && (
+                    <div className="mt-4 inline-block rounded-full bg-emerald-100 px-4 py-1 text-sm font-extrabold text-emerald-800">
+                      🎊 ขอแสดงความยินดีด้วยครับ! 🎊
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="py-8 text-slate-400">
+                  <div className="text-5xl mb-3">🎁</div>
+                  <p className="text-xl font-extrabold text-slate-600">พร้อมสุ่มผู้โชคดีแล้ว</p>
+                  <p className="text-sm mt-1">กดปุ่มสีทองด้านล่างเพื่อเริ่มสุ่ม</p>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={!eligiblePool.length || drawing}
+              onClick={startLuckyDraw}
+              style={{ background: "linear-gradient(135deg, #facc15 0%, #f59e0b 100%)", color: "#450a0a" }}
+              className="mt-8 rounded-full px-12 py-4 text-xl font-black shadow-xl transition hover:scale-105 active:scale-95 disabled:opacity-40 cursor-pointer"
+            >
+              {drawing ? "⏳ กำลังสุ่มชื่อ..." : eligiblePool.length ? "🎲 กดสุ่มผู้โชคดี!" : "ไม่มีผู้มีสิทธิ์ในกลุ่มนี้"}
+            </button>
+          </div>
+
+          <div className="text-xs text-rose-200/70">
+            ระบบล็อกสิทธิ์ 1 คน 1 รางวัลอัตโนมัติ · ผู้ได้รางวัลแล้วจะไม่ถูกสุ่มซ้ำ
+          </div>
+        </div>
+      )}
     </div>
   );
 }
