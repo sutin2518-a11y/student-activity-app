@@ -717,6 +717,7 @@ export default function CkwActivityPage() {
   const [period, setPeriod] = useState("");
   const [signingOut, setSigningOut] = useState(false);
   const installRef = useRef<InstallPromptEvent | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [annLoading, setAnnLoading] = useState(false);
@@ -724,6 +725,7 @@ export default function CkwActivityPage() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
   const [savingAnn, setSavingAnn] = useState(false);
+  const [uploadingImg, setUploadingImg] = useState(false);
   const [annError, setAnnError] = useState("");
   const [fTitle, setFTitle] = useState("");
   const [fCategory, setFCategory] = useState<"EVENT" | "NEWS">("EVENT");
@@ -877,6 +879,7 @@ export default function CkwActivityPage() {
     setFDetail("");
     setFImage("");
     setAnnError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }
 
   function startEditAnnouncement(item: Announcement) {
@@ -890,15 +893,59 @@ export default function CkwActivityPage() {
     setFDetail(cleanDetail);
     setFImage(item.image_url ?? "");
     setAnnError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
     setShowAddForm(true);
     setTimeout(() => {
       document.getElementById("ckw-announcements")?.scrollIntoView({ behavior: "smooth" });
     }, 40);
   }
 
+  async function handleUploadCoverImage(file: File | null) {
+    if (!file || uploadingImg) return;
+    setAnnError("");
+
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+      setAnnError("รองรับเฉพาะไฟล์รูปภาพ JPG, PNG, WebP หรือ GIF เท่านั้น");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAnnError("ขนาดรูปภาพต้องไม่เกิน 5 MB");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
+    setUploadingImg(true);
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) throw new Error("กรุณาเข้าสู่ระบบใหม่");
+
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await fetch("/api/ckw-activity/announcements/upload", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        body: formData,
+      });
+      const body = (await res.json().catch(() => null)) as { url?: string; error?: string } | null;
+      if (!res.ok || !body?.url) {
+        throw new Error(body?.error || "อัปโหลดรูปภาพไม่สำเร็จ");
+      }
+      setFImage(body.url);
+    } catch (err) {
+      setAnnError(err instanceof Error ? err.message : "อัปโหลดรูปภาพไม่สำเร็จ");
+    } finally {
+      setUploadingImg(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
   async function handleSaveAnnouncement(e: FormEvent) {
     e.preventDefault();
-    if (savingAnn || !fTitle.trim()) return;
+    if (savingAnn || uploadingImg || !fTitle.trim()) return;
     setSavingAnn(true);
     setAnnError("");
     try {
@@ -1838,24 +1885,112 @@ export default function CkwActivityPage() {
                               fontSize: "12px",
                             }}
                           />
-                          <input
-                            value={fImage}
-                            onChange={(e) => setFImage(e.target.value)}
-                            placeholder="ลิงก์ภาพปก https://... (เว้นว่างจะใช้ภาพโรงเรียน)"
+
+                          {/* อัปโหลดรูปภาพปกประกาศ */}
+                          <div
                             style={{
-                              borderRadius: "10px",
-                              border: "1px solid #fda4af",
-                              background: "#fff",
+                              borderRadius: "12px",
+                              border: "1px dashed #fda4af",
+                              background: "#ffffff",
                               padding: "8px 10px",
-                              fontSize: "12px",
+                              display: "flex",
+                              flexDirection: "column",
+                              gap: "8px",
                             }}
-                          />
+                          >
+                            <input
+                              ref={fileInputRef}
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp,image/gif"
+                              disabled={uploadingImg || savingAnn}
+                              onChange={(e) => void handleUploadCoverImage(e.target.files?.[0] ?? null)}
+                              style={{ display: "none" }}
+                            />
+                            {fImage ? (
+                              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={fImage}
+                                  alt="ตัวอย่างภาพปก"
+                                  style={{
+                                    width: "76px",
+                                    height: "54px",
+                                    objectFit: "cover",
+                                    borderRadius: "8px",
+                                    border: "1px solid #e2e8f0",
+                                    flexShrink: 0,
+                                  }}
+                                />
+                                <div style={{ flex: 1, display: "flex", flexWrap: "wrap", gap: "6px" }}>
+                                  <button
+                                    type="button"
+                                    disabled={uploadingImg || savingAnn}
+                                    onClick={() => fileInputRef.current?.click()}
+                                    style={{
+                                      borderRadius: "8px",
+                                      border: "1px solid #fda4af",
+                                      background: "#fff1f2",
+                                      color: "#9f1239",
+                                      padding: "5px 10px",
+                                      fontSize: "11px",
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    {uploadingImg ? "⏳ กำลังอัปโหลด…" : "📷 เปลี่ยนรูปปก"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={uploadingImg || savingAnn}
+                                    onClick={() => setFImage("")}
+                                    style={{
+                                      borderRadius: "8px",
+                                      border: "1px solid #e2e8f0",
+                                      background: "#f8fafc",
+                                      color: "#475569",
+                                      padding: "5px 10px",
+                                      fontSize: "11px",
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    🗑️ ลบรูป
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={uploadingImg || savingAnn}
+                                onClick={() => fileInputRef.current?.click()}
+                                style={{
+                                  width: "100%",
+                                  borderRadius: "10px",
+                                  border: "none",
+                                  background: "#fff1f2",
+                                  color: "#9f1239",
+                                  padding: "8px 10px",
+                                  fontSize: "12px",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  gap: "6px",
+                                  opacity: uploadingImg ? 0.6 : 1,
+                                }}
+                              >
+                                <span>{uploadingImg ? "⏳ กำลังอัปโหลดรูปภาพ…" : "📷 อัปโหลดรูปภาพปก (ไม่บังคับ · สูงสุด 5 MB)"}</span>
+                              </button>
+                            )}
+                          </div>
+
                           {annError && (
                             <p style={{ margin: 0, fontSize: "11px", color: "#be123c", fontWeight: 700 }}>{annError}</p>
                           )}
                           <button
                             type="submit"
-                            disabled={savingAnn || !fTitle.trim()}
+                            disabled={savingAnn || uploadingImg || !fTitle.trim()}
                             style={{
                               borderRadius: "12px",
                               border: "none",
@@ -1866,7 +2001,7 @@ export default function CkwActivityPage() {
                               padding: "9px",
                               fontSize: "12px",
                               fontWeight: 800,
-                              opacity: savingAnn ? 0.6 : 1,
+                              opacity: savingAnn || uploadingImg ? 0.6 : 1,
                               cursor: "pointer",
                             }}
                           >
