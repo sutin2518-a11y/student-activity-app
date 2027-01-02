@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { supabase } from "@/lib/supabase";
@@ -9,12 +9,88 @@ import { useSaHome } from "@/hooks/useSaHome";
 import { useSaActivityStats } from "@/hooks/useSaActivityStats";
 import RegistrationQuickLinks from "@/components/student/RegistrationQuickLinks";
 
+type HomeAnnouncement = {
+  id: string;
+  title: string;
+  category: "EVENT" | "NEWS";
+  event_date: string | null;
+  location: string | null;
+  detail: string | null;
+  image_url: string | null;
+  created_by: string | null;
+  created_at: string;
+};
+
+const THAI_MONTHS_SHORT = [
+  "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+  "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+];
+
+function parseDetailWithEndDate(rawDetail: string | null): { endDate: string | null; cleanDetail: string } {
+  if (!rawDetail) return { endDate: null, cleanDetail: "" };
+  const match = rawDetail.match(/^\[END:(\d{4}-\d{2}-\d{2})\]\s*/);
+  if (!match) return { endDate: null, cleanDetail: rawDetail };
+  return { endDate: match[1], cleanDetail: rawDetail.slice(match[0].length) };
+}
+
+function formatThaiDateShort(isoDate: string | null, fallbackIso?: string): string {
+  if (isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
+    const [y, m, d] = isoDate.split("-").map(Number);
+    return `${d} ${THAI_MONTHS_SHORT[m - 1] ?? ""} ${y + 543}`;
+  }
+  if (fallbackIso) {
+    const dt = new Date(fallbackIso);
+    if (Number.isFinite(dt.getTime())) {
+      return dt.toLocaleDateString("th-TH", {
+        timeZone: "Asia/Bangkok",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
+    }
+  }
+  return "";
+}
+
+function formatThaiDateRange(startStr: string | null, endStr: string | null): string {
+  if (!startStr || !/^\d{4}-\d{2}-\d{2}$/.test(startStr)) return "";
+  const [sy, sm, sd] = startStr.split("-").map(Number);
+  if (!endStr || !/^\d{4}-\d{2}-\d{2}$/.test(endStr) || endStr <= startStr) {
+    return `${sd} ${THAI_MONTHS_SHORT[sm - 1] ?? ""} ${sy + 543}`;
+  }
+  const [ey, em, ed] = endStr.split("-").map(Number);
+  if (sy === ey && sm === em) {
+    return `${sd}–${ed} ${THAI_MONTHS_SHORT[sm - 1] ?? ""} ${sy + 543}`;
+  }
+  if (sy === ey) {
+    return `${sd} ${THAI_MONTHS_SHORT[sm - 1] ?? ""}–${ed} ${THAI_MONTHS_SHORT[em - 1] ?? ""} ${sy + 543}`;
+  }
+  return `${sd} ${THAI_MONTHS_SHORT[sm - 1] ?? ""} ${sy + 543}–${ed} ${THAI_MONTHS_SHORT[em - 1] ?? ""} ${ey + 543}`;
+}
+
+function splitCalendarBadge(startStr: string | null, fallbackIso: string): { day: string; month: string } {
+  if (startStr && /^\d{4}-\d{2}-\d{2}$/.test(startStr)) {
+    const [, m, d] = startStr.split("-").map(Number);
+    return { day: String(d), month: THAI_MONTHS_SHORT[m - 1] ?? "" };
+  }
+  const dt = new Date(fallbackIso);
+  if (Number.isFinite(dt.getTime())) {
+    const bkk = new Date(dt.toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+    return { day: String(bkk.getDate()), month: THAI_MONTHS_SHORT[bkk.getMonth()] ?? "" };
+  }
+  return { day: "—", month: "" };
+}
+
 export default function HomePage() {
   const { account, total, refresh, asOf, stale } = useSaHome();
   const [preview, setPreview] = useState<Role>("student");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [announcements, setAnnouncements] = useState<HomeAnnouncement[]>([]);
+  const [annLoading, setAnnLoading] = useState(true);
+  const [activeItem, setActiveItem] = useState<HomeAnnouncement | null>(null);
+
   const role = account?.role || preview;
   const { stats: activityStats, loading: statsLoading, retry: retryStats } = useSaActivityStats(account?.role === "admin");
   const portal = account?.role ? destinations[account.role] : account?.sports ? "/group-sports" : "/login";
@@ -32,6 +108,31 @@ export default function HomePage() {
       ? { key: "guidance", title: "งานแนะแนว", image: "guidance", icon: "🧭", bg: "bg-amber-700", text: "text-amber-700", action: "อยู่ระหว่างเตรียมระบบ", href: "/student/guidance" }
       : { key: "portal", title: "ห้องเรียนของฉัน", image: "guidance", icon: "🏫", bg: "bg-amber-700", text: "text-amber-700", action: "ดูรายชื่อนักเรียนในที่ปรึกษา", href: account?.role ? "/teacher/my-class" : "/login?activity=teacher.my-class" };
   const items = [...cards, extra];
+
+  // ดึงข่าวประชาสัมพันธ์และปฏิทินกิจกรรมจริงจากระบบเดียวกับหน้าแอปฯ (/ckw-activity)
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/ckw-activity/announcements", { cache: "no-store" });
+        if (!res.ok) return;
+        const body = (await res.json().catch(() => null)) as { items?: HomeAnnouncement[] } | null;
+        if (alive && Array.isArray(body?.items)) {
+          setAnnouncements(body.items);
+        }
+      } catch {
+        /* ignore */
+      } finally {
+        if (alive) setAnnLoading(false);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const newsItems = announcements.filter((a) => a.category === "NEWS").slice(0, 6);
+  const eventItems = announcements.filter((a) => a.category === "EVENT").slice(0, 6);
 
   function describeAdminActivity(key: string): [string, string] {
     if (!activityStats) {
@@ -101,8 +202,6 @@ export default function HomePage() {
     </div>
   );
 
-  // includeExtras = true สำหรับเมนู 3 ขีด (☰) ที่มี นศท. และกีฬากลุ่มครบ
-  // includeExtras = false สำหรับแถบหัวเว็บแนวนอน (ไม่แสดง นศท. และกีฬากลุ่ม)
   const renderMenu = (includeExtras: boolean) => (
     <>
       <Link href="/" onClick={() => setOpen(false)} className="rounded-lg bg-red-800 px-4 py-2 text-white">
@@ -244,7 +343,7 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* ปุ่มลัดลงทะเบียนชุมนุม และเครื่องแบบ ม.1 หญิง (แสดงเฉพาะมุมมองนักเรียน) */}
+        {/* ปุ่มลัดลงทะเบียนชุมนุม เครื่องแบบ ม.1 หญิง และกิจกรรมพิเศษ (แสดงเฉพาะมุมมองนักเรียน) */}
         {role === "student" && <RegistrationQuickLinks />}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -294,34 +393,50 @@ export default function HomePage() {
           })}
         </div>
 
-        {/* 📰 2. คอลัมน์ด้านล่าง 3 ส่วน */}
+        {/* 📰 2. คอลัมน์ด้านล่าง 3 ส่วน (ซิงก์จริงกับระบบประกาศของหน้าแอปฯ) */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-2">
-          {/* ข่าวประชาสัมพันธ์ */}
+          {/* กระดานประชาสัมพันธ์ */}
           <div id="news" className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
             <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
               <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                <span className="text-red-600 text-xl">📢</span> กระดานประชาสัมพันธ์ (ตัวอย่าง)
+                <span className="text-red-600 text-xl">📢</span> กระดานประชาสัมพันธ์
               </h3>
-              <a href="#news" className="text-xs text-blue-600 font-semibold hover:underline">
-                ดูทั้งหมด ➔
-              </a>
+              {role === "admin" ? (
+                <Link href="/ckw-activity#ckw-announcements" className="text-xs text-rose-700 font-bold hover:underline">
+                  + จัดการประกาศ
+                </Link>
+              ) : (
+                <Link href="/ckw-activity#ckw-announcements" className="text-xs text-blue-600 font-semibold hover:underline">
+                  ดูทั้งหมด ➔
+                </Link>
+              )}
             </div>
             <div className="space-y-3">
-              {[
-                { type: "ประกาศ", color: "bg-red-600", text: "กำหนดการรับสมัครกิจกรรมชุมนุม ปีการศึกษา 2569", date: "12 ม.ค. 2569" },
-                { type: "ข่าวสาร", color: "bg-blue-500", text: 'กิจกรรมจิตอาสา "เชียงคำสะอาด เมืองน่าอยู่"', date: "10 ม.ค. 2569" },
-                { type: "ประชาสัมพันธ์", color: "bg-emerald-500", text: "เปิดรับสมัครชมรมดนตรีสากล", date: "8 ม.ค. 2569" },
-                { type: "ประกาศ", color: "bg-red-600", text: "กำหนดการเข้าค่ายลูกเสือ - เนตรนารี ประจำปี 2569", date: "5 ม.ค. 2569" },
-                { type: "ข่าวสาร", color: "bg-orange-500", text: "แนะแนวการศึกษาต่อระดับอุดมศึกษา", date: "3 ม.ค. 2569" },
-              ].map((news, i) => (
-                <div key={i} className="flex gap-3 items-center pb-2 border-b border-slate-50 last:border-0 last:pb-0">
-                  <span className={`px-2 py-1 rounded-md text-[10px] font-bold text-white w-20 text-center shrink-0 ${news.color}`}>
-                    {news.type}
-                  </span>
-                  <p className="text-xs text-slate-700 hover:text-red-600 cursor-pointer flex-1 truncate">{news.text}</p>
-                  <span className="text-[9px] text-slate-400 shrink-0">{news.date}</span>
-                </div>
-              ))}
+              {annLoading ? (
+                <p className="py-6 text-center text-xs text-slate-400">กำลังโหลดข่าวประชาสัมพันธ์…</p>
+              ) : newsItems.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-400">ยังไม่มีข่าวประชาสัมพันธ์ในขณะนี้</p>
+              ) : (
+                newsItems.map((news) => {
+                  const dateLabel = formatThaiDateShort(news.event_date, news.created_at);
+                  return (
+                    <button
+                      type="button"
+                      key={news.id}
+                      onClick={() => setActiveItem(news)}
+                      className="flex w-full gap-3 items-center pb-2 border-b border-slate-50 last:border-0 last:pb-0 text-left cursor-pointer group"
+                    >
+                      <span className="px-2 py-1 rounded-md text-[10px] font-bold text-white w-16 text-center shrink-0 bg-rose-700">
+                        ประกาศ
+                      </span>
+                      <p className="text-xs text-slate-700 group-hover:text-red-600 flex-1 truncate font-medium">
+                        {news.title}
+                      </p>
+                      <span className="text-[10px] text-slate-400 shrink-0">{dateLabel}</span>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -329,32 +444,53 @@ export default function HomePage() {
           <div id="calendar" className="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
             <div className="flex justify-between items-center mb-4 border-b border-slate-100 pb-2">
               <h3 className="font-bold text-slate-800 text-base flex items-center gap-2">
-                <span className="text-red-600 text-xl">📅</span> ปฏิทินกิจกรรม (ตัวอย่าง)
+                <span className="text-red-600 text-xl">📅</span> ปฏิทินกิจกรรม
               </h3>
-              <a href="#calendar" className="text-xs text-blue-600 font-semibold hover:underline">
-                ดูทั้งหมด ➔
-              </a>
+              {role === "admin" ? (
+                <Link href="/ckw-activity#ckw-announcements" className="text-xs text-rose-700 font-bold hover:underline">
+                  + จัดการปฏิทิน
+                </Link>
+              ) : (
+                <Link href="/ckw-activity#ckw-announcements" className="text-xs text-blue-600 font-semibold hover:underline">
+                  ดูทั้งหมด ➔
+                </Link>
+              )}
             </div>
             <div className="space-y-3">
-              {[
-                { day: "15", m: "ม.ค.", title: "อบรมแกนนำสภานักเรียน", loc: "หอประชุมโรงเรียน" },
-                { day: "20", m: "ม.ค.", title: "กิจกรรมจิตอาสาพัฒนาชุมชน", loc: "ชุมชนในอำเภอเชียงคำ" },
-                { day: "28", m: "ม.ค.", title: "การประชุมคณะกรรมการชุมนุม", loc: "ห้องประชุม 1" },
-                { day: "5", m: "ก.พ.", title: "แนะแนวศึกษาต่อ ม.6", loc: "หอประชุมโรงเรียน" },
-              ].map((cal, i) => (
-                <div key={i} className="flex gap-4 items-center pb-2 border-b border-slate-50 last:border-0 last:pb-0">
-                  <div className="text-center shrink-0">
-                    <p className="text-lg font-black text-red-600 leading-none">{cal.day}</p>
-                    <p className="text-[10px] text-slate-500 font-bold">{cal.m}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-700">{cal.title}</p>
-                    <p className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
-                      <span className="text-blue-500">📍</span> {cal.loc}
-                    </p>
-                  </div>
-                </div>
-              ))}
+              {annLoading ? (
+                <p className="py-6 text-center text-xs text-slate-400">กำลังโหลดปฏิทินกิจกรรม…</p>
+              ) : eventItems.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-400">ยังไม่มีกำหนดการกิจกรรมในขณะนี้</p>
+              ) : (
+                eventItems.map((ev) => {
+                  const { endDate } = parseDetailWithEndDate(ev.detail);
+                  const badge = splitCalendarBadge(ev.event_date, ev.created_at);
+                  const rangeLabel = formatThaiDateRange(ev.event_date, endDate);
+                  return (
+                    <button
+                      type="button"
+                      key={ev.id}
+                      onClick={() => setActiveItem(ev)}
+                      className="flex w-full gap-4 items-center pb-2 border-b border-slate-50 last:border-0 last:pb-0 text-left cursor-pointer group"
+                    >
+                      <div className="text-center shrink-0 w-9">
+                        <p className="text-lg font-black text-red-600 leading-none">{badge.day}</p>
+                        <p className="text-[10px] text-slate-500 font-bold">{badge.month}</p>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-bold text-slate-700 group-hover:text-red-600 truncate">
+                          {ev.title}
+                        </p>
+                        <p className="text-[10px] text-slate-400 flex flex-wrap items-center gap-1 mt-0.5">
+                          {ev.location && <span>📍 {ev.location}</span>}
+                          {ev.location && rangeLabel && <span>·</span>}
+                          {rangeLabel && <span>{rangeLabel}</span>}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -388,6 +524,62 @@ export default function HomePage() {
           </div>
         </div>
       </main>
+
+      {/* ป๊อปอัปแสดงรายละเอียดประกาศ / ปฏิทิน */}
+      {activeItem && (() => {
+        const { endDate, cleanDetail } = parseDetailWithEndDate(activeItem.detail);
+        const dateRange = formatThaiDateRange(activeItem.event_date, endDate) || formatThaiDateShort(null, activeItem.created_at);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setActiveItem(null)}
+          >
+            <div
+              className="w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    activeItem.category === "EVENT"
+                      ? "bg-blue-100 text-blue-800"
+                      : "bg-rose-100 text-rose-800"
+                  }`}
+                >
+                  {activeItem.category === "EVENT" ? "📅 ปฏิทินกิจกรรม" : "📢 ข่าวประชาสัมพันธ์"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveItem(null)}
+                  className="rounded-lg px-2 py-0.5 text-sm font-bold text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+              {activeItem.image_url && (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={activeItem.image_url}
+                  alt={activeItem.title}
+                  className="w-full max-h-56 rounded-xl object-cover border border-slate-100"
+                />
+              )}
+              <h3 className="text-lg font-extrabold text-slate-900">{activeItem.title}</h3>
+              <div className="flex flex-wrap gap-3 text-xs text-slate-600">
+                {dateRange && <span>📅 {dateRange}</span>}
+                {activeItem.location && <span>📍 {activeItem.location}</span>}
+              </div>
+              {cleanDetail && (
+                <p className="whitespace-pre-line rounded-xl bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
+                  {cleanDetail}
+                </p>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 🛑 Footer */}
       <div className="mt-10 bg-red-800 text-white py-3 px-4 text-center text-xs font-medium flex flex-col md:flex-row justify-between items-center max-w-7xl mx-auto rounded-t-xl opacity-90">

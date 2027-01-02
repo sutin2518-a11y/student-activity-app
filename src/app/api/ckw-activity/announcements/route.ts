@@ -3,7 +3,8 @@ import { createClient } from "@supabase/supabase-js";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
+const SUPABASE_SERVICE_ROLE_KEY =
+  process.env.SUPABASE_SECRET_KEY ?? process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 
 function extractToken(req: NextRequest): string {
   const auth = req.headers.get("authorization") ?? "";
@@ -23,7 +24,7 @@ function getDbClient(token: string, useServiceRole: boolean) {
     });
   }
   return createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
+    ...(token ? { global: { headers: { Authorization: `Bearer ${token}` } } } : {}),
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
@@ -63,12 +64,10 @@ async function verifyAdmin(req: NextRequest, token: string): Promise<{ ok: boole
   return { ok: false, name: "" };
 }
 
+// เปิดอ่านประกาศและปฏิทินแบบสาธารณะ เพื่อให้แสดงผลตรงกันทั้งหน้าหลัก (/) และแอปฯ (/ckw-activity)
 export async function GET(req: NextRequest) {
   try {
     const token = extractToken(req);
-    if (!token) {
-      return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
-    }
     const db = getDbClient(token, Boolean(SUPABASE_SERVICE_ROLE_KEY));
     const { data, error } = await db
       .from("ckw_announcements")
@@ -81,7 +80,10 @@ export async function GET(req: NextRequest) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
-    return NextResponse.json({ items: data ?? [] });
+    return NextResponse.json(
+      { items: data ?? [] },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "โหลดประกาศไม่สำเร็จ" },
