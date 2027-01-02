@@ -32,7 +32,6 @@ const menuGroups: MenuGroup[] = [
       { icon: "📋", title: "เช็คชื่อเครื่องแบบ", href: "/teacher/uniform" },
       { icon: "🔎", title: "ตรวจสอบกิจกรรมจิตอาสา", href: "/teacher/volunteer" },
       { icon: "📝", title: "จัดการลิงก์ลงทะเบียนกิจกรรม", href: "/admin/registration-links" },
-      { icon: "📝", title: "จัดการลิงก์ลงทะเบียนกิจกรรม", href: "/admin/registration-links" },
       { icon: "🎉", title: "สุ่มรางวัล สวัสดีปีใหม่ 2570", href: "/admin/events/newyear-2570" },
 
     ],
