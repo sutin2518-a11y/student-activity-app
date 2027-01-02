@@ -73,8 +73,8 @@ async function authenticate(req: NextRequest) {
 type DbClient = Extract<Awaited<ReturnType<typeof authenticate>>, { db: unknown }>["db"];
 
 function cleanGrade(v: unknown): string | null {
-  const s = String(v ?? "").trim().replace(/^ม\.?\s*/, "");
-  return s || null;
+  const digits = String(v ?? "").trim().replace(/^ม\.?\s*/, "").replace(/\D/g, "");
+  return digits || null;
 }
 
 function cleanText(v: unknown): string | null {
@@ -98,6 +98,50 @@ function extractStudentInfo(stu: AnyRow, fallbackName: string) {
   };
 }
 
+// ค้นหานักเรียนแบบรองรับทั้งคอลัมน์ student_id, student_code และ email
+async function findStudentRow(db: DbClient, code: string, email: string): Promise<AnyRow | null> {
+  const columns: [string, string][] = [];
+  if (/^\d{4,10}$/.test(code)) {
+    columns.push(["student_id", code], ["student_code", code]);
+  }
+  if (email) {
+    columns.push(["email", email]);
+  }
+  for (const [col, val] of columns) {
+    const { data, error } = await db
+      .from("student_database")
+      .select("*")
+      .eq(col, val)
+      .limit(1)
+      .maybeSingle();
+    if (!error && data) return data as AnyRow;
+  }
+  return null;
+}
+
+async function batchFindStudents(db: DbClient, codes: string[]): Promise<Map<string, AnyRow>> {
+  const map = new Map<string, AnyRow>();
+  if (!codes.length) return map;
+
+  for (const col of ["student_id", "student_code"] as const) {
+    let matchedAny = false;
+    for (let i = 0; i < codes.length; i += 200) {
+      const chunk = codes.slice(i, i + 200);
+      const { data, error } = await db.from("student_database").select("*").in(col, chunk);
+      if (error) break;
+      for (const s of (data ?? []) as AnyRow[]) {
+        const key = cleanText(s[col]);
+        if (key) {
+          map.set(key, s);
+          matchedAny = true;
+        }
+      }
+    }
+    if (matchedAny) break;
+  }
+  return map;
+}
+
 async function resolvePerson(
   db: DbClient,
   email: string,
@@ -105,19 +149,8 @@ async function resolvePerson(
   fallbackName: string
 ) {
   const prefix = email.split("@")[0] || "";
-  if (/^\d{4,10}$/.test(prefix)) {
-    const { data: rawStu } = await db
-      .from("student_database")
-      .select("*")
-      .eq("student_id", prefix)
-      .order("is_active", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-
-    if (rawStu) {
-      return extractStudentInfo(rawStu as AnyRow, fallbackName);
-    }
-  }
+  const stu = await findStudentRow(db, prefix, email);
+  if (stu) return extractStudentInfo(stu, fallbackName);
 
   return {
     student_id: /^\d{4,10}$/.test(prefix) ? prefix : null,
@@ -139,7 +172,6 @@ async function checkWindowStatus(db: DbClient) {
     .maybeSingle();
 
   const data = rawData as WindowRow | null;
-
   if (!data) return { isOpen: true, reason: "", startsAt: null, endsAt: null };
   if (!data.is_active) {
     return { isOpen: false, reason: "ระบบยังไม่เปิดรับลงทะเบียนในขณะนี้", startsAt: data.starts_at, endsAt: data.ends_at };
@@ -182,8 +214,8 @@ export async function GET(req: NextRequest) {
         if (page.length < pageSize) break;
       }
 
-      // เติมชั้น/ห้องอัตโนมัติให้รายการที่ยังไม่มีข้อมูลชั้น/ห้อง (เช่น ที่ลงทะเบียนไว้ก่อนหน้า)
-      const missingIds = [
+      // เติมชั้น/ห้องให้อัตโนมัติทั้งในผลลัพธ์และบันทึกกลับลงฐานข้อมูล
+      const missingCodes = [
         ...new Set(
           rows
             .filter((r) => !r.grade_level || !r.classroom)
@@ -192,19 +224,9 @@ export async function GET(req: NextRequest) {
         ),
       ];
 
-      if (missingIds.length > 0) {
-        const stuMap = new Map<string, AnyRow>();
-        for (let i = 0; i < missingIds.length; i += 200) {
-          const chunk = missingIds.slice(i, i + 200);
-          const { data: stuRows } = await auth.db
-            .from("student_database")
-            .select("*")
-            .in("student_id", chunk);
-          for (const s of (stuRows ?? []) as AnyRow[]) {
-            const key = cleanText(s.student_id);
-            if (key) stuMap.set(key, s);
-          }
-        }
+      if (missingCodes.length > 0) {
+        const stuMap = await batchFindStudents(auth.db, missingCodes);
+        const updates: PromiseLike<unknown>[] = [];
 
         for (const r of rows) {
           if (!r.grade_level || !r.classroom) {
@@ -216,9 +238,24 @@ export async function GET(req: NextRequest) {
               r.grade_level = info.grade_level ?? r.grade_level;
               r.classroom = info.classroom ?? r.classroom;
               r.student_number = info.student_number ?? r.student_number;
+
+              if (info.grade_level || info.classroom) {
+                updates.push(
+                  auth.db
+                    .from("sa57_event_registrations")
+                    .update({
+                      student_id: r.student_id,
+                      grade_level: r.grade_level,
+                      classroom: r.classroom,
+                      student_number: r.student_number,
+                    })
+                    .eq("id", r.id)
+                );
+              }
             }
           }
         }
+        if (updates.length > 0) await Promise.allSettled(updates);
       }
 
       const windowStatus = await checkWindowStatus(auth.db);
@@ -290,5 +327,46 @@ export async function POST(req: NextRequest) {
     return reply({ ok: true, entry: data });
   } catch {
     return reply({ error: "ลงทะเบียนไม่สำเร็จ" }, 500);
+  }
+}
+
+// DELETE: แอดมินลบรายชื่อ (?id=...) หรือ นักเรียนยกเลิกสิทธิ์ของตนเอง (ไม่ส่ง id)
+export async function DELETE(req: NextRequest) {
+  try {
+    const auth = await authenticate(req);
+    if ("error" in auth) return auth.error;
+
+    const idParam = req.nextUrl.searchParams.get("id");
+
+    // 1) แอดมินลบรายชื่อนักเรียน
+    if (idParam) {
+      if (!auth.isAdmin) {
+        return reply({ error: "ไม่มีสิทธิ์ลบรายชื่อผู้อื่น" }, 403);
+      }
+      const id = Number(idParam);
+      if (!Number.isSafeInteger(id) || id < 1) {
+        return reply({ error: "รหัสรายการไม่ถูกต้อง" }, 400);
+      }
+      const { error } = await auth.db
+        .from("sa57_event_registrations")
+        .delete()
+        .eq("event_code", EVENT_CODE)
+        .eq("id", id);
+
+      if (error) return reply({ error: "ลบรายชื่อไม่สำเร็จ" }, 500);
+      return reply({ ok: true, deletedId: id });
+    }
+
+    // 2) นักเรียนยกเลิกการลงทะเบียนของตนเอง
+    const { error } = await auth.db
+      .from("sa57_event_registrations")
+      .delete()
+      .eq("event_code", EVENT_CODE)
+      .or(`user_id.eq.${auth.user.id},user_email.eq.${auth.email}`);
+
+    if (error) return reply({ error: "ยกเลิกการลงทะเบียนไม่สำเร็จ" }, 500);
+    return reply({ ok: true, cancelledSelf: true });
+  } catch {
+    return reply({ error: "ดำเนินการไม่สำเร็จ" }, 500);
   }
 }

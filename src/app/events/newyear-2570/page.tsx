@@ -123,10 +123,35 @@ export default function NewYear2570EventPage() {
     }
   }
 
+  async function handleCancel() {
+    if (submitting) return;
+    if (!window.confirm("ต้องการยกเลิกการลงทะเบียนชิงรางวัลใช่หรือไม่?")) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) {
+        setSignedOut(true);
+        return;
+      }
+      const res = await fetch("/api/events/newyear-2570", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "ยกเลิกไม่สำเร็จ");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ยกเลิกไม่สำเร็จ");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-gradient-to-b from-rose-50 via-amber-50/40 to-slate-100 px-3 py-4 text-slate-800">
       <div className="mx-auto max-w-md space-y-4">
-        {/* แบนเนอร์หัวกิจกรรม */}
         <header
           style={{ background: "linear-gradient(135deg, #881337 0%, #be123c 60%, #b45309 100%)" }}
           className="relative overflow-hidden rounded-3xl p-5 text-white shadow-lg"
@@ -189,7 +214,6 @@ export default function NewYear2570EventPage() {
             </Link>
           </section>
         ) : data?.entry ? (
-          /* การ์ดคูปองสิทธิ์ดิจิทัล (ลงทะเบียนแล้ว) */
           <section className="overflow-hidden rounded-3xl border-2 border-amber-400 bg-white shadow-md">
             <div
               style={{ backgroundColor: "#047857", color: "#ffffff" }}
@@ -239,10 +263,20 @@ export default function NewYear2570EventPage() {
                 📸 สามารถแคปหน้าจอนี้เก็บไว้แสดงเมื่อได้รับรางวัล · ผู้ลงทะเบียนแล้วทั้งหมด{" "}
                 <strong>{data.totalRegistered.toLocaleString("th-TH")}</strong> คน
               </p>
+
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleCancel()}
+                  className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                >
+                  {submitting ? "กำลังยกเลิก…" : "❌ ยกเลิกการลงทะเบียน (กรณีไม่ได้เข้าร่วม)"}
+                </button>
+              </div>
             </div>
           </section>
         ) : data ? (
-          /* ฟอร์มยืนยันลงทะเบียน */
           <form onSubmit={(e) => void handleRegister(e)} className="space-y-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-3.5 text-xs space-y-1">
               <p className="text-[11px] font-bold text-slate-500">ข้อมูลผู้ลงทะเบียนจากบัญชีโรงเรียน</p>

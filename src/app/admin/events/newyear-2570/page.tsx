@@ -65,30 +65,149 @@ function pickRandomDistinct<T>(arr: T[], count: number): T[] {
   return copy.slice(0, n);
 }
 
-function playTone(freq: number, durationMs: number, type: OscillatorType = "sine", volume = 0.08) {
+function getAudioContext(): AudioContext | null {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.value = freq;
-    gain.gain.value = volume;
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + durationMs / 1000);
-    window.setTimeout(() => void ctx.close(), durationMs + 60);
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    return AudioCtx ? new AudioCtx() : null;
   } catch {
-    /* ignore */
+    return null;
   }
 }
 
-function playFanfare() {
-  [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
-    window.setTimeout(() => playTone(f, 180, "triangle", 0.12), idx * 110);
-  });
+function playTickSound(step: number, totalSteps: number) {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const progress = step / totalSteps;
+    osc.type = progress > 0.78 ? "triangle" : "sine";
+    osc.frequency.setValueAtTime(280 + progress * 540, now);
+    gain.gain.setValueAtTime(progress > 0.78 ? 0.12 : 0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.07);
+    window.setTimeout(() => void ctx.close(), 120);
+  } catch {
+    void ctx.close();
+  }
+}
+
+function playVictoryFanfare() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const melody = [
+      { freq: 523.25, t: 0.0, d: 0.14 },
+      { freq: 659.25, t: 0.11, d: 0.14 },
+      { freq: 783.99, t: 0.22, d: 0.16 },
+      { freq: 1046.5, t: 0.35, d: 0.55 },
+      { freq: 783.99, t: 0.35, d: 0.55 },
+      { freq: 523.25, t: 0.35, d: 0.55 },
+    ];
+    for (const note of melody) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(note.freq, now + note.t);
+      gain.gain.setValueAtTime(0.11, now + note.t);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + note.t + note.d);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + note.t);
+      osc.stop(now + note.t + note.d + 0.02);
+    }
+    window.setTimeout(() => void ctx.close(), 1100);
+  } catch {
+    void ctx.close();
+  }
+}
+
+function ConfettiCanvas({ burstKey }: { burstKey: number }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (burstKey === 0) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.scale(dpr, dpr);
+
+    const colors = ["#facc15", "#f43f5e", "#34d399", "#38bdf8", "#a855f7", "#fb923c", "#ffffff"];
+    const particles = Array.from({ length: 130 }, () => {
+      const fromLeft = Math.random() < 0.5;
+      const angle = fromLeft
+        ? -Math.PI / 3 + (Math.random() - 0.5) * 0.9
+        : (-2 * Math.PI) / 3 + (Math.random() - 0.5) * 0.9;
+      const speed = 7 + Math.random() * 11;
+      return {
+        x: fromLeft ? w * 0.15 : w * 0.85,
+        y: h * 0.72,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 4,
+        size: 6 + Math.random() * 7,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.25,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        life: 1,
+      };
+    });
+
+    let rafId = 0;
+    const render = () => {
+      ctx.clearRect(0, 0, w, h);
+      let alive = 0;
+      for (const p of particles) {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.24;
+        p.vx *= 0.99;
+        p.rot += p.vrot;
+        p.life -= 0.0085;
+        if (p.life > 0 && p.y < h + 40) {
+          alive++;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.fillStyle = p.color;
+          ctx.fillRect(-p.size / 2, -p.size / 3, p.size, p.size * 0.65);
+          ctx.restore();
+        }
+      }
+      if (alive > 0) {
+        rafId = window.requestAnimationFrame(render);
+      } else {
+        ctx.clearRect(0, 0, w, h);
+      }
+    };
+    rafId = window.requestAnimationFrame(render);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [burstKey]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-[60] h-full w-full"
+    />
+  );
 }
 
 export default function AdminNewYear2570Page() {
@@ -99,16 +218,17 @@ export default function AdminNewYear2570Page() {
   const [gradeFilter, setGradeFilter] = useState("");
   const [exporting, setExporting] = useState(false);
 
-  // เกมสุ่มรางวัลใหญ่ (รองรับทั้ง 1 คน และแบบกลุ่มหลายคน)
   const [prizes] = useState<PrizeSlot[]>(DEFAULT_PRIZES);
   const [selectedPrizeId, setSelectedPrizeId] = useState<string>(DEFAULT_PRIZES[0].id);
   const [drawCount, setDrawCount] = useState<number>(1);
   const [winners, setWinners] = useState<WonRecord[]>([]);
   const [stageOpen, setStageOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [soundOn, setSoundOn] = useState(true);
   const [drawing, setDrawing] = useState(false);
   const [rollingCandidates, setRollingCandidates] = useState<Registrant[]>([]);
   const [latestBatch, setLatestBatch] = useState<WonRecord[]>([]);
+  const [confettiKey, setConfettiKey] = useState(0);
   const drawTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -129,7 +249,10 @@ export default function AdminNewYear2570Page() {
   }, [winners]);
 
   useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
     return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
       if (drawTimerRef.current) window.clearTimeout(drawTimerRef.current);
     };
   }, []);
@@ -186,7 +309,7 @@ export default function AdminNewYear2570Page() {
     });
   }, [items, search, gradeFilter]);
 
-  function startLuckyDraw() {
+  const startLuckyDraw = useCallback(() => {
     if (!eligiblePool.length || drawing) return;
     const actualCount = Math.max(1, Math.min(drawCount, eligiblePool.length));
     setDrawing(true);
@@ -194,15 +317,15 @@ export default function AdminNewYear2570Page() {
 
     const pool = [...eligiblePool];
     const finalPicked = pickRandomDistinct(pool, actualCount);
-    const totalSteps = 26;
+    const totalSteps = 28;
     let step = 0;
 
     const tick = () => {
       step++;
       if (step < totalSteps) {
         setRollingCandidates(pickRandomDistinct(pool, actualCount));
-        if (soundOn) playTone(320 + step * 18, 45, "sine", 0.06);
-        const delay = 45 + Math.pow(step / totalSteps, 2.4) * 320;
+        if (soundOn) playTickSound(step, totalSteps);
+        const delay = 40 + Math.pow(step / totalSteps, 2.6) * 380;
         drawTimerRef.current = window.setTimeout(tick, delay);
       } else {
         setRollingCandidates(finalPicked);
@@ -217,15 +340,64 @@ export default function AdminNewYear2570Page() {
         setLatestBatch(records);
         setWinners((prev) => [...records, ...prev]);
         setDrawing(false);
-        if (soundOn) playFanfare();
+        setConfettiKey((k) => k + 1);
+        if (soundOn) playVictoryFanfare();
       }
     };
 
     tick();
+  }, [eligiblePool, drawing, drawCount, soundOn, selectedPrize]);
+
+  useEffect(() => {
+    if (!stageOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (e.code === "Space" || e.code === "Enter") {
+        e.preventDefault();
+        startLuckyDraw();
+      } else if (e.code === "Escape" && !drawing) {
+        setStageOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [stageOpen, drawing, startLuckyDraw]);
+
+  async function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      /* ignore */
+    }
   }
 
   function removeWinnerRecord(idx: number) {
     setWinners((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  async function deleteRegistrant(r: Registrant) {
+    if (!window.confirm(`ยืนยันลบรายชื่อ ${formatTicket(r.ticket_no)} ${r.full_name} ออกจากกิจกรรม?`)) return;
+    setError("");
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (!token) throw new Error("กรุณาเข้าสู่ระบบใหม่");
+      const res = await fetch(`/api/events/newyear-2570?id=${r.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || "ลบไม่สำเร็จ");
+      setItems((prev) => prev.filter((x) => x.id !== r.id));
+      setWinners((prev) => prev.filter((w) => w.winner.id !== r.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ลบรายชื่อไม่สำเร็จ");
+    }
   }
 
   async function exportExcel() {
@@ -361,7 +533,6 @@ export default function AdminNewYear2570Page() {
           </div>
         </div>
 
-        {/* ตัวเลือกรางวัล */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {prizes.map((p) => {
             const wonForPrize = winners.filter((w) => w.prizeId === p.id);
@@ -399,7 +570,6 @@ export default function AdminNewYear2570Page() {
           })}
         </div>
 
-        {/* รายชื่อผู้โชคดีที่สุ่มได้แล้ว */}
         {winners.length > 0 && (
           <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2">
             <div className="flex items-center justify-between">
@@ -477,7 +647,7 @@ export default function AdminNewYear2570Page() {
           <p className="p-8 text-center text-sm text-slate-500">ยังไม่มีผู้ลงทะเบียน</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-left text-sm">
+            <table className="w-full min-w-[680px] text-left text-sm">
               <thead className="bg-slate-100 text-xs text-slate-600">
                 <tr>
                   <th className="p-3">หมายเลขสิทธิ์</th>
@@ -485,6 +655,7 @@ export default function AdminNewYear2570Page() {
                   <th className="p-3">ชั้น/ห้อง</th>
                   <th className="p-3">คำอวยพร</th>
                   <th className="p-3">เวลาลงทะเบียน</th>
+                  <th className="p-3 text-right">จัดการ</th>
                 </tr>
               </thead>
               <tbody>
@@ -509,6 +680,15 @@ export default function AdminNewYear2570Page() {
                     <td className="p-3 text-xs text-slate-500 whitespace-nowrap">
                       {new Date(r.registered_at).toLocaleString("th-TH", { timeZone: "Asia/Bangkok" })}
                     </td>
+                    <td className="p-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => void deleteRegistrant(r)}
+                        className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-800 hover:bg-rose-100 cursor-pointer"
+                      >
+                        ลบ
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -523,7 +703,8 @@ export default function AdminNewYear2570Page() {
           style={{ background: "radial-gradient(circle at top, #9f1239 0%, #4c0519 60%, #1e1b4b 100%)" }}
           className="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 text-white overflow-y-auto"
         >
-          {/* แถบบน */}
+          <ConfettiCanvas burstKey={confettiKey} />
+
           <div className="flex w-full max-w-5xl flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="text-2xl">🎉</span>
@@ -576,16 +757,39 @@ export default function AdminNewYear2570Page() {
               </div>
               <button
                 type="button"
+                onClick={() => setSoundOn((v) => !v)}
+                className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25 cursor-pointer"
+                title="เปิด/ปิดเสียง"
+              >
+                {soundOn ? "🔊" : "🔇"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfettiKey((k) => k + 1)}
+                className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25 cursor-pointer"
+                title="ยิงพลุฉลอง"
+              >
+                🎆
+              </button>
+              <button
+                type="button"
+                onClick={() => void toggleFullscreen()}
+                className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25 cursor-pointer"
+                title="เต็มหน้าจอโปรเจกเตอร์"
+              >
+                {isFullscreen ? "🗗 ย่อจอ" : "⛶ เต็มจอ"}
+              </button>
+              <button
+                type="button"
                 disabled={drawing}
                 onClick={() => setStageOpen(false)}
                 className="rounded-xl bg-white/15 px-3.5 py-2 text-sm font-bold hover:bg-white/25 cursor-pointer"
               >
-                ✕ ปิดจอใหญ่
+                ✕ ปิด
               </button>
             </div>
           </div>
 
-          {/* กลางจอ: กล่องลุ้นชื่อ (รองรับทั้ง 1 คน และแบบกลุ่มหลายคน) */}
           <div className="my-6 flex w-full max-w-5xl flex-col items-center text-center">
             <div className="rounded-full bg-amber-400/20 border border-amber-300/40 px-5 py-1.5 text-sm font-extrabold text-amber-200">
               {selectedPrize.icon} {selectedPrize.title} · สุ่มครั้งละ {drawCount} คน
@@ -595,12 +799,20 @@ export default function AdminNewYear2570Page() {
               <strong>{eligiblePool.length.toLocaleString("th-TH")}</strong> คน
             </p>
 
-            <div className="mt-5 w-full rounded-3xl border-4 border-amber-300 bg-white px-5 py-8 text-slate-900 shadow-2xl">
+            <div
+              className={`mt-5 w-full rounded-3xl border-4 bg-white px-5 py-8 text-slate-900 shadow-2xl transition-all duration-300 ${
+                latestBatch.length > 0
+                  ? "border-amber-300 ring-8 ring-amber-400/35 scale-[1.01]"
+                  : drawing
+                  ? "border-rose-300 animate-pulse"
+                  : "border-amber-300/80"
+              }`}
+            >
               {rollingCandidates.length === 1 ? (
                 <>
                   <div
                     style={{ color: "#881337" }}
-                    className={`font-mono font-black tracking-wider tabular-nums transition-transform ${
+                    className={`font-mono font-black tracking-wider tabular-nums transition-all duration-200 ${
                       latestBatch.length > 0 ? "text-6xl sm:text-7xl scale-105" : "text-5xl sm:text-6xl opacity-80"
                     }`}
                   >
@@ -616,7 +828,7 @@ export default function AdminNewYear2570Page() {
                     {rollingCandidates[0].student_id ? ` · รหัส ${rollingCandidates[0].student_id}` : ""}
                   </div>
                   {latestBatch.length > 0 && (
-                    <div className="mt-4 inline-block rounded-full bg-emerald-100 px-4 py-1 text-sm font-extrabold text-emerald-800">
+                    <div className="mt-4 inline-block rounded-full bg-emerald-100 px-5 py-1.5 text-sm font-extrabold text-emerald-800 animate-bounce">
                       🎊 ขอแสดงความยินดีด้วยครับ! 🎊
                     </div>
                   )}
@@ -656,7 +868,7 @@ export default function AdminNewYear2570Page() {
                 <div className="py-8 text-slate-400">
                   <div className="text-5xl mb-3">🎁</div>
                   <p className="text-xl font-extrabold text-slate-600">พร้อมสุ่มผู้โชคดี ({drawCount} คน) แล้ว</p>
-                  <p className="text-sm mt-1">กดปุ่มสีทองด้านล่างเพื่อเริ่มสุ่ม</p>
+                  <p className="text-sm mt-1">กดปุ่มสีทองด้านล่าง หรือกด Spacebar เพื่อเริ่มสุ่ม</p>
                 </div>
               )}
             </div>
@@ -676,8 +888,8 @@ export default function AdminNewYear2570Page() {
             </button>
           </div>
 
-          <div className="text-xs text-rose-200/70">
-            ระบบล็อกสิทธิ์ 1 คน 1 รางวัลอัตโนมัติ · ผู้ได้รางวัลแล้วจะไม่ถูกสุ่มซ้ำ
+          <div className="text-xs text-rose-200/75">
+            คีย์ลัด: Space / Enter = เริ่มสุ่ม · Esc = ปิดจอใหญ่ · ระบบล็อกสิทธิ์ 1 คน 1 รางวัลอัตโนมัติ
           </div>
         </div>
       )}
