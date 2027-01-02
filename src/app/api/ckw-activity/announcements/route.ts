@@ -36,7 +36,6 @@ async function verifyAdmin(req: NextRequest, token: string): Promise<{ ok: boole
   const { data: userData, error: userErr } = await authClient.auth.getUser(token);
   if (userErr || !userData.user) return { ok: false, name: "" };
 
-  // ตรวจสิทธิ์แอดมินจากระบบหลักของแอปฯ โดยส่งต่อ Bearer token เดิม
   try {
     const checkUrl = new URL("/api/teacher/club-attendance", req.url);
     const res = await fetch(checkUrl, {
@@ -64,7 +63,25 @@ async function verifyAdmin(req: NextRequest, token: string): Promise<{ ok: boole
   return { ok: false, name: "" };
 }
 
-// เปิดอ่านประกาศและปฏิทินแบบสาธารณะ เพื่อให้แสดงผลตรงกันทั้งหน้าหลัก (/) และแอปฯ (/ckw-activity)
+function parseAnnouncementBody(body: Record<string, unknown> | null) {
+  const title = typeof body?.title === "string" ? body.title.trim() : "";
+  if (title.length < 2 || title.length > 200) {
+    return { error: "กรุณาระบุชื่อประกาศ/กิจกรรม (2-200 ตัวอักษร)" };
+  }
+  const category = body?.category === "NEWS" ? "NEWS" : "EVENT";
+  const rawDate = typeof body?.event_date === "string" ? body.event_date.trim() : "";
+  const event_date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+  const location = typeof body?.location === "string" ? body.location.trim().slice(0, 150) || null : null;
+  const detail = typeof body?.detail === "string" ? body.detail.trim().slice(0, 1000) || null : null;
+  const rawImg = typeof body?.image_url === "string" ? body.image_url.trim() : "";
+  const image_url =
+    rawImg && (rawImg.startsWith("/") || rawImg.startsWith("https://"))
+      ? rawImg.slice(0, 500)
+      : null;
+
+  return { payload: { title, category, event_date, location, detail, image_url } };
+}
+
 export async function GET(req: NextRequest) {
   try {
     const token = extractToken(req);
@@ -103,43 +120,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "เฉพาะผู้ดูแลระบบเท่านั้น" }, { status: 403 });
     }
 
-    const body = (await req.json().catch(() => null)) as {
-      title?: string;
-      category?: string;
-      event_date?: string;
-      location?: string;
-      detail?: string;
-      image_url?: string;
-    } | null;
-
-    const title = body?.title?.trim() ?? "";
-    if (title.length < 2 || title.length > 200) {
-      return NextResponse.json({ error: "กรุณาระบุชื่อประกาศ/กิจกรรม (2-200 ตัวอักษร)" }, { status: 400 });
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const parsed = parseAnnouncementBody(body);
+    if ("error" in parsed) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
     }
-
-    const category = body?.category === "NEWS" ? "NEWS" : "EVENT";
-    const event_date =
-      body?.event_date && /^\d{4}-\d{2}-\d{2}$/.test(body.event_date.trim())
-        ? body.event_date.trim()
-        : null;
-    const location = body?.location?.trim().slice(0, 150) || null;
-    const detail = body?.detail?.trim().slice(0, 1000) || null;
-    const rawImg = body?.image_url?.trim() ?? "";
-    const image_url =
-      rawImg && (rawImg.startsWith("/") || rawImg.startsWith("https://"))
-        ? rawImg.slice(0, 500)
-        : null;
 
     const db = getDbClient(token, true);
     const { data, error } = await db
       .from("ckw_announcements")
       .insert({
-        title,
-        category,
-        event_date,
-        location,
-        detail,
-        image_url,
+        ...parsed.payload,
         is_active: true,
         created_by: admin.name,
       })
@@ -153,6 +144,49 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return NextResponse.json(
       { error: e instanceof Error ? e.message : "บันทึกประกาศไม่สำเร็จ" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const token = extractToken(req);
+    if (!token) {
+      return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    }
+    const admin = await verifyAdmin(req, token);
+    if (!admin.ok) {
+      return NextResponse.json({ error: "เฉพาะผู้ดูแลระบบเท่านั้น" }, { status: 403 });
+    }
+
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    const id = typeof body?.id === "string" || typeof body?.id === "number" ? String(body.id).trim() : "";
+    if (!id) {
+      return NextResponse.json({ error: "ไม่พบรหัสประกาศที่ต้องการแก้ไข" }, { status: 400 });
+    }
+
+    const parsed = parseAnnouncementBody(body);
+    if ("error" in parsed) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
+
+    const db = getDbClient(token, true);
+    const { data, error } = await db
+      .from("ckw_announcements")
+      .update(parsed.payload)
+      .eq("id", id)
+      .eq("is_active", true)
+      .select("id, title, category, event_date, location, detail, image_url, created_by, created_at")
+      .single();
+
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ item: data });
+  } catch (e) {
+    return NextResponse.json(
+      { error: e instanceof Error ? e.message : "แก้ไขประกาศไม่สำเร็จ" },
       { status: 500 }
     );
   }

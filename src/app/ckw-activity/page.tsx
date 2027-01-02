@@ -722,6 +722,7 @@ export default function CkwActivityPage() {
   const [annLoading, setAnnLoading] = useState(false);
   const [annFilter, setAnnFilter] = useState<AnnFilter>("ALL");
   const [showAddForm, setShowAddForm] = useState(false);
+  const [editingAnnId, setEditingAnnId] = useState<string | null>(null);
   const [savingAnn, setSavingAnn] = useState(false);
   const [annError, setAnnError] = useState("");
   const [fTitle, setFTitle] = useState("");
@@ -866,7 +867,36 @@ export default function CkwActivityPage() {
     }, 60);
   }
 
-  async function handleAddAnnouncement(e: FormEvent) {
+  function resetAnnForm() {
+    setEditingAnnId(null);
+    setFTitle("");
+    setFCategory("EVENT");
+    setFDate("");
+    setFEndDate("");
+    setFLocation("");
+    setFDetail("");
+    setFImage("");
+    setAnnError("");
+  }
+
+  function startEditAnnouncement(item: Announcement) {
+    const { endDate, cleanDetail } = parseDetailWithEndDate(item.detail);
+    setEditingAnnId(item.id);
+    setFCategory(item.category);
+    setFTitle(item.title);
+    setFDate(item.event_date ?? "");
+    setFEndDate(endDate ?? "");
+    setFLocation(item.location ?? "");
+    setFDetail(cleanDetail);
+    setFImage(item.image_url ?? "");
+    setAnnError("");
+    setShowAddForm(true);
+    setTimeout(() => {
+      document.getElementById("ckw-announcements")?.scrollIntoView({ behavior: "smooth" });
+    }, 40);
+  }
+
+  async function handleSaveAnnouncement(e: FormEvent) {
     e.preventDefault();
     if (savingAnn || !fTitle.trim()) return;
     setSavingAnn(true);
@@ -881,13 +911,16 @@ export default function CkwActivityPage() {
         fDate && fEndDate && fEndDate > fDate
           ? `[END:${fEndDate}]${trimmedDetail ? " " + trimmedDetail : ""}`
           : trimmedDetail || null;
+
+      const isEdit = Boolean(editingAnnId);
       const res = await fetch("/api/ckw-activity/announcements", {
-        method: "POST",
+        method: isEdit ? "PATCH" : "POST",
         headers: {
           Authorization: `Bearer ${session.access_token}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          ...(isEdit ? { id: editingAnnId } : {}),
           title: fTitle.trim(),
           category: fCategory,
           event_date: fDate || null,
@@ -897,13 +930,8 @@ export default function CkwActivityPage() {
         }),
       });
       const body = (await res.json().catch(() => null)) as { error?: string } | null;
-      if (!res.ok) throw new Error(body?.error || "เพิ่มประกาศไม่สำเร็จ");
-      setFTitle("");
-      setFDate("");
-      setFEndDate("");
-      setFLocation("");
-      setFDetail("");
-      setFImage("");
+      if (!res.ok) throw new Error(body?.error || (isEdit ? "แก้ไขประกาศไม่สำเร็จ" : "เพิ่มประกาศไม่สำเร็จ"));
+      resetAnnForm();
       setShowAddForm(false);
       await loadAnnouncements();
     } catch (err) {
@@ -925,6 +953,10 @@ export default function CkwActivityPage() {
         headers: { Authorization: `Bearer ${session.access_token}` },
       });
       if (res.ok) {
+        if (editingAnnId === id) {
+          resetAnnForm();
+          setShowAddForm(false);
+        }
         setAnnouncements((prev) => prev.filter((x) => x.id !== id));
       }
     } catch {
@@ -1643,7 +1675,15 @@ export default function CkwActivityPage() {
                         {admin && !viewAsStudent && (
                           <button
                             type="button"
-                            onClick={() => setShowAddForm((v) => !v)}
+                            onClick={() => {
+                              if (showAddForm) {
+                                resetAnnForm();
+                                setShowAddForm(false);
+                              } else {
+                                resetAnnForm();
+                                setShowAddForm(true);
+                              }
+                            }}
                             style={{
                               borderRadius: "9999px",
                               background: showAddForm ? "#e2e8f0" : "linear-gradient(135deg, #be123c 0%, #881337 100%)",
@@ -1689,21 +1729,53 @@ export default function CkwActivityPage() {
                         ))}
                       </div>
 
-                      {/* ฟอร์มเพิ่มประกาศสำหรับแอดมิน */}
+                      {/* ฟอร์มเพิ่ม / แก้ไขประกาศสำหรับแอดมิน */}
                       {admin && !viewAsStudent && showAddForm && (
                         <form
-                          onSubmit={handleAddAnnouncement}
+                          onSubmit={handleSaveAnnouncement}
                           style={{
                             margin: "0 14px 12px 14px",
                             padding: "12px",
                             borderRadius: "16px",
-                            background: "#fff1f2",
-                            border: "1px solid #fecdd3",
+                            background: editingAnnId ? "#eff6ff" : "#fff1f2",
+                            border: editingAnnId ? "1px solid #93c5fd" : "1px solid #fecdd3",
                             display: "flex",
                             flexDirection: "column",
                             gap: "8px",
                           }}
                         >
+                          {editingAnnId && (
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                fontSize: "11px",
+                                fontWeight: 800,
+                                color: "#1d4ed8",
+                              }}
+                            >
+                              <span>✏️ กำลังแก้ไขประกาศเดิม</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  resetAnnForm();
+                                  setShowAddForm(false);
+                                }}
+                                style={{
+                                  border: "none",
+                                  background: "transparent",
+                                  color: "#64748b",
+                                  fontSize: "11px",
+                                  fontWeight: 700,
+                                  cursor: "pointer",
+                                  textDecoration: "underline",
+                                }}
+                              >
+                                ยกเลิกการแก้ไข
+                              </button>
+                            </div>
+                          )}
                           <select
                             value={fCategory}
                             onChange={(e) => setFCategory(e.target.value as "EVENT" | "NEWS")}
@@ -1720,6 +1792,7 @@ export default function CkwActivityPage() {
                             <option value="NEWS">📣 ข่าวประกาศ</option>
                           </select>
                           <ThaiDateRangePicker
+                            key={editingAnnId ?? "new"}
                             startDate={fDate}
                             endDate={fEndDate}
                             onChange={(s, e) => {
@@ -1786,7 +1859,9 @@ export default function CkwActivityPage() {
                             style={{
                               borderRadius: "12px",
                               border: "none",
-                              background: "linear-gradient(135deg, #be123c 0%, #881337 100%)",
+                              background: editingAnnId
+                                ? "linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)"
+                                : "linear-gradient(135deg, #be123c 0%, #881337 100%)",
                               color: "#ffffff",
                               padding: "9px",
                               fontSize: "12px",
@@ -1795,7 +1870,11 @@ export default function CkwActivityPage() {
                               cursor: "pointer",
                             }}
                           >
-                            {savingAnn ? "กำลังบันทึก..." : "💾 เผยแพร่ประกาศ"}
+                            {savingAnn
+                              ? "กำลังบันทึก..."
+                              : editingAnnId
+                              ? "💾 บันทึกการแก้ไข"
+                              : "💾 เผยแพร่ประกาศ"}
                           </button>
                         </form>
                       )}
@@ -1826,6 +1905,7 @@ export default function CkwActivityPage() {
                             const { endDate, cleanDetail } = parseDetailWithEndDate(item.detail);
                             const badge = countdownBadge(item.event_date, endDate);
                             const thaiDate = formatThaiDateRange(item.event_date, endDate);
+                            const isBeingEdited = editingAnnId === item.id;
                             return (
                               <article
                                 key={item.id}
@@ -1833,8 +1913,10 @@ export default function CkwActivityPage() {
                                   display: "flex",
                                   gap: "10px",
                                   borderRadius: "18px",
-                                  border: "1px solid #fce7f3",
-                                  background: "linear-gradient(135deg, #ffffff 0%, #fff1f2 100%)",
+                                  border: isBeingEdited ? "1.5px solid #2563eb" : "1px solid #fce7f3",
+                                  background: isBeingEdited
+                                    ? "linear-gradient(135deg, #ffffff 0%, #eff6ff 100%)"
+                                    : "linear-gradient(135deg, #ffffff 0%, #fff1f2 100%)",
                                   padding: "10px",
                                   boxShadow: "0 3px 10px rgba(136,19,55,0.06)",
                                   alignItems: "center",
@@ -1888,22 +1970,42 @@ export default function CkwActivityPage() {
                                         </span>
                                       )}
                                       {admin && !viewAsStudent && (
-                                        <button
-                                          type="button"
-                                          aria-label="ลบประกาศ"
-                                          onClick={() => void handleDeleteAnnouncement(item.id)}
-                                          style={{
-                                            border: "none",
-                                            background: "transparent",
-                                            color: "#be123c",
-                                            fontSize: "12px",
-                                            fontWeight: 800,
-                                            cursor: "pointer",
-                                            padding: "0 2px",
-                                          }}
-                                        >
-                                          🗑️
-                                        </button>
+                                        <>
+                                          <button
+                                            type="button"
+                                            aria-label="แก้ไขประกาศ"
+                                            title="แก้ไขประกาศ"
+                                            onClick={() => startEditAnnouncement(item)}
+                                            style={{
+                                              border: "none",
+                                              background: "transparent",
+                                              color: "#2563eb",
+                                              fontSize: "12px",
+                                              fontWeight: 800,
+                                              cursor: "pointer",
+                                              padding: "0 2px",
+                                            }}
+                                          >
+                                            ✏️
+                                          </button>
+                                          <button
+                                            type="button"
+                                            aria-label="ลบประกาศ"
+                                            title="ลบประกาศ"
+                                            onClick={() => void handleDeleteAnnouncement(item.id)}
+                                            style={{
+                                              border: "none",
+                                              background: "transparent",
+                                              color: "#be123c",
+                                              fontSize: "12px",
+                                              fontWeight: 800,
+                                              cursor: "pointer",
+                                              padding: "0 2px",
+                                            }}
+                                          >
+                                            🗑️
+                                          </button>
+                                        </>
                                       )}
                                     </div>
                                   </div>
