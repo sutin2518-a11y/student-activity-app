@@ -18,12 +18,15 @@ type Registrant = {
   registered_at: string;
 };
 
+type GradeCode = "1" | "2" | "3" | "4" | "5" | "6";
+type GenderFilter = "ALL" | "MALE" | "FEMALE";
+
 type PrizeSlot = {
   id: string;
   title: string;
   sponsor: string;
   icon: string;
-  gradeScope: "ALL" | "1" | "2" | "3" | "4" | "5" | "6";
+  defaultGrades: GradeCode[];
 };
 
 type WonRecord = {
@@ -34,28 +37,38 @@ type WonRecord = {
   drawnAt: string;
 };
 
+const ALL_GRADES: GradeCode[] = ["1", "2", "3", "4", "5", "6"];
+const JUNIOR_GRADES: GradeCode[] = ["1", "2", "3"];
+const SENIOR_GRADES: GradeCode[] = ["4", "5", "6"];
+
 const DEFAULT_PRIZES: PrizeSlot[] = [
-  { id: "bike-m1", title: "รถจักรยาน (ระดับชั้น ม.1)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "1" },
-  { id: "bike-m2", title: "รถจักรยาน (ระดับชั้น ม.2)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "2" },
-  { id: "bike-m3", title: "รถจักรยาน (ระดับชั้น ม.3)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "3" },
-  { id: "bike-m4", title: "รถจักรยาน (ระดับชั้น ม.4)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "4" },
-  { id: "bike-m5", title: "รถจักรยาน (ระดับชั้น ม.5)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "5" },
-  { id: "bike-m6", title: "รถจักรยาน (ระดับชั้น ม.6)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", gradeScope: "6" },
-  { id: "exec-dir", title: "รางวัลพิเศษ ท่านผู้อำนวยการ", sponsor: "ผู้อำนวยการโรงเรียน", icon: "🏆", gradeScope: "ALL" },
-  { id: "exec-vp1", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (1)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
-  { id: "exec-vp2", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (2)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
-  { id: "exec-vp3", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (3)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
-  { id: "exec-vp4", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (4)", sponsor: "รองผู้อำนวยการ", icon: "🎁", gradeScope: "ALL" },
-  { id: "group-bonus", title: "รางวัลพิเศษ (สุ่มแบบกลุ่มหลายคน)", sponsor: "คณะกรรมการจัดงาน", icon: "🎊", gradeScope: "ALL" },
+  { id: "bike-m1", title: "รถจักรยาน (ระดับชั้น ม.1)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", defaultGrades: ["1"] },
+  { id: "bike-m2", title: "รถจักรยาน (ระดับชั้น ม.2)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", defaultGrades: ["2"] },
+  { id: "bike-m3", title: "รถจักรยาน (ระดับชั้น ม.3)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", defaultGrades: ["3"] },
+  { id: "bike-m4", title: "รถจักรยาน (ระดับชั้น ม.4)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", defaultGrades: ["4"] },
+  { id: "bike-m5", title: "รถจักรยาน (ระดับชั้น ม.5)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", defaultGrades: ["5"] },
+  { id: "bike-m6", title: "รถจักรยาน (ระดับชั้น ม.6)", sponsor: "รางวัลใหญ่ประจำระดับชั้น", icon: "🚲", defaultGrades: ["6"] },
+  { id: "exec-dir", title: "รางวัลพิเศษ ท่านผู้อำนวยการ", sponsor: "ผู้อำนวยการโรงเรียน", icon: "🏆", defaultGrades: ALL_GRADES },
+  { id: "exec-vp1", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (1)", sponsor: "รองผู้อำนวยการ", icon: "🎁", defaultGrades: ALL_GRADES },
+  { id: "exec-vp2", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (2)", sponsor: "รองผู้อำนวยการ", icon: "🎁", defaultGrades: ALL_GRADES },
+  { id: "exec-vp3", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (3)", sponsor: "รองผู้อำนวยการ", icon: "🎁", defaultGrades: ALL_GRADES },
+  { id: "exec-vp4", title: "รางวัลพิเศษ ท่านรองผู้อำนวยการ (4)", sponsor: "รองผู้อำนวยการ", icon: "🎁", defaultGrades: ALL_GRADES },
+  { id: "group-bonus", title: "รางวัลพิเศษ (สุ่มแบบกลุ่ม / เฉลี่ยระดับชั้น)", sponsor: "คณะกรรมการจัดงาน", icon: "🎊", defaultGrades: ALL_GRADES },
 ];
 
 const STORAGE_KEY = "ckw_newyear_2570_winners_v1";
 const PRIZE_DRAW_AUDIO_SRC = "/sounds/prize-draw.mp3";
-// เวลาวิ่งชื่อ (ms) ให้จบตรงจังหวะพีคของไฟล์ Prize Draw!.mp3 (~4.4 วินาที)
 const DRAW_REVEAL_MS = 4400;
 
 function formatTicket(n: number) {
   return "#" + String(n).padStart(4, "0");
+}
+
+function detectGender(fullName: string): "MALE" | "FEMALE" | "UNKNOWN" {
+  const s = (fullName || "").trim();
+  if (/^(เด็กชาย|ด\.ช\.|ดช\.|นาย)/.test(s)) return "MALE";
+  if (/^(เด็กหญิง|ด\.ญ\.|ดญ\.|นางสาว|น\.ส\.|นส\.|นาง)/.test(s)) return "FEMALE";
+  return "UNKNOWN";
 }
 
 function pickRandomDistinct<T>(arr: T[], count: number): T[] {
@@ -66,6 +79,76 @@ function pickRandomDistinct<T>(arr: T[], count: number): T[] {
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy.slice(0, n);
+}
+
+// สุ่มแบบเฉลี่ยให้แต่ละระดับชั้นได้รางวัลเท่า ๆ กันหรือใกล้เคียงกันมากที่สุด
+function pickBalancedByGrade(
+  pool: Registrant[],
+  count: number,
+  existingGradeCounts: Record<string, number>
+): Registrant[] {
+  const byGrade = new Map<string, Registrant[]>();
+  for (const r of pool) {
+    const g = String(r.grade_level || "OTHER");
+    const list = byGrade.get(g) ?? [];
+    list.push(r);
+    byGrade.set(g, list);
+  }
+  // สลับลำดับภายในแต่ละระดับชั้นไว้ก่อน
+  for (const [g, list] of byGrade.entries()) {
+    byGrade.set(g, pickRandomDistinct(list, list.length));
+  }
+
+  const counts: Record<string, number> = { ...existingGradeCounts };
+  const picked: Registrant[] = [];
+  const target = Math.min(count, pool.length);
+
+  for (let i = 0; i < target; i++) {
+    const availableGrades = [...byGrade.entries()]
+      .filter(([, list]) => list.length > 0)
+      .map(([g]) => g);
+    if (!availableGrades.length) break;
+
+    let minWins = Infinity;
+    for (const g of availableGrades) {
+      const c = counts[g] ?? 0;
+      if (c < minWins) minWins = c;
+    }
+
+    const tiedGrades = availableGrades.filter((g) => (counts[g] ?? 0) === minWins);
+    const chosenGrade = tiedGrades[Math.floor(Math.random() * tiedGrades.length)];
+    const bucket = byGrade.get(chosenGrade);
+    if (!bucket || !bucket.length) break;
+
+    const student = bucket.pop()!;
+    picked.push(student);
+    counts[chosenGrade] = (counts[chosenGrade] ?? 0) + 1;
+  }
+
+  return picked;
+}
+
+function sameGradeSet(a: GradeCode[], b: GradeCode[]) {
+  return a.length === b.length && a.every((g) => b.includes(g));
+}
+
+function describeFilters(
+  grades: GradeCode[],
+  classroom: string,
+  gender: GenderFilter,
+  balanced: boolean
+) {
+  const parts: string[] = [];
+  if (sameGradeSet(grades, ALL_GRADES)) parts.push("ทุกระดับชั้น (ม.1–ม.6)");
+  else if (sameGradeSet(grades, JUNIOR_GRADES)) parts.push("เฉพาะ ม.ต้น (ม.1–ม.3)");
+  else if (sameGradeSet(grades, SENIOR_GRADES)) parts.push("เฉพาะ ม.ปลาย (ม.4–ม.6)");
+  else parts.push(grades.length ? grades.map((g) => `ม.${g}`).join(", ") : "ไม่ได้เลือกระดับชั้น");
+
+  if (classroom) parts.push(`เฉพาะห้อง ${classroom}`);
+  if (gender === "MALE") parts.push("เฉพาะนักเรียนชาย");
+  else if (gender === "FEMALE") parts.push("เฉพาะนักเรียนหญิง");
+  if (balanced) parts.push("⚖️ เฉลี่ยแต่ละระดับชั้น");
+  return parts.join(" · ");
 }
 
 function ConfettiCanvas({ burstKey }: { burstKey: number }) {
@@ -127,17 +210,12 @@ function ConfettiCanvas({ burstKey }: { burstKey: number }) {
           ctx.restore();
         }
       }
-      if (alive > 0) {
-        rafId = window.requestAnimationFrame(render);
-      } else {
-        ctx.clearRect(0, 0, w, h);
-      }
+      if (alive > 0) rafId = window.requestAnimationFrame(render);
+      else ctx.clearRect(0, 0, w, h);
     };
     rafId = window.requestAnimationFrame(render);
 
-    return () => {
-      window.cancelAnimationFrame(rafId);
-    };
+    return () => window.cancelAnimationFrame(rafId);
   }, [burstKey]);
 
   return (
@@ -154,12 +232,18 @@ export default function AdminNewYear2570Page() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
-  const [gradeFilter, setGradeFilter] = useState("");
+  const [tableGradeFilter, setTableGradeFilter] = useState("");
   const [exporting, setExporting] = useState(false);
 
+  // ตัวเลือกการสุ่มแบบยืดหยุ่น
   const [prizes] = useState<PrizeSlot[]>(DEFAULT_PRIZES);
   const [selectedPrizeId, setSelectedPrizeId] = useState<string>(DEFAULT_PRIZES[0].id);
+  const [drawGrades, setDrawGrades] = useState<GradeCode[]>(DEFAULT_PRIZES[0].defaultGrades);
+  const [drawClassroom, setDrawClassroom] = useState<string>("");
+  const [drawGender, setDrawGender] = useState<GenderFilter>("ALL");
+  const [balancedByGrade, setBalancedByGrade] = useState<boolean>(true);
   const [drawCount, setDrawCount] = useState<number>(1);
+
   const [winners, setWinners] = useState<WonRecord[]>([]);
   const [stageOpen, setStageOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -225,31 +309,93 @@ export default function AdminNewYear2570Page() {
   }, [load]);
 
   const wonRegistrantIds = useMemo(() => new Set(winners.map((w) => w.winner.id)), [winners]);
+
   const selectedPrize = useMemo(
     () => prizes.find((p) => p.id === selectedPrizeId) ?? prizes[0],
     [prizes, selectedPrizeId]
   );
 
+  // รายชื่อห้องที่มีอยู่จริงในข้อมูล (เรียงตามตัวเลข 1, 2, 3...)
+  const availableClassrooms = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of items) {
+      const room = String(r.classroom ?? "").trim();
+      if (room) set.add(room);
+    }
+    return [...set].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b, "th"));
+  }, [items]);
+
+  // สรุปยอดผู้ได้รับรางวัลสะสมแยกตามระดับชั้น ม.1–ม.6
+  const gradeWinCounts = useMemo(() => {
+    const counts: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0 };
+    for (const w of winners) {
+      const g = String(w.winner.grade_level || "");
+      if (g) counts[g] = (counts[g] ?? 0) + 1;
+    }
+    return counts;
+  }, [winners]);
+
+  // กองรายชื่อที่มีสิทธิ์สุ่มตามเงื่อนไขที่เลือก
   const eligiblePool = useMemo(() => {
     return items.filter((r) => {
       if (wonRegistrantIds.has(r.id)) return false;
-      if (selectedPrize.gradeScope !== "ALL") {
-        return String(r.grade_level || "") === selectedPrize.gradeScope;
+
+      // กรองระดับชั้น
+      const g = String(r.grade_level || "") as GradeCode;
+      if (drawGrades.length === 0) return false;
+      if (!sameGradeSet(drawGrades, ALL_GRADES)) {
+        if (!drawGrades.includes(g)) return false;
       }
+
+      // กรองห้อง (เช่น เฉพาะห้อง 1 ทุกระดับ)
+      if (drawClassroom && String(r.classroom ?? "").trim() !== drawClassroom) {
+        return false;
+      }
+
+      // กรองเพศ
+      if (drawGender !== "ALL") {
+        if (detectGender(r.full_name) !== drawGender) return false;
+      }
+
       return true;
     });
-  }, [items, wonRegistrantIds, selectedPrize]);
+  }, [items, wonRegistrantIds, drawGrades, drawClassroom, drawGender]);
 
-  const filtered = useMemo(() => {
+  // จำนวนผู้มีสิทธิ์ในกองสุ่มแยกตามระดับชั้น
+  const eligibleByGrade = useMemo(() => {
+    const counts: Record<string, number> = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0 };
+    for (const r of eligiblePool) {
+      const g = String(r.grade_level || "");
+      if (g) counts[g] = (counts[g] ?? 0) + 1;
+    }
+    return counts;
+  }, [eligiblePool]);
+
+  const filteredTable = useMemo(() => {
     const q = search.trim().toLowerCase();
     return items.filter((r) => {
-      if (gradeFilter && String(r.grade_level || "") !== gradeFilter) return false;
+      if (tableGradeFilter && String(r.grade_level || "") !== tableGradeFilter) return false;
       if (!q) return true;
       return `${formatTicket(r.ticket_no)} ${r.student_id || ""} ${r.full_name} ม.${r.grade_level || ""}/${r.classroom || ""} ${r.user_email}`
         .toLowerCase()
         .includes(q);
     });
-  }, [items, search, gradeFilter]);
+  }, [items, search, tableGradeFilter]);
+
+  function selectPrizePreset(prize: PrizeSlot) {
+    setSelectedPrizeId(prize.id);
+    setDrawGrades([...prize.defaultGrades]);
+    setRollingCandidates([]);
+    setLatestBatch([]);
+  }
+
+  function toggleGrade(g: GradeCode) {
+    setDrawGrades((prev) => {
+      const exists = prev.includes(g);
+      const next = exists ? prev.filter((x) => x !== g) : [...prev, g];
+      return next.sort((a, b) => Number(a) - Number(b));
+    });
+  }
 
   const startLuckyDraw = useCallback(() => {
     if (!eligiblePool.length || drawing) return;
@@ -257,7 +403,6 @@ export default function AdminNewYear2570Page() {
     setDrawing(true);
     setLatestBatch([]);
 
-    // เล่นไฟล์ซาวด์ Prize Draw!.mp3 (ซิงก์เวลาเปิดชื่อที่วินาทีที่ 4.4)
     if (soundOn) {
       try {
         if (!audioRef.current) {
@@ -272,7 +417,9 @@ export default function AdminNewYear2570Page() {
     }
 
     const pool = [...eligiblePool];
-    const finalPicked = pickRandomDistinct(pool, actualCount);
+    const finalPicked = balancedByGrade
+      ? pickBalancedByGrade(pool, actualCount, gradeWinCounts)
+      : pickRandomDistinct(pool, actualCount);
     const startTime = performance.now();
 
     const tick = () => {
@@ -280,7 +427,6 @@ export default function AdminNewYear2570Page() {
       if (elapsed < DRAW_REVEAL_MS) {
         setRollingCandidates(pickRandomDistinct(pool, actualCount));
         const progress = elapsed / DRAW_REVEAL_MS;
-        // วิ่งเร็วช่วงต้น แล้วค่อย ๆ ชะลอลงก่อนถึงจุดพีค 4.4 วินาที
         const delay = Math.min(DRAW_REVEAL_MS - elapsed, 55 + Math.pow(progress, 2.3) * 260);
         drawTimerRef.current = window.setTimeout(tick, Math.max(40, delay));
       } else {
@@ -301,7 +447,7 @@ export default function AdminNewYear2570Page() {
     };
 
     tick();
-  }, [eligiblePool, drawing, drawCount, soundOn, selectedPrize]);
+  }, [eligiblePool, drawing, drawCount, soundOn, balancedByGrade, gradeWinCounts, selectedPrize]);
 
   useEffect(() => {
     if (!stageOpen) return;
@@ -321,11 +467,8 @@ export default function AdminNewYear2570Page() {
 
   async function toggleFullscreen() {
     try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
-      }
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+      else await document.exitFullscreen();
     } catch {
       /* ignore */
     }
@@ -361,7 +504,7 @@ export default function AdminNewYear2570Page() {
       const XLSX = await import("xlsx");
       const wb = XLSX.utils.book_new();
 
-      const allRows = filtered.map((r) => [
+      const allRows = filteredTable.map((r) => [
         formatTicket(r.ticket_no),
         r.student_id || "",
         r.full_name,
@@ -408,6 +551,8 @@ export default function AdminNewYear2570Page() {
     }
   }
 
+  const filterSummary = describeFilters(drawGrades, drawClassroom, drawGender, balancedByGrade);
+
   return (
     <div className="space-y-4 text-slate-900">
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -444,13 +589,13 @@ export default function AdminNewYear2570Page() {
         </div>
       </header>
 
-      {/* โซนเกมสุ่มรางวัลใหญ่ */}
+      {/* โซนเกมสุ่มรางวัลใหญ่ + ตัวกรองยืดหยุ่น */}
       <section className="rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-rose-50 p-5 shadow-sm space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-rose-950">🎮 เกมสุ่มรางวัลใหญ่ (สุ่มเดี่ยว / สุ่มแบบกลุ่มหลายคน)</h2>
+            <h2 className="text-base font-extrabold text-rose-950">🎮 เกมสุ่มรางวัลใหญ่ (กำหนดเงื่อนไขยืดหยุ่น + เฉลี่ยระดับชั้น)</h2>
             <p className="text-xs text-slate-600">
-              เลือกรางวัลและระบุจำนวนคนที่จะสุ่มต่อครั้ง แล้วกดเปิดจอใหญ่เพื่อขึ้นโปรเจกเตอร์บนเวที
+              เลือกรางวัล ปรับเงื่อนไขชั้น/ห้อง/เพศ และเปิดโหมดเฉลี่ยระดับชั้นได้อิสระ
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -488,6 +633,145 @@ export default function AdminNewYear2570Page() {
           </div>
         </div>
 
+        {/* แผงตั้งค่าเงื่อนไขการสุ่มแบบยืดหยุ่น */}
+        <div className="rounded-2xl border border-amber-200/80 bg-white p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-slate-800">🎯 กำหนดกลุ่มเป้าหมายที่จะสุ่มในรอบนี้</span>
+            <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-extrabold text-rose-900">
+              เข้าเงื่อนไขพร้อมสุ่ม: {eligiblePool.length.toLocaleString("th-TH")} คน
+            </span>
+          </div>
+
+          {/* 1. เลือกระดับชั้น: ปุ่มลัด + ติ๊กทีละชั้น */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs font-bold text-slate-600">ระดับชั้น:</span>
+            <button
+              type="button"
+              onClick={() => setDrawGrades([...ALL_GRADES])}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                sameGradeSet(drawGrades, ALL_GRADES)
+                  ? "border-rose-700 bg-rose-800 text-white"
+                  : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              ทุกระดับ (ม.1–6)
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawGrades([...JUNIOR_GRADES])}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                sameGradeSet(drawGrades, JUNIOR_GRADES)
+                  ? "border-rose-700 bg-rose-800 text-white"
+                  : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              ม.ต้น (ม.1–3)
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawGrades([...SENIOR_GRADES])}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                sameGradeSet(drawGrades, SENIOR_GRADES)
+                  ? "border-rose-700 bg-rose-800 text-white"
+                  : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              ม.ปลาย (ม.4–6)
+            </button>
+            <span className="mx-1 text-slate-300">|</span>
+            {ALL_GRADES.map((g) => {
+              const checked = drawGrades.includes(g);
+              return (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => toggleGrade(g)}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                    checked
+                      ? "border-amber-500 bg-amber-100 text-amber-950"
+                      : "border-slate-200 bg-white text-slate-400 hover:bg-slate-50"
+                  }`}
+                >
+                  {checked ? "✓ " : ""}ม.{g}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 2. เลือกห้อง + เลือกเพศ + โหมดเฉลี่ยระดับชั้น */}
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <span>🚪 ห้อง:</span>
+              <select
+                value={drawClassroom}
+                onChange={(e) => setDrawClassroom(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+              >
+                <option value="">ทุกห้อง</option>
+                {availableClassrooms.map((room) => (
+                  <option key={room} value={room}>
+                    เฉพาะห้อง {room}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="flex items-center gap-1">
+              <span className="mr-1 text-xs font-bold text-slate-700">👤 เพศ:</span>
+              {(
+                [
+                  { id: "ALL", label: "ทั้งหมด" },
+                  { id: "MALE", label: "👦 ชาย" },
+                  { id: "FEMALE", label: "👧 หญิง" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDrawGender(opt.id)}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                    drawGender === opt.id
+                      ? "border-rose-700 bg-rose-800 text-white"
+                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <label className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={balancedByGrade}
+                onChange={(e) => setBalancedByGrade(e.target.checked)}
+              />
+              <span>⚖️ เฉลี่ยให้แต่ละระดับชั้นได้รางวัลเท่า ๆ กัน</span>
+            </label>
+          </div>
+
+          {/* 3. แถบสรุปยอดรางวัลสะสม & ผู้มีสิทธิ์แยกแต่ละระดับชั้น */}
+          <div className="grid grid-cols-3 gap-2 pt-1 sm:grid-cols-6">
+            {ALL_GRADES.map((g) => (
+              <div
+                key={g}
+                className={`rounded-xl border px-2.5 py-1.5 text-center text-xs ${
+                  drawGrades.includes(g)
+                    ? "border-slate-200 bg-slate-50 text-slate-800"
+                    : "border-slate-100 bg-slate-50/40 text-slate-400"
+                }`}
+              >
+                <div className="font-extrabold">ม.{g}</div>
+                <div className="text-[11px]">
+                  ได้แล้ว <strong className="text-rose-800">{gradeWinCounts[g] ?? 0}</strong> · เหลือ{" "}
+                  <strong>{eligibleByGrade[g] ?? 0}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* ตัวเลือกรางวัลสำเร็จรูป */}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {prizes.map((p) => {
             const wonForPrize = winners.filter((w) => w.prizeId === p.id);
@@ -496,7 +780,7 @@ export default function AdminNewYear2570Page() {
               <button
                 key={p.id}
                 type="button"
-                onClick={() => setSelectedPrizeId(p.id)}
+                onClick={() => selectPrizePreset(p)}
                 className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-left transition cursor-pointer ${
                   active
                     ? "border-rose-600 bg-white ring-2 ring-rose-200 shadow-xs"
@@ -508,7 +792,9 @@ export default function AdminNewYear2570Page() {
                     {p.icon} {p.title}
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    {p.gradeScope === "ALL" ? "สุ่มรวมทุกระดับชั้น" : `สุ่มเฉพาะ ม.${p.gradeScope}`}
+                    {sameGradeSet(p.defaultGrades, ALL_GRADES)
+                      ? "ค่าเริ่มต้น: ทุกระดับชั้น"
+                      : `ค่าเริ่มต้น: เฉพาะ ม.${p.defaultGrades.join(", ม.")}`}
                   </div>
                 </div>
                 {wonForPrize.length > 0 ? (
@@ -525,6 +811,7 @@ export default function AdminNewYear2570Page() {
           })}
         </div>
 
+        {/* ทำเนียบผู้โชคดีที่สุ่มได้แล้ว */}
         {winners.length > 0 && (
           <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2">
             <div className="flex items-center justify-between">
@@ -582,12 +869,12 @@ export default function AdminNewYear2570Page() {
           className="min-w-0 flex-1 basis-56 rounded-xl border border-slate-300 px-3 py-2 text-sm"
         />
         <select
-          value={gradeFilter}
-          onChange={(e) => setGradeFilter(e.target.value)}
+          value={tableGradeFilter}
+          onChange={(e) => setTableGradeFilter(e.target.value)}
           className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
         >
           <option value="">ทุกระดับชั้น</option>
-          {["1", "2", "3", "4", "5", "6"].map((g) => (
+          {ALL_GRADES.map((g) => (
             <option key={g} value={g}>
               ม.{g}
             </option>
@@ -598,7 +885,7 @@ export default function AdminNewYear2570Page() {
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {loading ? (
           <p className="p-8 text-center text-sm text-slate-500">กำลังโหลดรายชื่อ…</p>
-        ) : !filtered.length ? (
+        ) : !filteredTable.length ? (
           <p className="p-8 text-center text-sm text-slate-500">ยังไม่มีผู้ลงทะเบียน</p>
         ) : (
           <div className="overflow-x-auto">
@@ -614,7 +901,7 @@ export default function AdminNewYear2570Page() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((r) => (
+                {filteredTable.map((r) => (
                   <tr key={r.id} className="border-t border-slate-100 hover:bg-slate-50/70">
                     <td className="p-3 font-mono font-extrabold text-rose-800 whitespace-nowrap">
                       {formatTicket(r.ticket_no)}
@@ -656,44 +943,143 @@ export default function AdminNewYear2570Page() {
       {stageOpen && (
         <div
           style={{ background: "radial-gradient(circle at top, #9f1239 0%, #4c0519 60%, #1e1b4b 100%)" }}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-between p-6 text-white overflow-y-auto"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-between p-5 text-white overflow-y-auto"
         >
           <ConfettiCanvas burstKey={confettiKey} />
 
-          <div className="flex w-full max-w-5xl flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="text-2xl">🎉</span>
-              <span className="text-sm font-extrabold tracking-wide text-amber-200">
-                สวัสดีปีใหม่ 2570 · โรงเรียนเชียงคำวิทยาคม
-              </span>
+          {/* แถบควบคุมด้านบน */}
+          <div className="w-full max-w-5xl space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-2xl">🎉</span>
+                <span className="text-sm font-extrabold tracking-wide text-amber-200">
+                  สวัสดีปีใหม่ 2570 · โรงเรียนเชียงคำวิทยาคม
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <select
+                  value={selectedPrizeId}
+                  disabled={drawing}
+                  onChange={(e) => {
+                    const p = prizes.find((x) => x.id === e.target.value);
+                    if (p) selectPrizePreset(p);
+                  }}
+                  className="rounded-xl border border-white/30 bg-black/30 px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  {prizes.map((p) => (
+                    <option key={p.id} value={p.id} className="text-slate-900">
+                      {p.icon} {p.title}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setSoundOn((v) => !v)}
+                  className="rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-bold hover:bg-white/25 cursor-pointer"
+                >
+                  {soundOn ? "🔊" : "🔇"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfettiKey((k) => k + 1)}
+                  className="rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-bold hover:bg-white/25 cursor-pointer"
+                  title="ยิงพลุ"
+                >
+                  🎆
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleFullscreen()}
+                  className="rounded-xl bg-white/15 px-2.5 py-1.5 text-xs font-bold hover:bg-white/25 cursor-pointer"
+                >
+                  {isFullscreen ? "🗗 ย่อจอ" : "⛶ เต็มจอ"}
+                </button>
+                <button
+                  type="button"
+                  disabled={drawing}
+                  onClick={() => setStageOpen(false)}
+                  className="rounded-xl bg-white/15 px-3 py-1.5 text-xs font-bold hover:bg-white/25 cursor-pointer"
+                >
+                  ✕ ปิด
+                </button>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={selectedPrizeId}
+
+            {/* แถบปรับเงื่อนไขเร็วบนจอใหญ่ */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-black/25 px-3 py-2 text-xs font-bold">
+              <button
+                type="button"
                 disabled={drawing}
-                onChange={(e) => {
-                  setSelectedPrizeId(e.target.value);
-                  setRollingCandidates([]);
-                  setLatestBatch([]);
-                }}
-                className="rounded-xl border border-white/30 bg-black/30 px-3 py-2 text-sm font-bold text-white"
+                onClick={() => setDrawGrades([...ALL_GRADES])}
+                className={`rounded-lg px-2 py-1 cursor-pointer ${
+                  sameGradeSet(drawGrades, ALL_GRADES) ? "bg-amber-400 text-rose-950 font-black" : "bg-white/10 hover:bg-white/20"
+                }`}
               >
-                {prizes.map((p) => (
-                  <option key={p.id} value={p.id} className="text-slate-900">
-                    {p.icon} {p.title}
+                ทุกระดับ
+              </button>
+              <button
+                type="button"
+                disabled={drawing}
+                onClick={() => setDrawGrades([...JUNIOR_GRADES])}
+                className={`rounded-lg px-2 py-1 cursor-pointer ${
+                  sameGradeSet(drawGrades, JUNIOR_GRADES) ? "bg-amber-400 text-rose-950 font-black" : "bg-white/10 hover:bg-white/20"
+                }`}
+              >
+                ม.ต้น
+              </button>
+              <button
+                type="button"
+                disabled={drawing}
+                onClick={() => setDrawGrades([...SENIOR_GRADES])}
+                className={`rounded-lg px-2 py-1 cursor-pointer ${
+                  sameGradeSet(drawGrades, SENIOR_GRADES) ? "bg-amber-400 text-rose-950 font-black" : "bg-white/10 hover:bg-white/20"
+                }`}
+              >
+                ม.ปลาย
+              </button>
+              <select
+                value={drawClassroom}
+                disabled={drawing}
+                onChange={(e) => setDrawClassroom(e.target.value)}
+                className="rounded-lg bg-white/15 px-2 py-1 text-xs font-bold text-white"
+              >
+                <option value="" className="text-slate-900">ทุกห้อง</option>
+                {availableClassrooms.map((room) => (
+                  <option key={room} value={room} className="text-slate-900">
+                    ห้อง {room}
                   </option>
                 ))}
               </select>
-              <div className="flex items-center gap-1 rounded-xl border border-white/30 bg-black/30 px-2.5 py-1.5 text-xs font-bold">
-                <span>จำนวน</span>
-                {[1, 2, 3, 4, 5, 10].map((n) => (
+              <select
+                value={drawGender}
+                disabled={drawing}
+                onChange={(e) => setDrawGender(e.target.value as GenderFilter)}
+                className="rounded-lg bg-white/15 px-2 py-1 text-xs font-bold text-white"
+              >
+                <option value="ALL" className="text-slate-900">ชาย+หญิง</option>
+                <option value="MALE" className="text-slate-900">👦 ชาย</option>
+                <option value="FEMALE" className="text-slate-900">👧 หญิง</option>
+              </select>
+              <button
+                type="button"
+                disabled={drawing}
+                onClick={() => setBalancedByGrade((v) => !v)}
+                className={`rounded-lg px-2.5 py-1 cursor-pointer ${
+                  balancedByGrade ? "bg-emerald-400 text-emerald-950 font-black" : "bg-white/10 text-white/80 hover:bg-white/20"
+                }`}
+              >
+                ⚖️ เฉลี่ยชั้น: {balancedByGrade ? "เปิด" : "ปิด"}
+              </button>
+              <div className="flex items-center gap-1 pl-1">
+                <span>ครั้งละ</span>
+                {[1, 2, 3, 4, 6, 10].map((n) => (
                   <button
                     key={n}
                     type="button"
                     disabled={drawing}
                     onClick={() => setDrawCount(n)}
-                    className={`rounded-lg px-2 py-0.5 cursor-pointer ${
-                      drawCount === n ? "bg-amber-400 text-rose-950 font-black" : "bg-white/10 text-white hover:bg-white/20"
+                    className={`rounded-md px-1.5 py-0.5 cursor-pointer ${
+                      drawCount === n ? "bg-amber-400 text-rose-950 font-black" : "bg-white/10 hover:bg-white/20"
                     }`}
                   >
                     {n}
@@ -706,52 +1092,20 @@ export default function AdminNewYear2570Page() {
                   disabled={drawing}
                   value={drawCount}
                   onChange={(e) => setDrawCount(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
-                  className="ml-1 w-12 rounded-lg bg-white/90 px-1.5 py-0.5 text-center text-xs font-black text-slate-900"
+                  className="w-11 rounded-md bg-white/90 px-1 py-0.5 text-center text-xs font-black text-slate-900"
                 />
                 <span>คน</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setSoundOn((v) => !v)}
-                className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25 cursor-pointer"
-                title="เปิด/ปิดเสียง"
-              >
-                {soundOn ? "🔊" : "🔇"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfettiKey((k) => k + 1)}
-                className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25 cursor-pointer"
-                title="ยิงพลุฉลอง"
-              >
-                🎆
-              </button>
-              <button
-                type="button"
-                onClick={() => void toggleFullscreen()}
-                className="rounded-xl bg-white/15 px-3 py-2 text-xs font-bold hover:bg-white/25 cursor-pointer"
-                title="เต็มหน้าจอโปรเจกเตอร์"
-              >
-                {isFullscreen ? "🗗 ย่อจอ" : "⛶ เต็มจอ"}
-              </button>
-              <button
-                type="button"
-                disabled={drawing}
-                onClick={() => setStageOpen(false)}
-                className="rounded-xl bg-white/15 px-3.5 py-2 text-sm font-bold hover:bg-white/25 cursor-pointer"
-              >
-                ✕ ปิด
-              </button>
             </div>
           </div>
 
-          <div className="my-6 flex w-full max-w-5xl flex-col items-center text-center">
+          {/* กลางจอ: กล่องลุ้นชื่อ */}
+          <div className="my-5 flex w-full max-w-5xl flex-col items-center text-center">
             <div className="rounded-full bg-amber-400/20 border border-amber-300/40 px-5 py-1.5 text-sm font-extrabold text-amber-200">
               {selectedPrize.icon} {selectedPrize.title} · สุ่มครั้งละ {drawCount} คน
             </div>
-            <p className="mt-2 text-xs text-rose-100/80">
-              กลุ่มผู้มีสิทธิ์ในรอบนี้: {selectedPrize.gradeScope === "ALL" ? "ทุกระดับชั้น" : `นักเรียนชั้น ม.${selectedPrize.gradeScope}`} · เหลือในกองสุ่ม{" "}
-              <strong>{eligiblePool.length.toLocaleString("th-TH")}</strong> คน
+            <p className="mt-2 text-xs text-rose-100/85">
+              {filterSummary} · เหลือในกองสุ่ม <strong>{eligiblePool.length.toLocaleString("th-TH")}</strong> คน
             </p>
 
             <div
@@ -839,7 +1193,7 @@ export default function AdminNewYear2570Page() {
                 ? "⏳ กำลังสุ่มชื่อ..."
                 : eligiblePool.length
                 ? `🎲 กดสุ่มผู้โชคดี (${Math.min(drawCount, eligiblePool.length)} คน)!`
-                : "ไม่มีผู้มีสิทธิ์ในกลุ่มนี้"}
+                : "ไม่มีผู้มีสิทธิ์ตามเงื่อนไขที่เลือก"}
             </button>
           </div>
 
